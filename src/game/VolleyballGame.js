@@ -519,29 +519,37 @@ export class VolleyballGame {
     this._setStatus('矮拋跳飄！快按右鍵（可輕跳）打出跳飄發球！');
   }
 
-  // Compute exact serve toss start & velocity (shared by live 3D Toss Preview Arc AND actual toss!)
+  // Compute exact serve toss start & velocity (~1m further back than before!)
   _computeServeTossVector(chargeRatio, isShortFloat = false) {
     const fwd = new THREE.Vector3(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw));
-    const startPos = this.camera.position.clone().addScaledVector(fwd, 0.65);
+    const startPos = this.camera.position.clone().addScaledVector(fwd, 0.48);
     startPos.y = this.player.pos.y + 1.38;
 
     if (isShortFloat) {
-      // Short float toss raised higher (4.65 m/s) for comfortable jump-float clearance!
+      // Short float toss (~1m closer back so player stays behind serve line cleanly!)
       const tossVy = 4.65;
-      const tossFwd = 1.55;
+      const tossFwd = 0.92;
       return {
         startPos,
         vel: new THREE.Vector3(fwd.x * tossFwd, tossVy, fwd.z * tossFwd),
       };
     }
 
-    // Standard Jump-Serve Toss: HIGHER FIXED HEIGHT (7.35 m/s -> ~5.5m peak!) + FAR FORWARD DISTANCE!
+    // Standard Jump-Serve Toss: fixed high height, ~1m closer back!
     const tossVy = 7.35;
-    const tossFwd = 2.05 + THREE.MathUtils.clamp(chargeRatio, 0, 1) * 2.05;
+    const tossFwd = 1.55 + THREE.MathUtils.clamp(chargeRatio, 0, 1) * 1.95;
     return {
       startPos,
       vel: new THREE.Vector3(fwd.x * tossFwd, tossVy, fwd.z * tossFwd),
     };
+  }
+
+  _getCurrentMoveSpeedRatio() {
+    if (!this.player.isGrounded) {
+      return this.player.jumpApproachRatio;
+    }
+    const horizSpd = Math.hypot(this.player.vel.x, this.player.vel.z);
+    return THREE.MathUtils.clamp(horizSpd / PLAYER.SPRINT_SPEED, 0, 1);
   }
 
   // Resolve the 75ms Wrist-Flick Hitstop Spike!
@@ -641,13 +649,20 @@ export class VolleyballGame {
   _executePlayerServe(shotKind) {
     const handPos = this.player.getHandWorldPosition();
     const dist = handPos.distanceTo(this.ball.pos);
-    if (dist > 3.0) return;
+    if (dist > PLAYER.SERVE_REACH) {
+      this._showGrade('沒打到', '距離球太遠', '#94a3b8');
+      return;
+    }
 
     this.rig.triggerSpike(0);
     const timing = this.reticle.evaluateTiming(false);
     const spin = this.reticle.getSpinProfile('serve');
     const isJumpServe = !this.player.isGrounded;
     const chargeBonus = 1.0 + this.lastTossCharge * 0.24;
+    // Movement / approach speed adds ball speed to ALL serves (same concept as spiking!)
+    const moveRatio = this._getCurrentMoveSpeedRatio();
+    const moveSpeedBoost = 1.0 + moveRatio * 0.22;
+    const moveTag = moveRatio > 0.4 ? ' +助跑' : '';
 
     const aimXFromLook = this.player.pos.x - Math.sin(this.player.yaw) * 13.5;
     const targetX = THREE.MathUtils.clamp(
@@ -668,10 +683,12 @@ export class VolleyballGame {
     let label = spin.label;
 
     if (shotKind === 'float') {
-      flightTime = (isJumpServe ? 1.36 : 1.60) / timing.multiplier;
+      // +10 km/h faster Float Serve + movement speed bonus!
+      flightTime = (isJumpServe ? 1.12 : 1.32) / (timing.multiplier * moveSpeedBoost);
+      flightTime = THREE.MathUtils.clamp(flightTime, 0.78, 1.42);
       trailHex = 0xc084fc;
       ballShotType = 'float';
-      label = '🌀 飄球發球';
+      label = `🌀 飄球發球${moveTag}`;
     } else if (shotKind === 'tip') {
       targetZ = -2.45 + this.reticle.stickY * 0.8;
       flightTime = 1.72;
@@ -679,10 +696,10 @@ export class VolleyballGame {
       ballShotType = 'tip';
       label = '🪶 短吊發球';
     } else {
-      // +10 km/h faster-than-spike power serve bonus ONLY when tossed with Left-Click!
+      // +10 km/h faster-than-spike power serve ONLY on Left-Click toss, PLUS movement speed bonus!
       const leftTossSpeedMult = this.lastTossWasLeftClick ? 1.24 : 0.92;
-      flightTime = (isJumpServe ? 1.08 : 1.38) / (timing.multiplier * chargeBonus * leftTossSpeedMult);
-      flightTime = THREE.MathUtils.clamp(flightTime, 0.68, 1.42);
+      flightTime = (isJumpServe ? 1.08 : 1.38) / (timing.multiplier * chargeBonus * leftTossSpeedMult * moveSpeedBoost);
+      flightTime = THREE.MathUtils.clamp(flightTime, 0.62, 1.38);
       const horizDir = new THREE.Vector3(targetX - this.ball.pos.x, 0, targetZ - this.ball.pos.z).normalize();
       const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
       const spinBoost = (timing.grade === 'perfect' ? 1.35 : 1.02) * chargeBonus;
@@ -691,7 +708,9 @@ export class VolleyballGame {
         -spin.topSpin * spinBoost
       );
       if (this.lastTossWasLeftClick) {
-        label = isJumpServe ? '⚡ 左鍵跳發超速加成' : '⚡ 左鍵強發加速';
+        label = `${isJumpServe ? '⚡ 左鍵跳發超速' : '⚡ 左鍵強發'}${moveTag}`;
+      } else {
+        label = `${spin.label}${moveTag}`;
       }
     }
 
@@ -702,8 +721,9 @@ export class VolleyballGame {
       const horizDir = new THREE.Vector3(vel.x, 0, vel.z).normalize();
       const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
       vel.addScaledVector(localRight, -spin.sideSpin * 0.085);
-      // Compensate cleanly for strong topspin Magnus drop so blazing jump serves clear the net!
       vel.y += Math.max(0.35, spin.topSpin * 0.09);
+    } else if (shotKind === 'float') {
+      vel.y += 0.22;
     }
 
     this.phase = 'RALLY';
@@ -736,34 +756,38 @@ export class VolleyballGame {
 
     if (this.phase !== 'RALLY' || !this.ball.active || this.ball.floorBounced) return;
 
-    // 2. Airborne Offense -> Float Attack (空中飄球)!
+    // 2. Airborne Offense -> Float Attack (空中飄球: +10 km/h faster + approach speed bonus!)
     if (!this.player.isGrounded && !this.player.isBlocking) {
       if (this.playerTouchCooldown > 0) return;
       const handPos = this.player.getHandWorldPosition();
       if (handPos.distanceTo(this.ball.pos) > PLAYER.SPIKE_REACH) {
-        this._showGrade('MISS', '距離打點太遠', '#94a3b8');
+        this._showGrade('沒打到', '距離打點太遠', '#94a3b8');
         return;
       }
 
       this.rig.triggerSpike(0);
       const timing = this.reticle.evaluateTiming(false);
+      const moveRatio = this._getCurrentMoveSpeedRatio();
+      const moveSpeedBoost = 1.0 + moveRatio * 0.22;
+      const moveTag = moveRatio > 0.4 ? ' +助跑' : '';
+
       const aimX = THREE.MathUtils.clamp(this.reticle.stickX * 4.0, -COURT.HALF_WIDTH + 0.4, COURT.HALF_WIDTH - 0.4);
       const aimZ = THREE.MathUtils.clamp(-5.6 + this.reticle.stickY * 2.0, -COURT.HALF_LENGTH + 0.5, -2.5);
       const targetPt = new THREE.Vector3(aimX, 0.25, aimZ);
       const horizDist = Math.hypot(targetPt.x - this.ball.pos.x, targetPt.z - this.ball.pos.z);
-      const flightTime = THREE.MathUtils.clamp(horizDist / (10.8 * timing.multiplier), 0.78, 1.32);
+      const desiredFloatSpd = 13.4 * timing.multiplier * moveSpeedBoost;
+      const flightTime = THREE.MathUtils.clamp(horizDist / desiredFloatSpd, 0.54, 1.05);
       const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
 
       this.playerTouchCooldown = 0.45;
       this.ball.lastTouchTeam = 'player';
       this.ball.lastTouchRole = 'spike';
       this._registerTouch('player', 'spike');
-      // Zero spin + 'float' shotType -> real knuckleball flutter!
       this.ball.launch(vel, new THREE.Vector3(0, 0, 0), 0xc084fc, 'float');
       this._feedbackHit(
         'spike',
         timing.grade,
-        { label: '🌀 空中飄球攻擊（不規則飄移）', sideSpin: 0, topSpin: 0, colorHex: 0xc084fc },
+        { label: `🌀 空中飄球${moveTag}`, sideSpin: 0, topSpin: 0, colorHex: 0xc084fc },
         vel.length()
       );
       if (this.mode === 'practice' && this.practiceDrill === 'spike') {
@@ -833,7 +857,7 @@ export class VolleyballGame {
     if (this.player.isBlocking) return;
 
     const handPos = this.player.getHandWorldPosition();
-    if (handPos.distanceTo(this.ball.pos) > PLAYER.SPIKE_REACH + 0.15) return;
+    if (handPos.distanceTo(this.ball.pos) > PLAYER.SERVE_REACH) return;
 
     this.rig.triggerSet();
     const aimX = THREE.MathUtils.clamp(this.reticle.stickX * 3.8, -COURT.HALF_WIDTH + 0.5, COURT.HALF_WIDTH - 0.5);
@@ -1134,7 +1158,7 @@ export class VolleyballGame {
     const dy = Math.abs(this.ball.pos.y - blockPos.y);
     const dz = Math.abs(this.ball.pos.z - blockPos.z);
 
-    if (dx < 0.96 && dy < 0.86 && dz < 0.92) {
+    if (dx < 0.72 && dy < 0.68 && dz < 0.68) {
       this.blockTouchCooldown = 0.55;
       const deflectX = (this.ball.pos.x - blockPos.x) * 4.0 + this.player.blockShift * 2.5;
       const deflectZ = -Math.max(6.2, Math.abs(this.ball.vel.z) * 0.62);
@@ -1486,7 +1510,11 @@ export class VolleyballGame {
       this.hud.tossChargeWrap.classList.add('hidden');
     }
 
-    const restrictBehind = this.phase === 'PLAYER_SERVE_HOLD';
+    // Official Volleyball Foot-Fault Rule: server CANNOT step across baseline while grounded before hitting!
+    // (Jumping from behind the baseline lets momentum carry you into the court in mid-air!)
+    const restrictBehind =
+      this.phase === 'PLAYER_SERVE_HOLD' ||
+      (this.phase === 'PLAYER_SERVE_TOSS' && this.player.isGrounded);
     this.player.update(dt, restrictBehind);
 
     this.ball.step(dt);

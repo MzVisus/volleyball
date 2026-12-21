@@ -53,13 +53,15 @@ export const PLAYER = {
   FOOT_HIT_HEIGHT: 0.34,          // Below 0.34m right at feet counts as hitting body!
   BODY_HIT_RADIUS: 0.80,
   MAX_STAMINA: 100,
-  RECEIVE_BASE_REACH: 1.48,
-  RECEIVE_CROUCH_BONUS: 0.38,
-  RECEIVE_LATERAL_REACH: 0.56,
-  OVERHAND_REACH: 1.85,
-  DIVE_REACH: 3.75,
-  SPIKE_REACH: 2.85,
-  BLOCK_REACH: 1.85,
+  // Realistic, fair reach radii (no more hitting balls 3m away!)
+  RECEIVE_BASE_REACH: 1.28,
+  RECEIVE_CROUCH_BONUS: 0.30,
+  RECEIVE_LATERAL_REACH: 0.42,
+  OVERHAND_REACH: 1.42,
+  DIVE_REACH: 2.45,
+  SPIKE_REACH: 1.68,
+  SERVE_REACH: 1.75,
+  BLOCK_REACH: 1.45,
 };
 
 export const TIMING = {
