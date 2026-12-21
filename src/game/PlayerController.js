@@ -40,7 +40,10 @@ export class PlayerController {
     this.currentEyeY = PLAYER.EYE_STAND;
     this.cameraRoll = 0;
     this.shakeTime = 0;
+    this.shakeDuration = 0.14;
     this.shakeAmp = 0;
+    this.recoilPitchKick = 0;  // Crisp upward/backward shock kick on heavy ball impacts!
+    this.recoilVel = new THREE.Vector3(); // Decaying knockback momentum from fast receives / blocks / spikes
     this.blockShift = 0;
     this.manualLookTimer = 0;
     this._prevMoveDir = new THREE.Vector3();
@@ -233,15 +236,60 @@ export class PlayerController {
     this.isBlocking = false;
     this.isHoldingReceive = false;
     this.runMomentum = 0;
+    this.recoilVel.set(0, 0, 0);
+    this.recoilPitchKick = 0;
     this.jumpApproachRatio = 0;
     this.blockShift = 0;
     this.reticle.resetStick();
     this._syncCamera(0.016);
   }
 
-  triggerShake(amp = 0.06, duration = 0.14) {
-    this.shakeAmp = amp;
-    this.shakeTime = duration;
+  triggerShake(amp = 0.06, duration = 0.14, pitchKick = 0) {
+    this.shakeAmp = Math.max(this.shakeAmp, amp);
+    this.shakeDuration = Math.max(duration, 0.08);
+    this.shakeTime = Math.max(this.shakeTime, duration);
+    if (pitchKick !== 0) {
+      this.recoilPitchKick = THREE.MathUtils.clamp(this.recoilPitchKick + pitchKick, -0.14, 0.14);
+    }
+  }
+
+  /**
+   * Apply real Newtonian knockback reaction force when receiving/blocking/spiking fast balls!
+   * - Scales with ball speed
+   * - Dropping your center of gravity (`C / Ctrl` Low Stance) cuts knockback by 62%!
+   * - Bracing (`isHoldingReceive`) cuts knockback by 35%!
+   */
+  applyRecoil(dirVec, baseStrength = 2.5) {
+    const dir = dirVec.clone();
+    dir.y = 0;
+    if (dir.lengthSq() < 0.001) {
+      // Default push directly backward relative to where player is facing
+      dir.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    } else {
+      dir.normalize();
+    }
+
+    let stanceMult = 1.0;
+    if (this.isGrounded) {
+      if (this.isCrouching) {
+        stanceMult = 0.36; // Low center of gravity absorbs heavy cannon shots cleanly!
+      } else if (this.isHoldingReceive) {
+        stanceMult = 0.65;
+      }
+    } else {
+      // Mid-air has no floor friction -> crisp athletic airborne pushback!
+      stanceMult = 1.12;
+    }
+
+    const push = baseStrength * stanceMult;
+    this.recoilVel.x += dir.x * push;
+    this.recoilVel.z += dir.z * push;
+    // Clamp peak knockback so it feels weighty & punchy without teleporting off court
+    const mag = Math.hypot(this.recoilVel.x, this.recoilVel.z);
+    if (mag > 7.5) {
+      this.recoilVel.x = (this.recoilVel.x / mag) * 7.5;
+      this.recoilVel.z = (this.recoilVel.z / mag) * 7.5;
+    }
   }
 
   _tryJump() {
@@ -471,8 +519,13 @@ export class PlayerController {
       }
     }
 
-    this.pos.x += this.vel.x * dt;
-    this.pos.z += this.vel.z * dt;
+    // Decay recoil knockback (faster grip on floor, slower floaty drift in mid-air!)
+    const recoilDecay = this.isGrounded ? (this.isCrouching ? 11.5 : 7.8) : 3.2;
+    this.recoilVel.x = THREE.MathUtils.lerp(this.recoilVel.x, 0, Math.min(1, dt * recoilDecay));
+    this.recoilVel.z = THREE.MathUtils.lerp(this.recoilVel.z, 0, Math.min(1, dt * recoilDecay));
+
+    this.pos.x += (this.vel.x + this.recoilVel.x) * dt;
+    this.pos.z += (this.vel.z + this.recoilVel.z) * dt;
 
     this.pos.x = THREE.MathUtils.clamp(this.pos.x, -COURT.PLAYABLE_X, COURT.PLAYABLE_X);
     const minZ = restrictBehindBaseline ? COURT.HALF_LENGTH + 0.12 : COURT.PLAYABLE_Z_MIN;
@@ -501,12 +554,19 @@ export class PlayerController {
     }
     this.cameraRoll = THREE.MathUtils.lerp(this.cameraRoll, targetRoll, Math.min(1, dt * 12));
 
-    let sx = 0, sy = 0;
+    let sx = 0, sy = 0, shakeRoll = 0;
     if (this.shakeTime > 0) {
       this.shakeTime = Math.max(0, this.shakeTime - dt);
-      sx = (Math.random() - 0.5) * this.shakeAmp;
-      sy = (Math.random() - 0.5) * this.shakeAmp;
+      const decay = this.shakeTime / Math.max(0.05, this.shakeDuration);
+      const vib = this.shakeAmp * decay;
+      // High-frequency crisp tremor vibration!
+      const tOsc = performance.now() * 0.095;
+      sx = Math.sin(tOsc) * vib + (Math.random() - 0.5) * vib * 0.7;
+      sy = Math.cos(tOsc * 1.35) * vib + (Math.random() - 0.5) * vib * 0.7;
+      shakeRoll = Math.sin(tOsc * 0.85) * vib * 0.55;
+      if (this.shakeTime <= 0) this.shakeAmp = 0;
     }
+    this.recoilPitchKick = THREE.MathUtils.lerp(this.recoilPitchKick, 0, Math.min(1, dt * 16));
 
     this.camera.position.set(
       this.pos.x + sx,
@@ -515,7 +575,7 @@ export class PlayerController {
     );
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.yaw;
-    this.camera.rotation.x = this.pitch;
-    this.camera.rotation.z = this.cameraRoll;
+    this.camera.rotation.x = THREE.MathUtils.clamp(this.pitch + this.recoilPitchKick, -1.08, 1.48);
+    this.camera.rotation.z = this.cameraRoll + shakeRoll;
   }
 }

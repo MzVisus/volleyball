@@ -24,7 +24,9 @@ export class VolleyballGame {
 
     // Scene & Wide-Angle First-Person Camera (90° default FOV)
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(90, window.innerWidth / window.innerHeight, 0.08, 85);
+    this.baseFov = 90;
+    this.fovPunch = 0;
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.08, 85);
     this.scene.add(this.camera);
 
     // Subsystems
@@ -304,7 +306,8 @@ export class VolleyballGame {
   }
 
   setFov(fov) {
-    this.camera.fov = THREE.MathUtils.clamp(fov, 72, 112);
+    this.baseFov = THREE.MathUtils.clamp(fov, 72, 112);
+    this.camera.fov = this.baseFov + this.fovPunch;
     this.camera.updateProjectionMatrix();
   }
 
@@ -529,7 +532,7 @@ export class VolleyballGame {
     this.ball.pos.copy(tossData.startPos);
     this.ball.launch(tossData.vel, new THREE.Vector3(), 0xc084fc, 'normal');
     this.audio.playTossRelease(0.25);
-    this._setStatus('矮拋跳飄！快按右鍵（可輕跳）打出跳飄發球！');
+    this._setStatus('矮拋跳飄（繼承移動慣性）！快按右鍵（可輕跳）打出跳飄發球！');
   }
 
   // Compute exact serve toss start & velocity (~1m further back than before!)
@@ -539,12 +542,17 @@ export class VolleyballGame {
     startPos.y = this.player.pos.y + 1.38;
 
     if (isShortFloat) {
-      // Short float toss (~1m closer back so player stays behind serve line cleanly!)
+      // Right-Click / R Short Float Toss inherits player's real movement velocity (慣性拋球軌跡!)
       const tossVy = 4.65;
-      const tossFwd = 0.92;
+      const baseFwd = 0.45;
+      const inertiaScale = 0.92;
       return {
         startPos,
-        vel: new THREE.Vector3(fwd.x * tossFwd, tossVy, fwd.z * tossFwd),
+        vel: new THREE.Vector3(
+          fwd.x * baseFwd + this.player.vel.x * inertiaScale,
+          tossVy,
+          fwd.z * baseFwd + this.player.vel.z * inertiaScale
+        ),
       };
     }
 
@@ -651,7 +659,7 @@ export class VolleyballGame {
       colorHex: trailColor,
     };
     const spikeSfxType = spin.armZone === 'sweet' || wristDir !== 0 ? 'spike_sweet' : 'spike';
-    this._feedbackHit(spikeSfxType, timing.grade, finalSpinInfo, vel.length());
+    this._feedbackHit(spikeSfxType, timing.grade, finalSpinInfo, vel.length(), vel);
 
     if (this.mode === 'practice' && this.practiceDrill === 'spike') {
       this.playerScore++;
@@ -756,7 +764,7 @@ export class VolleyballGame {
         : this.lastTossWasLeftClick && isJumpServe
         ? 'spike_sweet'
         : 'serve';
-    this._feedbackHit(serveSfx, timing.grade, { ...spin, label, colorHex: trailHex }, vel.length());
+    this._feedbackHit(serveSfx, timing.grade, { ...spin, label, colorHex: trailHex }, vel.length(), vel);
     this._setStatus(label);
   }
 
@@ -810,7 +818,8 @@ export class VolleyballGame {
         'float',
         timing.grade,
         { label: `🌀 空中飄球${moveTag}`, sideSpin: 0, topSpin: 0, colorHex: 0xc084fc },
-        vel.length()
+        vel.length(),
+        vel
       );
       if (this.mode === 'practice' && this.practiceDrill === 'spike') {
         this.playerScore++;
@@ -955,7 +964,9 @@ export class VolleyballGame {
 
     const timing = this.reticle.evaluateTiming(this.player.isCrouching);
     const incomingType = this.ball.shotType; // 'float' | 'spike' | 'normal' | 'tip'
-    const incomingSpeed = this.ball.vel.length();
+    const incomingVel = this.ball.vel.clone();
+    const incomingSpeed = incomingVel.length();
+    const speedFactor = THREE.MathUtils.clamp((incomingSpeed - 6.8) / 9.5, 0.18, 1.85);
     const speedTier = incomingSpeed > 13.4 ? 'high' : incomingSpeed > 10.2 ? 'mid' : 'low';
     const zone = this.reticle.receiveZone; // 'center' | 'left' | 'right' | 'miss'
 
@@ -993,7 +1004,15 @@ export class VolleyballGame {
       this._registerTouch('player', 'receive');
       this.ball.launch(wildVel, new THREE.Vector3(6, 8, 4), 0xfb923c, 'normal');
       this.audio.playHit('shank', 'weak', 0);
-      this.player.triggerShake(0.09, 0.2);
+      // Speed-scaled vibration + Newtonian recoil pushback on shank (reduced in Low Stance!)
+      this.player.applyRecoil(incomingVel, 2.0 + speedFactor * 2.8);
+      this.player.triggerShake(
+        0.065 + speedFactor * 0.055,
+        0.18 + speedFactor * 0.07,
+        0.045 + speedFactor * 0.035
+      );
+      this.rig.triggerRecoilJolt(0.75 + speedFactor * 0.55);
+      this.fovPunch = Math.max(this.fovPunch, 1.3 + speedFactor * 1.1);
 
       let reason = '接點偏移';
       if (kind === 'underhand' && incomingType === 'float') {
@@ -1091,10 +1110,21 @@ export class VolleyballGame {
     );
     if (kind === 'dive') {
       this.audio.playCrowdGasp();
+      this.player.triggerShake(0.06 + speedFactor * 0.04, 0.16, 0.03);
+      this.rig.triggerRecoilJolt(0.6 + speedFactor * 0.4);
+    } else {
+      // Speed-scaled tactile vibration & Newtonian recoil knockback (C/Ctrl Low Stance cuts pushback by 64%!)
+      this.player.applyRecoil(incomingVel, 1.45 + speedFactor * 3.1);
+      this.player.triggerShake(
+        0.028 + speedFactor * 0.058,
+        0.11 + speedFactor * 0.08,
+        0.022 + speedFactor * 0.038
+      );
+      this.rig.triggerRecoilJolt(0.35 + speedFactor * 0.7);
+      this.fovPunch = Math.max(this.fovPunch, 0.6 + speedFactor * 1.15);
     }
     if (finalGrade === 'perfect' || kind === 'dive') {
       this._spawnSparks(this.ball.pos, kind === 'dive' ? 0x34d399 : 0xfacc15, 14);
-      this.player.triggerShake(kind === 'dive' ? 0.08 : 0.04, 0.14);
     }
 
     this._showGrade(title, detail, kind === 'dive' ? '#34d399' : '#facc15');
@@ -1107,6 +1137,8 @@ export class VolleyballGame {
   }
 
   _triggerBodyHitShank(label = '打中身體') {
+    const incomingVel = this.ball.vel.clone();
+    const speedFactor = THREE.MathUtils.clamp((incomingVel.length() - 6.8) / 9.5, 0.35, 1.85);
     this.playerTouchCooldown = 0.55;
     this.player.stamina = Math.max(0, this.player.stamina - PLAYER.BODY_SHANK_STAMINA_COST);
     // High-pop body shank so Setter can still chase & high-ball correct!
@@ -1118,7 +1150,10 @@ export class VolleyballGame {
     this._registerTouch('player', 'receive');
     this.ball.launch(wildVel, new THREE.Vector3(6, 7, 5), 0xf43f5e, 'normal');
     this.audio.playHit('shank', 'weak', 0);
-    this.player.triggerShake(0.12, 0.22);
+    this.player.applyRecoil(incomingVel, 2.4 + speedFactor * 2.8);
+    this.player.triggerShake(0.085 + speedFactor * 0.05, 0.22, 0.06 + speedFactor * 0.035);
+    this.rig.triggerRecoilJolt(0.95 + speedFactor * 0.45);
+    this.fovPunch = Math.max(this.fovPunch, 2.2);
     this._showGrade('接噴！-體力', `${label} (改按Q高手)`, '#fb7185');
     this._setStatus('高球打身接噴');
   }
@@ -1184,6 +1219,9 @@ export class VolleyballGame {
     const dz = Math.abs(this.ball.pos.z - blockPos.z);
 
     if (dx < 0.72 && dy < 0.68 && dz < 0.68) {
+      const incomingVel = this.ball.vel.clone();
+      const speedFactor = THREE.MathUtils.clamp((incomingVel.length() - 7.0) / 9.5, 0.35, 1.9);
+
       this.blockTouchCooldown = 0.55;
       const deflectX = (this.ball.pos.x - blockPos.x) * 4.0 + this.player.blockShift * 2.5;
       const deflectZ = -Math.max(6.2, Math.abs(this.ball.vel.z) * 0.62);
@@ -1199,7 +1237,15 @@ export class VolleyballGame {
       this.audio.playHit('block', 'perfect', 0);
       this.audio.playCheer(true, true);
       this._spawnSparks(this.ball.pos, 0xfacc15, 22);
-      this.player.triggerShake(0.11, 0.22);
+      // Heavy speed-scaled block impact vibration + airborne recoil off the net!
+      this.player.applyRecoil(incomingVel, 1.85 + speedFactor * 2.85);
+      this.player.triggerShake(
+        0.07 + speedFactor * 0.068,
+        0.18 + speedFactor * 0.09,
+        0.05 + speedFactor * 0.045
+      );
+      this.rig.triggerRecoilJolt(0.8 + speedFactor * 0.65);
+      this.fovPunch = Math.max(this.fovPunch, 1.8 + speedFactor * 1.4);
       this._showGrade('MONSTER BLOCK!!', '防守雙手攔網完美封殺！', '#facc15');
       this._setStatus('精彩雙手攔網封網！！');
 
@@ -1210,18 +1256,39 @@ export class VolleyballGame {
     }
   }
 
-  _feedbackHit(type, grade, spin, speedMs) {
+  _feedbackHit(type, grade, spin, speedMs, launchVel = null) {
     const kmh = Math.round(speedMs * 3.6 * 1.45);
     const q = grade === 'perfect' ? 'perfect' : grade === 'good' ? 'good' : 'weak';
     const spinMag = Math.hypot(spin.sideSpin || 0, spin.topSpin || 0);
     this.audio.playHit(type, q, spinMag);
 
+    const hitSpeedFactor = THREE.MathUtils.clamp((speedMs - 9.5) / 10.5, 0.2, 1.8);
+
+    // Newtonian equal-and-opposite strike recoil (stronger on faster cannon spikes & jump serves!)
+    if (launchVel) {
+      const recoilDir = new THREE.Vector3(-launchVel.x, 0, -launchVel.z);
+      this.player.applyRecoil(recoilDir, 0.85 + hitSpeedFactor * 1.65);
+      this.rig.triggerRecoilJolt(0.32 + hitSpeedFactor * 0.62);
+    }
+
     if (grade === 'perfect') {
       this._spawnSparks(this.ball.pos, spin.colorHex || 0xfacc15, 20);
-      this.player.triggerShake(0.085, 0.16);
+      this.player.triggerShake(
+        0.065 + hitSpeedFactor * 0.045,
+        0.15 + hitSpeedFactor * 0.06,
+        0.04 + hitSpeedFactor * 0.03
+      );
+      this.fovPunch = Math.max(this.fovPunch, 1.5 + hitSpeedFactor * 1.2);
     } else if (grade === 'good') {
       this._spawnSparks(this.ball.pos, 0x38bdf8, 10);
-      this.player.triggerShake(0.035, 0.08);
+      this.player.triggerShake(
+        0.03 + hitSpeedFactor * 0.025,
+        0.09 + hitSpeedFactor * 0.04,
+        0.02 + hitSpeedFactor * 0.015
+      );
+      this.fovPunch = Math.max(this.fovPunch, 0.65 + hitSpeedFactor * 0.6);
+    } else if (launchVel) {
+      this.player.triggerShake(0.02 + hitSpeedFactor * 0.015, 0.08, 0.01);
     }
 
     const title =
@@ -1664,6 +1731,14 @@ export class VolleyballGame {
     this.court.update(dt);
     this._updateSparks(dt);
     this._updateHUD(dt);
+
+    // Smoothly recover impact FOV micro-punch back to user's base FOV
+    if (this.fovPunch > 0.01) {
+      this.fovPunch = THREE.MathUtils.lerp(this.fovPunch, 0, Math.min(1, dt * 14));
+      if (this.fovPunch < 0.02) this.fovPunch = 0;
+      this.camera.fov = this.baseFov + this.fovPunch;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   _updateSparks(dt) {

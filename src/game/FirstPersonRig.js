@@ -58,7 +58,12 @@ export class FirstPersonRig {
     this.spikeAnim = 0;
     this.tossAnim = 0;
     this.setAnim = 0;
+    this.recoilJolt = 0; // Tactile backward arm shock vibration on fast receives & blocks!
     this.wristSnapDir = 0; // -1 left, +1 right
+  }
+
+  triggerRecoilJolt(intensity = 1.0) {
+    this.recoilJolt = Math.min(1.5, Math.max(this.recoilJolt, intensity));
   }
 
   triggerBump() {
@@ -84,6 +89,7 @@ export class FirstPersonRig {
     this.spikeAnim = Math.max(0, this.spikeAnim - dt * 5.2);
     this.tossAnim = Math.max(0, this.tossAnim - dt * 3.8);
     this.setAnim = Math.max(0, this.setAnim - dt * 4.2);
+    this.recoilJolt = Math.max(0, this.recoilJolt - dt * 6.5);
 
     const {
       isCrouching,
@@ -227,6 +233,20 @@ export class FirstPersonRig {
       rz -= s * 0.22;
       lRotX += s * 0.85;
       rRotX += s * 0.85;
+    }
+
+    // Apply tactile arm recoil jolt + vibration when absorbing fast spikes / blocks!
+    if (this.recoilJolt > 0.01) {
+      const vib = Math.sin(performance.now() * 0.12) * 0.024 * this.recoilJolt;
+      const pushBack = this.recoilJolt * 0.13;
+      lz += pushBack;
+      rz += pushBack;
+      lx += vib;
+      rx -= vib;
+      ly -= this.recoilJolt * 0.04;
+      ry -= this.recoilJolt * 0.04;
+      lRotX -= this.recoilJolt * 0.22;
+      rRotX -= this.recoilJolt * 0.22;
     }
 
     const lerpAmt = Math.min(1, dt * 18);
