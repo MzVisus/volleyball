@@ -60,12 +60,13 @@ export class AudioEngine {
     this.ctx = new AudioCtx();
 
     // Master Chain: Buses -> Compressor -> MasterGain -> Destination
+    // 12ms attack lets razor-sharp "啪！" palm-wrap transients punch through unsquashed!
     this.compressor = this.ctx.createDynamicsCompressor();
-    this.compressor.threshold.value = -12;
-    this.compressor.knee.value = 18;
-    this.compressor.ratio.value = 4.5;
-    this.compressor.attack.value = 0.004;
-    this.compressor.release.value = 0.16;
+    this.compressor.threshold.value = -5;
+    this.compressor.knee.value = 10;
+    this.compressor.ratio.value = 4.0;
+    this.compressor.attack.value = 0.012;
+    this.compressor.release.value = 0.14;
 
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.enabled ? 1.0 : 0.0;
@@ -385,52 +386,56 @@ export class AudioEngine {
       return;
     }
 
-    // --- 5. SWEET-SPOT SPIKE / POWER SPIKE ("啪！" loud full-palm wrap!) / SERVE / RECEIVE / SET ---
+    // --- 5. SWEET-SPOT SPIKE / POWER SPIKE ("啪！！" loud full-palm wrap!) / SERVE / RECEIVE / SET ---
     const isSweetSpike = type === 'spike_sweet' || (type === 'spike' && quality === 'perfect');
     const isPower = isSweetSpike || type === 'spike' || type === 'serve';
 
-    // Sub-bass chest punch + hall boom for heavy spikes
+    // Sub-bass air cannon thump + hall boom for heavy wrapped spikes
     if (isPower) {
       const sub = this.ctx.createOscillator();
       const sg = this.ctx.createGain();
       sub.type = 'sine';
-      sub.frequency.setValueAtTime(isSweetSpike ? 185 : 148, now);
-      sub.frequency.exponentialRampToValueAtTime(42, now + (isSweetSpike ? 0.24 : 0.17));
-      sg.gain.setValueAtTime((isSweetSpike ? 0.88 : 0.56) * gainScale, now);
-      sg.gain.exponentialRampToValueAtTime(0.001, now + (isSweetSpike ? 0.26 : 0.18));
+      sub.frequency.setValueAtTime(isSweetSpike ? 215 : 165, now);
+      sub.frequency.exponentialRampToValueAtTime(44, now + (isSweetSpike ? 0.24 : 0.17));
+      sg.gain.setValueAtTime((isSweetSpike ? 1.28 : 0.82) * gainScale, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + (isSweetSpike ? 0.27 : 0.19));
       sub.connect(sg);
-      this._connectSfx(sg, isSweetSpike ? 0.6 : 0.42);
+      this._connectSfx(sg, isSweetSpike ? 0.72 : 0.48);
       sub.start(now);
-      sub.stop(now + 0.28);
+      sub.stop(now + 0.29);
     }
 
-    // Hollow pressurized-leather volleyball "PONG / 啪" resonance
+    // Hollow pressurized-leather volleyball "PAAK / 啪！" resonance
     const body = this.ctx.createOscillator();
     const bg = this.ctx.createGain();
     body.type = isPower ? 'triangle' : 'sine';
-    const fStart = isSweetSpike ? 390 : isPower ? 300 : type === 'set' ? 350 : 215;
-    const fEnd = isPower ? 78 : type === 'set' ? 140 : 82;
-    const dur = isPower ? 0.16 : type === 'set' ? 0.085 : 0.115;
+    const fStart = isSweetSpike ? 470 : isPower ? 340 : type === 'set' ? 350 : 215;
+    const fEnd = isPower ? 88 : type === 'set' ? 140 : 82;
+    const dur = isPower ? 0.165 : type === 'set' ? 0.085 : 0.115;
 
     body.frequency.setValueAtTime(fStart, now);
     body.frequency.exponentialRampToValueAtTime(fEnd, now + dur);
-    bg.gain.setValueAtTime((isSweetSpike ? 0.72 : type === 'set' ? 0.28 : 0.52) * gainScale, now);
+    bg.gain.setValueAtTime((isSweetSpike ? 1.08 : isPower ? 0.76 : type === 'set' ? 0.28 : 0.52) * gainScale, now);
     bg.gain.exponentialRampToValueAtTime(0.001, now + dur);
     body.connect(bg);
-    this._connectSfx(bg, isPower ? 0.56 : 0.28);
+    this._connectSfx(bg, isPower ? 0.66 : 0.28);
     body.start(now);
     body.stop(now + dur + 0.02);
 
-    // ICONIC VOLLEYBALL "啪！！" FULL-PALM WRAP CRACK TRANSIENT
+    // ICONIC VOLLEYBALL "啪！！！" FULL-PALM WRAP CRACK TRANSIENT (extra loud & resonant!)
     if (isSweetSpike) {
-      // Razor-sharp 2ms palm-heel + fingertips wrap crack echoing across the gym!
-      this._playFilteredNoise(now, 0.042, 2450, 0.85, 0.98, 0.62);
-      this._playFilteredNoise(now, 0.028, 4600, 1.35, 0.72, 0.48);
-      // 14ms fingertip follow-through wrap snap!
-      this._playFilteredNoise(now + 0.014, 0.065, 1650, 1.0, 0.68, 0.58);
+      // Layer 1: Explosive broadband palm-on-leather smack (1850Hz wide Q)
+      this._playFilteredNoise(now, 0.048, 1850, 0.65, 1.65, 0.75);
+      // Layer 2: Razor-sharp high-frequency skin-snap crack (4300Hz)
+      this._playFilteredNoise(now, 0.032, 4300, 1.15, 1.25, 0.62);
+      // Layer 3: Upper-mid hollow slap body punch (980Hz)
+      this._playFilteredNoise(now, 0.055, 980, 0.9, 1.15, 0.68);
+      // Layer 4: 12ms fingertip wrap follow-through snap echoing through the gym!
+      this._playFilteredNoise(now + 0.012, 0.072, 2250, 0.95, 1.05, 0.72);
     } else if (isPower) {
-      this._playFilteredNoise(now, 0.055, 2100, 1.0, 0.78 * gainScale, 0.48);
-      this._playFilteredNoise(now, 0.035, 3900, 1.5, 0.46 * gainScale, 0.36);
+      this._playFilteredNoise(now, 0.055, 2050, 0.85, 1.18 * gainScale, 0.58);
+      this._playFilteredNoise(now, 0.036, 3950, 1.3, 0.78 * gainScale, 0.45);
+      this._playFilteredNoise(now + 0.014, 0.06, 1550, 1.0, 0.65 * gainScale, 0.5);
     } else if (type === 'set') {
       this._playFilteredNoise(now, 0.045, 1100, 2.2, 0.16 * gainScale, 0.2);
     } else {

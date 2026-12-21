@@ -277,7 +277,7 @@ export class AIController {
     const targetZ = isJumpServe ? 4.6 + Math.random() * 3.4 : 4.2 + Math.random() * 3.4;
 
     const flightTime = isFloatServe
-      ? THREE.MathUtils.clamp(21.0 / effectivePower, 1.18, 1.72)
+      ? THREE.MathUtils.clamp(19.7 / effectivePower, 1.10, 1.62)
       : THREE.MathUtils.clamp(19.0 / effectivePower, 0.92, 1.42);
 
     const strikePos = new THREE.Vector3(server.pos.x, isJumpServe ? 3.2 : 2.7, server.pos.z + 0.35);
@@ -721,10 +721,82 @@ export class AIController {
     const isFlat = effectiveTactic === TACTICS.FLAT;
     const isBackRow = effectiveTactic === TACTICS.BACK_ROW;
 
-    const randX = (Math.random() - 0.5) * 0.72;
-    const randZ = (Math.random() - 0.5) * 0.42;
-    const randY = (Math.random() - 0.5) * 0.22;
-    const randT = (Math.random() - 0.5) * 0.2;
+    // 1. Base target coordinates BEFORE distance-scaled random scatter
+    let baseX, baseZ, baseY, baseT, trailHex;
+    if (isBackRow) {
+      baseX = THREE.MathUtils.clamp(playerPos ? playerPos.x * 0.55 : -0.6, -2.4, 1.6);
+      baseZ = 3.65;
+      baseY = 3.48;
+      baseT = 2.15;
+      trailHex = 0xc084fc;
+    } else if (isQuick) {
+      baseX = -1.05;
+      baseZ = 0.95;
+      baseY = 3.05;
+      baseT = 1.08;
+      trailHex = 0xfacc15;
+    } else if (isFlat) {
+      // Front-row Outside Hitter ("大砲") Flat Set: pushed further outside so landing spot goes outside the sideline!
+      baseX = -4.22;
+      baseZ = 1.02;
+      baseY = 3.26;
+      baseT = 1.42;
+      trailHex = 0x2dd4bf;
+    } else {
+      // Front-row Outside Hitter ("大砲") High Set: pushed further outside so landing spot goes outside the sideline!
+      baseX = -4.18;
+      baseZ = 1.10;
+      baseY = forceHighCorrection ? 3.54 : 3.38;
+      baseT = forceHighCorrection ? 2.04 : 1.88;
+      trailHex = forceHighCorrection ? 0xf59e0b : 0x38bdf8;
+    }
+
+    // 2. Universal Distance-Based Setting Scatter: farther from ideal spot OR longer set travel = wider drift!
+    const offSystemDist = Math.hypot(this.ball.pos.x - 1.15, this.ball.pos.z - 1.4);
+    const setTravelDist = Math.hypot(baseX - this.ball.pos.x, baseZ - this.ball.pos.z);
+    const distScatter = THREE.MathUtils.clamp(
+      Math.max(0, setTravelDist - 2.0) * 0.22 + offSystemDist * 0.26,
+      0,
+      1.65
+    );
+    const scatterScale = 0.65 + distScatter;
+
+    const randX = (Math.random() - 0.5) * 0.68 * scatterScale;
+    const randZ = (Math.random() - 0.5) * 0.44 * scatterScale;
+    const randY = (Math.random() - 0.5) * 0.22 * scatterScale;
+    const randT = (Math.random() - 0.5) * 0.18 * scatterScale;
+
+    let attackX, attackZ, attackY, flightTime;
+    let backRowInFrontOfLine = false;
+    if (isBackRow) {
+      // Random probability that Back-Row Pipe set drifts IN FRONT of the 3m attack line (higher when setting from farther away!)
+      const frontLineProb = THREE.MathUtils.clamp(0.24 + distScatter * 0.14, 0.22, 0.46);
+      backRowInFrontOfLine = Math.random() < frontLineProb;
+      attackX = THREE.MathUtils.clamp(baseX + randX, -3.2, 2.2);
+      if (backRowInFrontOfLine) {
+        // Drifts forward past the 3.0m attack line (between 2.15m and 2.90m)!
+        attackZ = THREE.MathUtils.clamp(2.58 + (Math.random() - 0.5) * 0.55 - distScatter * 0.15, 2.05, 2.92);
+      } else {
+        attackZ = THREE.MathUtils.clamp(baseZ + randZ, 3.05, 4.65);
+      }
+      attackY = THREE.MathUtils.clamp(baseY + randY, 3.15, 3.85);
+      flightTime = THREE.MathUtils.clamp(baseT + randT, 1.85, 2.45);
+    } else if (isQuick) {
+      attackX = THREE.MathUtils.clamp(baseX + randX * 0.78, -2.35, 0.45);
+      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.58, 0.62, 1.55);
+      attackY = THREE.MathUtils.clamp(baseY + randY * 0.65, 2.82, 3.35);
+      flightTime = THREE.MathUtils.clamp(baseT + randT * 0.55, 0.92, 1.28);
+    } else if (isFlat) {
+      attackX = THREE.MathUtils.clamp(baseX + randX * 0.75, -4.75, -3.55);
+      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.72, 0.68, 1.72);
+      attackY = THREE.MathUtils.clamp(baseY + randY * 0.75, 2.95, 3.65);
+      flightTime = THREE.MathUtils.clamp(baseT + randT * 0.7, 1.22, 1.68);
+    } else {
+      attackX = THREE.MathUtils.clamp(baseX + randX * 0.85, -4.85, -3.45);
+      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.85, 0.68, 2.05);
+      attackY = THREE.MathUtils.clamp(baseY + randY * 0.85, 3.05, 3.92);
+      flightTime = THREE.MathUtils.clamp(baseT + randT * 0.85, 1.62, 2.32);
+    }
 
     const jumpPrefix = isJumpSetting ? '跳舉' : '';
     const calloutText =
@@ -733,12 +805,14 @@ export class AIController {
         : forceHighCorrection
         ? '遠球高修正！⬆'
         : isBackRow
-        ? `${jumpPrefix}後排慢高球！🚀`
+        ? backRowInFrontOfLine
+          ? `${jumpPrefix}後排偏前過線！🚀`
+          : `${jumpPrefix}後排慢高球！🚀`
         : isQuick
         ? `${jumpPrefix}快攻！⚡`
         : isFlat
-        ? `${jumpPrefix}邊線平球！➡`
-        : `${jumpPrefix}邊線高球！⬆`;
+        ? `${jumpPrefix}大砲外拉平球！➡`
+        : `${jumpPrefix}大砲外拉高球！⬆`;
     const calloutBg = forceHighCorrection
       ? 'rgba(245, 158, 11, 0.96)'
       : isBackRow
@@ -749,34 +823,6 @@ export class AIController {
       ? 'rgba(45, 212, 191, 0.96)'
       : 'rgba(56, 189, 248, 0.95)';
     actor.mesh.showCallout(calloutText, 1.3, calloutBg);
-
-    let attackX, attackZ, attackY, flightTime, trailHex;
-    if (isBackRow) {
-      // Slower, floatier Back-Row Pipe Set so player has ample approach time!
-      attackX = THREE.MathUtils.clamp((playerPos ? playerPos.x * 0.55 : -0.6) + randX, -2.6, 1.8);
-      attackZ = THREE.MathUtils.clamp(3.75 + randZ, 3.25, 4.35);
-      attackY = 3.48 + randY;
-      flightTime = 2.15 + randT;
-      trailHex = 0xc084fc;
-    } else if (isQuick) {
-      attackX = THREE.MathUtils.clamp(-1.05 + randX * 0.8, -2.0, 0.2);
-      attackZ = THREE.MathUtils.clamp(0.95 + randZ * 0.5, 0.72, 1.25);
-      attackY = 3.05 + randY * 0.6;
-      flightTime = 1.08 + randT * 0.5;
-      trailHex = 0xfacc15;
-    } else if (isFlat) {
-      attackX = THREE.MathUtils.clamp(-3.72 + randX * 0.8, -4.25, -3.05);
-      attackZ = THREE.MathUtils.clamp(1.02 + randZ * 0.7, 0.78, 1.35);
-      attackY = 3.25 + randY * 0.8;
-      flightTime = 1.42 + randT * 0.7;
-      trailHex = 0x2dd4bf;
-    } else {
-      attackX = THREE.MathUtils.clamp(-3.62 + randX, -4.28, -2.85);
-      attackZ = THREE.MathUtils.clamp(1.12 + randZ, 0.78, 1.65);
-      attackY = (forceHighCorrection ? 3.52 : 3.38) + randY;
-      flightTime = (forceHighCorrection ? 2.04 : 1.88) + randT;
-      trailHex = forceHighCorrection ? 0xf59e0b : 0x38bdf8;
-    }
 
     const target = new THREE.Vector3(attackX, attackY, attackZ);
     const vel = BallPhysics.computeArcVelocity(this.ball.pos, target, flightTime);
@@ -830,8 +876,8 @@ export class AIController {
         // Track predicted strike point X cleanly along the net while staying planted on the floor!
         const arrival = ball.predictArrivalAtHeight(3.1, true);
         const trackX = arrival
-          ? THREE.MathUtils.clamp(arrival.pos.x * 0.75 + playerPos.x * 0.25, -4.0, 4.0)
-          : THREE.MathUtils.clamp(ball.pos.x, -4.0, 4.0);
+          ? THREE.MathUtils.clamp(arrival.pos.x * 0.75 + playerPos.x * 0.25, -4.35, 4.35)
+          : THREE.MathUtils.clamp(ball.pos.x, -4.35, 4.35);
         this.oppSetter.targetPos.set(trackX, 0, -0.74);
 
         // Disciplined jump rule: ONLY jump when the PLAYER actually jumps near the attack zone
@@ -1049,29 +1095,37 @@ export class AIController {
           const isDQuick = Math.random() < 0.52;
           if (isDQuick) {
             // D快 (Fast D-Quick behind/right of setter!)
-            attackX = -2.4 + (Math.random() - 0.5) * 0.9;
+            attackX = -2.4;
             attackY = 2.85;
             flightT = 0.96;
             setLabel = '對手舉 D快給 #4！⚡';
             allyReadTag = '盯防 #4 D快！';
           } else {
-            // 一般 Back (Back Set!)
-            attackX = -3.4 + (Math.random() - 0.5) * 0.7;
+            // 一般 Back (Back Set — pushed out near antenna!)
+            attackX = -3.95;
             attackY = 3.25;
             flightT = 1.48;
             setLabel = '對手背舉 (Back) 給 #4！';
             allyReadTag = '盯防 #4 背舉！';
           }
         } else {
-          // Wing set to #11
-          attackX = 3.2 + (Math.random() - 0.5) * 0.9;
-          attackY = 3.2;
-          flightT = 1.42;
+          // Wing set to #11 (pushed out toward sideline!)
+          attackX = 3.95;
+          attackY = 3.22;
+          flightT = 1.44;
           setLabel = '對手舉邊線球給 #11！';
           allyReadTag = '盯防 #11 邊線！';
         }
 
-        const setTarget = new THREE.Vector3(attackX, attackY, -0.95);
+        // Apply universal distance-based setting scatter to opponent sets too!
+        const oppOffSys = Math.hypot(ball.pos.x + 1.1, ball.pos.z + 1.45);
+        const oppSetDist = Math.hypot(attackX - ball.pos.x, -0.95 - ball.pos.z);
+        const oppScatter = 0.6 + THREE.MathUtils.clamp(Math.max(0, oppSetDist - 2.0) * 0.2 + oppOffSys * 0.24, 0, 1.5);
+        attackX = THREE.MathUtils.clamp(attackX + (Math.random() - 0.5) * 0.65 * oppScatter, -4.65, 4.65);
+        const attackZ = THREE.MathUtils.clamp(-0.95 + (Math.random() - 0.5) * 0.42 * oppScatter, -1.85, -0.62);
+        attackY = THREE.MathUtils.clamp(attackY + (Math.random() - 0.5) * 0.2 * oppScatter, 2.72, 3.65);
+
+        const setTarget = new THREE.Vector3(attackX, attackY, attackZ);
         const vel = BallPhysics.computeArcVelocity(ball.pos, setTarget, flightT);
         ball.lastTouchTeam = 'opp';
         ball.lastTouchRole = 'set';
@@ -1169,7 +1223,7 @@ export class AIController {
         // Faster pro AI spike speed + approach bonus!
         const approachBonus = !attacker.isGrounded ? 1.12 : 1.0;
         const flightTime = doFloatAttack
-          ? THREE.MathUtils.clamp(horizDist / (diff.aiSpikePower * 0.78), 0.78, 1.25)
+          ? THREE.MathUtils.clamp(horizDist / (diff.aiSpikePower * 0.85), 0.72, 1.16)
           : THREE.MathUtils.clamp(horizDist / (diff.aiSpikePower * approachBonus), 0.46, 0.92);
         const vel = BallPhysics.computeArcVelocity(ball.pos, targetPt, flightTime);
 

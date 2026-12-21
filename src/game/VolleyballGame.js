@@ -358,7 +358,7 @@ export class VolleyballGame {
     this._updateTouchDots();
 
     if (this.practiceDrill === 'spike') {
-      const startX = this.tactic === TACTICS.BACK_ROW ? -0.5 : -3.4;
+      const startX = this.tactic === TACTICS.BACK_ROW ? -0.5 : -4.15;
       const startZ = this.tactic === TACTICS.BACK_ROW ? 5.6 : 4.2;
       this.player.setPose(startX, startZ, -0.06, 0.14);
       this.phase = 'RALLY';
@@ -542,8 +542,9 @@ export class VolleyballGame {
     startPos.y = this.player.pos.y + 1.38;
 
     if (isShortFloat) {
-      // Right-Click / R Short Float Toss inherits player's real movement velocity (慣性拋球軌跡!)
-      const tossVy = 4.65;
+      // Right-Click / R Float Toss inherits player's real movement velocity (慣性拋球)
+      // and rises directly to the optimal Jump-Float striking height (~3.85m apex)!
+      const tossVy = 5.82;
       const baseFwd = 0.45;
       const inertiaScale = 0.92;
       return {
@@ -705,9 +706,9 @@ export class VolleyballGame {
     let label = spin.label;
 
     if (shotKind === 'float') {
-      // +10 km/h faster Float Serve + movement speed bonus!
-      flightTime = (isJumpServe ? 1.12 : 1.32) / (timing.multiplier * moveSpeedBoost);
-      flightTime = THREE.MathUtils.clamp(flightTime, 0.78, 1.42);
+      // +5 km/h faster Float Serve + movement speed bonus!
+      flightTime = (isJumpServe ? 1.05 : 1.23) / (timing.multiplier * moveSpeedBoost);
+      flightTime = THREE.MathUtils.clamp(flightTime, 0.72, 1.34);
       trailHex = 0xc084fc;
       ballShotType = 'float';
       label = `🌀 飄球發球${moveTag}`;
@@ -805,8 +806,8 @@ export class VolleyballGame {
       const aimZ = THREE.MathUtils.clamp(-5.6 + this.reticle.stickY * 2.0, -COURT.HALF_LENGTH + 0.5, -2.5);
       const targetPt = new THREE.Vector3(aimX, 0.25, aimZ);
       const horizDist = Math.hypot(targetPt.x - this.ball.pos.x, targetPt.z - this.ball.pos.z);
-      const desiredFloatSpd = 13.4 * timing.multiplier * moveSpeedBoost;
-      const flightTime = THREE.MathUtils.clamp(horizDist / desiredFloatSpd, 0.54, 1.05);
+      const desiredFloatSpd = 14.45 * timing.multiplier * moveSpeedBoost;
+      const flightTime = THREE.MathUtils.clamp(horizDist / desiredFloatSpd, 0.49, 0.98);
       const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
 
       this.playerTouchCooldown = 0.45;
@@ -1433,7 +1434,10 @@ export class VolleyballGame {
       mode = 'block';
     } else if (this.phase === 'PLAYER_SERVE_TOSS' && ball.active) {
       mode = 'serve';
-      const optY = this.player.pos.y + (this.player.isGrounded ? 2.15 : 2.85);
+      // For Right-Click Jump-Float toss, lock optimal strike ring directly at the ~3.68m peak hitting spot!
+      const optY = !this.lastTossWasLeftClick
+        ? 3.68
+        : this.player.pos.y + (this.player.isGrounded ? 2.15 : 2.85);
       const arrival = ball.predictArrivalAtHeight(optY, true);
       if (arrival) {
         timingActive = true;
