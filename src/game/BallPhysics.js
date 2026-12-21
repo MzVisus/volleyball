@@ -65,6 +65,10 @@ export class BallPhysics {
     this.shotType = 'normal'; // 'normal' | 'float' | 'spike' | 'tip'
     this.isFloat = false;
     this.floatPhase = 0;
+    this.floatElapsed = 0;
+    this.floatVertBias = 0; // Random upward rise (+) or sudden post-net drop (-)
+    this.floatTrait = 'sway'; // 'rise' | 'drop' | 'sway'
+    this.floatLaunchZ = 0;
     this.netTouchedThisFlight = false;
     this.floorBounced = false;
     this.trailColor = new THREE.Color(0x38bdf8);
@@ -271,6 +275,9 @@ export class BallPhysics {
     this.floorBounced = false;
     this.netTouchedThisFlight = false;
     this.isFloat = false;
+    this.floatElapsed = 0;
+    this.floatVertBias = 0;
+    this.floatTrait = 'sway';
     this.shotType = 'normal';
     this.trailHistory = [];
     this.arcBeads.forEach((b) => (b.visible = false));
@@ -334,6 +341,25 @@ export class BallPhysics {
     this.shotType = shotType;
     this.isFloat = shotType === 'float';
     this.floatPhase = Math.random() * Math.PI * 2;
+    this.floatElapsed = 0;
+    this.floatLaunchZ = this.pos.z;
+    if (this.isFloat) {
+      // Randomize float vertical trajectory: 36% sudden Drop, 34% upward Rise/Lift, 30% pure Knuckle Sway!
+      const roll = Math.random();
+      if (roll < 0.36) {
+        this.floatTrait = 'drop';
+        this.floatVertBias = -(1.55 + Math.random() * 1.15);
+      } else if (roll < 0.70) {
+        this.floatTrait = 'rise';
+        this.floatVertBias = 1.3 + Math.random() * 1.05;
+      } else {
+        this.floatTrait = 'sway';
+        this.floatVertBias = (Math.random() - 0.5) * 0.55;
+      }
+    } else {
+      this.floatTrait = 'sway';
+      this.floatVertBias = 0;
+    }
     if (omega) {
       this.omega.copy(omega);
     } else {
@@ -402,13 +428,30 @@ export class BallPhysics {
         this.omega.multiplyScalar(Math.pow(PHYSICS.SPIN_DECAY, subDt * 60));
       }
 
-      // Knuckleball aerodynamic flutter for Float balls (飄球不規則飄移!)
-      if (this.isFloat && !this.floorBounced && this.vel.length() > 4.5) {
-        this.floatPhase += subDt * 13.5;
-        const flutterX = Math.sin(this.floatPhase) * PHYSICS.FLOAT_FLUTTER_ACCEL;
-        const flutterY = Math.cos(this.floatPhase * 1.45) * (PHYSICS.FLOAT_FLUTTER_ACCEL * 0.65);
+      // Speed-Scaled Knuckleball Flutter + Random Rise/Drop Trajectory for Float balls (球速越快飄越大力 + 隨機上升/下墜!)
+      if (this.isFloat && !this.floorBounced && speed > 4.5) {
+        this.floatElapsed += subDt;
+        const speedScale = THREE.MathUtils.clamp((speed - 5.8) / 8.2, 0.55, 1.9);
+        this.floatPhase += subDt * (12.2 + speedScale * 4.0);
+        const baseAmp = PHYSICS.FLOAT_FLUTTER_ACCEL * speedScale;
+        const swayBoost = this.floatTrait === 'sway' ? 1.2 : 1.0;
+
+        const flutterX =
+          (Math.sin(this.floatPhase) + 0.45 * Math.sin(this.floatPhase * 2.13 + 1.15)) *
+          baseAmp *
+          swayBoost;
+        const flutterYOsc = Math.cos(this.floatPhase * 1.48) * (baseAmp * 0.68);
+
+        // Smoothly ramp in random vertical rise or drop after launch;
+        // For 'drop' floats, hold back before net so it clears the tape cleanly then drops sharply on the other side!
+        let biasEnv = THREE.MathUtils.clamp((this.floatElapsed - 0.2) / 0.24, 0, 1);
+        if (this.floatVertBias < 0 && Math.sign(this.pos.z) === Math.sign(this.floatLaunchZ)) {
+          biasEnv *= 0.18;
+        }
+        const verticalBias = this.floatVertBias * biasEnv * (0.72 + speedScale * 0.45);
+
         this.vel.x += flutterX * subDt;
-        this.vel.y += flutterY * subDt;
+        this.vel.y += (flutterYOsc + verticalBias) * subDt;
       }
 
       this.pos.addScaledVector(this.vel, subDt);

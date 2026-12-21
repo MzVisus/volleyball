@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COURT, PLAYER, SHANK_RATES, TACTICS } from './constants.js';
+import { COURT, PHYSICS, PLAYER, SHANK_RATES, TACTICS } from './constants.js';
 import { AudioEngine } from './AudioEngine.js';
 import { BallPhysics } from './BallPhysics.js';
 import { CourtBuilder } from './CourtBuilder.js';
@@ -591,6 +591,50 @@ export class VolleyballGame {
     return THREE.MathUtils.clamp(horizSpd / PLAYER.SPRINT_SPEED, 0, 1);
   }
 
+  // Exact physics simulation solver ensuring Float serves / Float attacks clear the 2.43m net cleanly & stay in-bounds!
+  _ensureServeNetClearance(startPos, vel, omega, minNetY, maxInBoundsZ = -8.35) {
+    const dtSim = 0.02;
+    const mag = new THREE.Vector3();
+    for (let iter = 0; iter < 10; iter++) {
+      const p = startPos.clone();
+      const v = vel.clone();
+      const w = omega.clone();
+      let yAtNet = -1;
+      let landZ = p.z;
+      for (let t = 0; t < 2.6; t += dtSim) {
+        v.y += PHYSICS.GRAVITY * dtSim;
+        const spd = v.length();
+        if (spd > 0.01) v.multiplyScalar(1 - Math.min(0.4, PHYSICS.AIR_DRAG * spd * dtSim));
+        if (w.lengthSq() > 0.001) {
+          mag.crossVectors(w, v).multiplyScalar(PHYSICS.MAGNUS_COEFF);
+          v.addScaledVector(mag, dtSim);
+        }
+        const prevZ = p.z;
+        p.addScaledVector(v, dtSim);
+        if (prevZ > 0 && p.z <= 0) {
+          yAtNet = p.y;
+        }
+        if (p.y <= PHYSICS.BALL_RADIUS) {
+          landZ = p.z;
+          break;
+        }
+      }
+
+      const clearedNet = yAtNet >= minNetY;
+      const staysIn = landZ >= maxInBoundsZ;
+      if (clearedNet && staysIn) break;
+
+      if (!clearedNet) {
+        vel.y += 0.52;
+      }
+      if (!staysIn) {
+        // Slightly trim forward Z speed only if lifting the arc would sail past the baseline
+        vel.z *= 0.945;
+        vel.x *= 0.945;
+      }
+    }
+  }
+
   // Resolve the 75ms Wrist-Flick Hitstop Spike!
   _resolveWristSnapSpike(pending) {
     const { accumDx, accumDy, timing, spin } = pending;
@@ -765,8 +809,18 @@ export class VolleyballGame {
       const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
       vel.addScaledVector(localRight, -spin.sideSpin * 0.085);
       vel.y += Math.max(0.35, spin.topSpin * 0.09);
+      if (timing.grade === 'perfect' || timing.grade === 'good') {
+        this._ensureServeNetClearance(this.ball.pos, vel, omega, COURT.NET_HEIGHT + 0.18, -8.5);
+      }
     } else if (shotKind === 'float') {
-      vel.y += 0.22;
+      // Exact net-clearance solver for Float Serves (fixes high net-clipping rate from Left-Click high/low tosses!)
+      const desiredNetY =
+        timing.grade === 'perfect'
+          ? COURT.NET_HEIGHT + 0.34
+          : timing.grade === 'good'
+          ? COURT.NET_HEIGHT + 0.28
+          : COURT.NET_HEIGHT + 0.14;
+      this._ensureServeNetClearance(this.ball.pos, vel, omega, desiredNetY, -8.35);
     }
 
     this.phase = 'RALLY';
@@ -776,6 +830,15 @@ export class VolleyballGame {
     this.ball.lastTouchTeam = 'player';
     this.ball.lastTouchRole = 'serve';
     this.ball.launch(vel, omega, trailHex, ballShotType);
+    if (shotKind === 'float') {
+      const traitTag =
+        this.ball.floatTrait === 'rise'
+          ? ' ⬆上飄'
+          : this.ball.floatTrait === 'drop'
+          ? ' ⬇急墜'
+          : ' ⇄蛇行';
+      label += traitTag;
+    }
 
     const serveSfx =
       shotKind === 'float'
@@ -829,16 +892,23 @@ export class VolleyballGame {
       const desiredFloatSpd = 15.45 * timing.multiplier * moveSpeedBoost;
       const flightTime = THREE.MathUtils.clamp(horizDist / desiredFloatSpd, 0.46, 0.94);
       const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
+      this._ensureServeNetClearance(this.ball.pos, vel, new THREE.Vector3(), COURT.NET_HEIGHT + 0.24, -8.35);
 
       this.playerTouchCooldown = 0.45;
       this.ball.lastTouchTeam = 'player';
       this.ball.lastTouchRole = 'spike';
       this._registerTouch('player', 'spike');
       this.ball.launch(vel, new THREE.Vector3(0, 0, 0), 0xc084fc, 'float');
+      const floatTraitTag =
+        this.ball.floatTrait === 'rise'
+          ? ' ⬆上飄'
+          : this.ball.floatTrait === 'drop'
+          ? ' ⬇急墜'
+          : ' ⇄蛇行';
       this._feedbackHit(
         'float',
         timing.grade,
-        { label: `🌀 空中飄球${moveTag}`, sideSpin: 0, topSpin: 0, colorHex: 0xc084fc },
+        { label: `🌀 空中飄球${floatTraitTag}${moveTag}`, sideSpin: 0, topSpin: 0, colorHex: 0xc084fc },
         vel.length(),
         vel
       );
