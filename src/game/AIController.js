@@ -276,11 +276,17 @@ export class AIController {
     );
     const targetZ = isJumpServe ? 4.6 + Math.random() * 3.4 : 4.2 + Math.random() * 3.4;
 
+    const strikePos = new THREE.Vector3(server.pos.x, isJumpServe ? 3.2 : 2.7, server.pos.z + 0.35);
+    const serveHorizDist = Math.hypot(targetX - strikePos.x, targetZ - strikePos.z);
+    const aiFloatSpeed = THREE.MathUtils.clamp(
+      11.9 + (effectivePower - 14.0) * 0.32 + (Math.random() - 0.5) * 1.1,
+      11.5,
+      14.6
+    );
     const flightTime = isFloatServe
-      ? THREE.MathUtils.clamp(19.7 / effectivePower, 1.05, 1.62)
+      ? THREE.MathUtils.clamp(serveHorizDist / aiFloatSpeed, 0.92, 1.48)
       : THREE.MathUtils.clamp(19.0 / effectivePower, 0.72, 1.38);
 
-    const strikePos = new THREE.Vector3(server.pos.x, isJumpServe ? 3.2 : 2.7, server.pos.z + 0.35);
     this.ball.pos.copy(strikePos);
     const vel = BallPhysics.computeArcVelocity(strikePos, new THREE.Vector3(targetX, 0.35, targetZ), flightTime);
 
@@ -1222,8 +1228,9 @@ export class AIController {
         const horizDist = Math.hypot(aimX - ball.pos.x, aimZ - ball.pos.z);
         // Faster pro AI spike speed + approach bonus!
         const approachBonus = !attacker.isGrounded ? 1.12 : 1.0;
+        const aiFloatAtkSpd = THREE.MathUtils.clamp(12.2 + (diff.aiSpikePower - 14.2) * 0.42, 11.6, 14.5);
         const flightTime = doFloatAttack
-          ? THREE.MathUtils.clamp(horizDist / (diff.aiSpikePower * 0.85), 0.72, 1.16)
+          ? THREE.MathUtils.clamp(horizDist / aiFloatAtkSpd, 0.62, 1.16)
           : THREE.MathUtils.clamp(horizDist / (diff.aiSpikePower * approachBonus), 0.46, 0.92);
         const vel = BallPhysics.computeArcVelocity(ball.pos, targetPt, flightTime);
 

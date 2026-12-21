@@ -645,6 +645,33 @@ export class VolleyballGame {
     }
   }
 
+  // Keep Float ball launch speed cleanly inside [60 km/h, 80 km/h] (11.5–15.32 m/s) while preserving vertical net-clearance arc!
+  _clampFloatVelocity(vel, minSpd = 11.5, maxSpd = 15.32) {
+    const spd = vel.length();
+    if (spd > maxSpd) {
+      // Preserve vel.y so net clearance stays intact, trim horizontal speed cleanly to hit exact maxSpd (80 km/h)!
+      const maxHorizSq = Math.max(4.0, maxSpd * maxSpd - vel.y * vel.y);
+      const curHoriz = Math.hypot(vel.x, vel.z);
+      const targetHoriz = Math.sqrt(maxHorizSq);
+      if (curHoriz > 0.01 && curHoriz > targetHoriz) {
+        const s = targetHoriz / curHoriz;
+        vel.x *= s;
+        vel.z *= s;
+      } else {
+        vel.multiplyScalar(maxSpd / spd);
+      }
+    } else if (spd > 0.01 && spd < minSpd) {
+      const minHorizSq = Math.max(4.0, minSpd * minSpd - vel.y * vel.y);
+      const curHoriz = Math.hypot(vel.x, vel.z);
+      const targetHoriz = Math.sqrt(minHorizSq);
+      if (curHoriz > 0.01) {
+        const s = targetHoriz / curHoriz;
+        vel.x *= s;
+        vel.z *= s;
+      }
+    }
+  }
+
   // Resolve the 75ms Wrist-Flick Hitstop Spike!
   _resolveWristSnapSpike(pending) {
     const { accumDx, accumDy, timing, spin } = pending;
@@ -778,9 +805,17 @@ export class VolleyballGame {
     let label = spin.label;
 
     if (shotKind === 'float') {
-      // +5 km/h faster Float Serve + movement speed bonus!
-      flightTime = (isJumpServe ? 1.05 : 1.23) / (timing.multiplier * moveSpeedBoost);
-      flightTime = THREE.MathUtils.clamp(flightTime, 0.72, 1.34);
+      // Tight, realistic 60–80 km/h Float Serve range (small variance, strictly capped at 80 km/h!)
+      const floatTimingMult = timing.grade === 'perfect' ? 1.06 : timing.grade === 'good' ? 1.0 : 0.93;
+      const floatMoveBoost = 1.0 + moveRatio * 0.11;
+      const baseFloatSpd = isJumpServe ? 12.6 : 11.7;
+      const horizDist = Math.hypot(targetX - this.ball.pos.x, targetZ - this.ball.pos.z);
+      const desiredFloatSpd = THREE.MathUtils.clamp(
+        baseFloatSpd * floatTimingMult * floatMoveBoost,
+        11.3,
+        14.7
+      );
+      flightTime = THREE.MathUtils.clamp(horizDist / desiredFloatSpd, 0.85, 1.48);
       trailHex = 0xc084fc;
       ballShotType = 'float';
       label = `🌀 飄球發球${moveTag}`;
@@ -829,14 +864,15 @@ export class VolleyballGame {
         this._ensureServeNetClearance(this.ball.pos, vel, omega, COURT.NET_HEIGHT + 0.18, -8.55, true);
       }
     } else if (shotKind === 'float') {
-      // Exact net-clearance solver for Float Serves (fixes high net-clipping rate from Left-Click high/low tosses!)
+      // Exact net-clearance solver for Float Serves + strict 60–80 km/h (11.5–15.32 m/s) speed band!
       const desiredNetY =
         timing.grade === 'perfect'
           ? COURT.NET_HEIGHT + 0.34
           : timing.grade === 'good'
           ? COURT.NET_HEIGHT + 0.28
           : COURT.NET_HEIGHT + 0.14;
-      this._ensureServeNetClearance(this.ball.pos, vel, omega, desiredNetY, -8.35);
+      this._ensureServeNetClearance(this.ball.pos, vel, omega, desiredNetY, -8.35, false);
+      this._clampFloatVelocity(vel, 11.5, 15.32);
     }
 
     this.phase = 'RALLY';
@@ -905,10 +941,13 @@ export class VolleyballGame {
       const aimZ = THREE.MathUtils.clamp(-5.6 + this.reticle.stickY * 2.0, -COURT.HALF_LENGTH + 0.5, -2.5);
       const targetPt = new THREE.Vector3(aimX, 0.25, aimZ);
       const horizDist = Math.hypot(targetPt.x - this.ball.pos.x, targetPt.z - this.ball.pos.z);
-      const desiredFloatSpd = 15.45 * timing.multiplier * moveSpeedBoost;
-      const flightTime = THREE.MathUtils.clamp(horizDist / desiredFloatSpd, 0.46, 0.94);
+      const floatTimingMult = timing.grade === 'perfect' ? 1.06 : timing.grade === 'good' ? 1.0 : 0.93;
+      const floatMoveBoost = 1.0 + moveRatio * 0.11;
+      const desiredFloatSpd = THREE.MathUtils.clamp(12.4 * floatTimingMult * floatMoveBoost, 11.4, 14.7);
+      const flightTime = THREE.MathUtils.clamp(horizDist / desiredFloatSpd, 0.52, 1.05);
       const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
-      this._ensureServeNetClearance(this.ball.pos, vel, new THREE.Vector3(), COURT.NET_HEIGHT + 0.24, -8.35);
+      this._ensureServeNetClearance(this.ball.pos, vel, new THREE.Vector3(), COURT.NET_HEIGHT + 0.24, -8.35, false);
+      this._clampFloatVelocity(vel, 11.5, 15.32);
 
       this.playerTouchCooldown = 0.45;
       this.ball.lastTouchTeam = 'player';

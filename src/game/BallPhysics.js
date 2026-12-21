@@ -428,10 +428,10 @@ export class BallPhysics {
         this.omega.multiplyScalar(Math.pow(PHYSICS.SPIN_DECAY, subDt * 60));
       }
 
-      // Speed-Scaled Knuckleball Flutter + Random Rise/Drop Trajectory for Float balls (球速越快飄越大力 + 隨機上升/下墜!)
+      // Speed-Scaled Knuckleball Flutter + Random Rise/Drop Trajectory for Float balls (60–80 km/h 越快飄越大力 + 隨機上升/下墜!)
       if (this.isFloat && !this.floorBounced && speed > 4.5) {
         this.floatElapsed += subDt;
-        const speedScale = THREE.MathUtils.clamp((speed - 5.8) / 8.2, 0.55, 1.9);
+        const speedScale = THREE.MathUtils.clamp((speed - 7.5) / 5.2, 0.65, 1.55);
         this.floatPhase += subDt * (12.2 + speedScale * 4.0);
         const baseAmp = PHYSICS.FLOAT_FLUTTER_ACCEL * speedScale;
         const swayBoost = this.floatTrait === 'sway' ? 1.2 : 1.0;
