@@ -229,7 +229,10 @@ export class VolleyballGame {
       }
     };
 
-    this.ball.onNetHit = () => this.court.triggerNetWobble();
+    this.ball.onNetHit = () => {
+      this.court.triggerNetWobble();
+      if (this.phase === 'RALLY') this.audio.playCrowdGasp();
+    };
     this.ball.onFloorHit = (impactPos) => this._handleBallFloorHit(impactPos);
 
     this.ai.onAITouch = (team, role, label) => {
@@ -248,6 +251,9 @@ export class VolleyballGame {
   // === Public API for Menus ===
   startMatch() {
     this.audio.init();
+    this.audio.startAmbience();
+    this.audio.startBGM();
+    this.audio.setMatchPoint(false);
     this.mode = 'match';
     this.paused = false;
     this.playerScore = 0;
@@ -264,6 +270,9 @@ export class VolleyballGame {
 
   startPractice(drill = 'spike') {
     this.audio.init();
+    this.audio.startAmbience();
+    this.audio.startBGM();
+    this.audio.setMatchPoint(false);
     this.mode = 'practice';
     this.paused = false;
     this.playerScore = 0;
@@ -305,6 +314,10 @@ export class VolleyballGame {
 
   setSfxEnabled(val) {
     this.audio.setEnabled(val);
+  }
+
+  setAudioVolume(channel, val) {
+    this.audio.setVolume(channel, val);
   }
 
   // === Rally & Drill Setup ===
@@ -637,7 +650,8 @@ export class VolleyballGame {
       label: `${wristLabel || spin.label}${approachTag}`,
       colorHex: trailColor,
     };
-    this._feedbackHit('spike', timing.grade, finalSpinInfo, vel.length());
+    const spikeSfxType = spin.armZone === 'sweet' || wristDir !== 0 ? 'spike_sweet' : 'spike';
+    this._feedbackHit(spikeSfxType, timing.grade, finalSpinInfo, vel.length());
 
     if (this.mode === 'practice' && this.practiceDrill === 'spike') {
       this.playerScore++;
@@ -734,7 +748,15 @@ export class VolleyballGame {
     this.ball.lastTouchRole = 'serve';
     this.ball.launch(vel, omega, trailHex, ballShotType);
 
-    this._feedbackHit('serve', timing.grade, { ...spin, label, colorHex: trailHex }, vel.length());
+    const serveSfx =
+      shotKind === 'float'
+        ? 'float'
+        : shotKind === 'tip'
+        ? 'tip'
+        : this.lastTossWasLeftClick && isJumpServe
+        ? 'spike_sweet'
+        : 'serve';
+    this._feedbackHit(serveSfx, timing.grade, { ...spin, label, colorHex: trailHex }, vel.length());
     this._setStatus(label);
   }
 
@@ -785,7 +807,7 @@ export class VolleyballGame {
       this._registerTouch('player', 'spike');
       this.ball.launch(vel, new THREE.Vector3(0, 0, 0), 0xc084fc, 'float');
       this._feedbackHit(
-        'spike',
+        'float',
         timing.grade,
         { label: `🌀 空中飄球${moveTag}`, sideSpin: 0, topSpin: 0, colorHex: 0xc084fc },
         vel.length()
@@ -871,7 +893,7 @@ export class VolleyballGame {
     this.ball.lastTouchRole = 'tip';
     this._registerTouch('player', 'tip');
     this.ball.launch(vel, new THREE.Vector3(0, 0, 0), 0x34d399, 'tip');
-    this.audio.playHit('set', 'perfect', 0);
+    this.audio.playHit('tip', 'perfect', 0);
     this._spawnSparks(this.ball.pos, 0x34d399, 10);
     this._showGrade('TIP / 滾輪吊球！', '輕巧越過攔網・吊入空檔', '#34d399');
     this._setStatus('漂亮滾輪吊球越過攔網！');
@@ -970,7 +992,7 @@ export class VolleyballGame {
       this.ball.lastTouchRole = 'shank';
       this._registerTouch('player', 'receive');
       this.ball.launch(wildVel, new THREE.Vector3(6, 8, 4), 0xfb923c, 'normal');
-      this.audio.playHit('receive', 'weak', 0);
+      this.audio.playHit('shank', 'weak', 0);
       this.player.triggerShake(0.09, 0.2);
 
       let reason = '接點偏移';
@@ -1067,6 +1089,9 @@ export class VolleyballGame {
       finalGrade === 'perfect' ? 'perfect' : 'good',
       0
     );
+    if (kind === 'dive') {
+      this.audio.playCrowdGasp();
+    }
     if (finalGrade === 'perfect' || kind === 'dive') {
       this._spawnSparks(this.ball.pos, kind === 'dive' ? 0x34d399 : 0xfacc15, 14);
       this.player.triggerShake(kind === 'dive' ? 0.08 : 0.04, 0.14);
@@ -1092,7 +1117,7 @@ export class VolleyballGame {
     this.ball.lastTouchRole = 'shank';
     this._registerTouch('player', 'receive');
     this.ball.launch(wildVel, new THREE.Vector3(6, 7, 5), 0xf43f5e, 'normal');
-    this.audio.playHit('receive', 'weak', 0);
+    this.audio.playHit('shank', 'weak', 0);
     this.player.triggerShake(0.12, 0.22);
     this._showGrade('接噴！-體力', `${label} (改按Q高手)`, '#fb7185');
     this._setStatus('高球打身接噴');
@@ -1172,7 +1197,7 @@ export class VolleyballGame {
 
       this.ball.launch(new THREE.Vector3(deflectX, deflectY, deflectZ), new THREE.Vector3(), 0xfacc15, 'normal');
       this.audio.playHit('block', 'perfect', 0);
-      this.audio.playCheer(true);
+      this.audio.playCheer(true, true);
       this._spawnSparks(this.ball.pos, 0xfacc15, 22);
       this.player.triggerShake(0.11, 0.22);
       this._showGrade('MONSTER BLOCK!!', '防守雙手攔網完美封殺！', '#facc15');
@@ -1292,17 +1317,24 @@ export class VolleyballGame {
     if (winner === 'player') {
       this.playerScore++;
       this.servingTeam = 'player';
+      const big =
+        this.ball.lastTouchRole === 'block' ||
+        this.ball.lastTouchRole === 'serve' ||
+        this.playerScore >= this.targetScore - 1;
       this.audio.playWhistle(false);
-      this.audio.playCheer(true);
+      this.audio.playCheer(true, big);
       this._showBanner('藍隊得分！', reason, '#38bdf8');
     } else {
       this.oppScore++;
       this.servingTeam = 'opp';
       this.audio.playWhistle(false);
-      this.audio.playCheer(false);
+      this.audio.playCheer(false, false);
       this._showBanner('紅隊得分', reason, '#fb7185');
     }
 
+    this.audio.setMatchPoint(
+      this.mode === 'match' && (this.playerScore >= this.targetScore - 2 || this.oppScore >= this.targetScore - 2)
+    );
     this._updateScoreUI();
 
     const pWin = this.playerScore >= this.targetScore && this.playerScore - this.oppScore >= 2;

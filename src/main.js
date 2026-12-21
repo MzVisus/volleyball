@@ -17,6 +17,12 @@ const optFov = document.getElementById('opt-fov');
 const optFovVal = document.getElementById('opt-fov-val');
 const optDiff = document.getElementById('opt-diff');
 const optSfx = document.getElementById('opt-sfx');
+const optVolSfx = document.getElementById('opt-vol-sfx');
+const optVolSfxVal = document.getElementById('opt-vol-sfx-val');
+const optVolAmb = document.getElementById('opt-vol-amb');
+const optVolAmbVal = document.getElementById('opt-vol-amb-val');
+const optVolBgm = document.getElementById('opt-vol-bgm');
+const optVolBgmVal = document.getElementById('opt-vol-bgm-val');
 
 function hideMenu() {
   menuOverlay.classList.add('hidden');
@@ -96,4 +102,22 @@ optDiff.addEventListener('change', () => {
 
 optSfx.addEventListener('change', () => {
   game.setSfxEnabled(optSfx.checked);
+});
+
+optVolSfx.addEventListener('input', () => {
+  const pct = parseInt(optVolSfx.value, 10);
+  optVolSfxVal.textContent = `${pct}%`;
+  game.setAudioVolume('sfx', pct / 100);
+});
+
+optVolAmb.addEventListener('input', () => {
+  const pct = parseInt(optVolAmb.value, 10);
+  optVolAmbVal.textContent = `${pct}%`;
+  game.setAudioVolume('ambience', pct / 100);
+});
+
+optVolBgm.addEventListener('input', () => {
+  const pct = parseInt(optVolBgm.value, 10);
+  optVolBgmVal.textContent = `${pct}%`;
+  game.setAudioVolume('bgm', pct / 100);
 });

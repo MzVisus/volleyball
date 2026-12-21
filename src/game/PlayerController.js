@@ -43,6 +43,7 @@ export class PlayerController {
     this.shakeAmp = 0;
     this.blockShift = 0;
     this.manualLookTimer = 0;
+    this._prevMoveDir = new THREE.Vector3();
 
     this.mouseHistory = [];
 
@@ -406,8 +407,18 @@ export class PlayerController {
       if (leftHeld) move.sub(right);
 
       const isMoving = move.lengthSq() > 0;
+      const curHorizSpeed = Math.hypot(this.vel.x, this.vel.z);
       if (isMoving) {
         move.normalize();
+        // Realistic hardwood sneaker squeak on sharp direction cuts while moving fast!
+        if (this.isGrounded && curHorizSpeed > 4.6 && this._prevMoveDir.lengthSq() > 0.5) {
+          const cutDot = this._prevMoveDir.dot(move);
+          if (cutDot < 0.35) {
+            this.audio.playSqueak(0.9);
+          }
+        }
+        this._prevMoveDir.copy(move);
+
         // Auto-accelerating run speed: starts at RUN_START_SPEED and smoothly accelerates up to SPRINT_SPEED cap!
         if (this.isGrounded && !this.isCrouching && !this.isHoldingReceive && this.diveRecoveryTimer <= 0) {
           if (this.runMomentum < PLAYER.RUN_START_SPEED) {
@@ -419,6 +430,11 @@ export class PlayerController {
           this.runMomentum = Math.min(this.runMomentum, PLAYER.RUN_START_SPEED);
         }
       } else {
+        // Hard-braking sneaker squeak when stopping suddenly from a sprint!
+        if (this.isGrounded && curHorizSpeed > 6.2) {
+          this.audio.playSqueak(0.75);
+        }
+        this._prevMoveDir.set(0, 0, 0);
         this.runMomentum = Math.max(0, this.runMomentum - 18 * dt);
       }
 
@@ -451,6 +467,7 @@ export class PlayerController {
         this.isBlocking = false;
         this.jumpApproachRatio = 0;
         this.blockShift = 0;
+        this.audio.playLanding();
       }
     }
 

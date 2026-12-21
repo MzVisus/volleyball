@@ -325,7 +325,11 @@ export class AIController {
       isFloatServe ? 0xc084fc : Math.abs(sideSpinMag) > 18 ? 0x38bdf8 : 0xf43f5e,
       isFloatServe ? 'float' : 'spike'
     );
-    this.audio.playHit('serve', isJumpServe ? 'perfect' : 'good', omega.length());
+    this.audio.playHit(
+      isFloatServe ? 'float' : isJumpServe ? 'spike_sweet' : 'serve',
+      isJumpServe ? 'perfect' : 'good',
+      omega.length()
+    );
     if (this.onAITouch) {
       this.onAITouch('opp', 'serve', curveTag);
     }
@@ -661,6 +665,7 @@ export class AIController {
     this.ball.lastTouchRole = agent.role;
     this.ball.launch(vel, new THREE.Vector3(0, 0, 0), wasDive ? 0x34d399 : 0x38bdf8, 'normal');
     this.audio.playHit('receive', wasDive ? 'perfect' : 'good', 0);
+    if (wasDive) this.audio.playCrowdGasp();
     if (this.onAITouch) {
       this.onAITouch(
         'player',
@@ -683,7 +688,8 @@ export class AIController {
     this.ball.lastTouchTeam = 'player';
     this.ball.lastTouchRole = 'tip';
     this.ball.launch(vel, new THREE.Vector3(0, 0, 0), 0x34d399, 'tip');
-    this.audio.playHit('set', 'perfect', 0);
+    this.audio.playHit('tip', 'perfect', 0);
+    this.audio.playCrowdGasp();
     if (this.onAITouch) this.onAITouch('player', 'tip', '阿翔跳舉二次吊球！');
   }
 
@@ -937,6 +943,7 @@ export class AIController {
           ball.lastTouchRole = 'dive';
           ball.launch(vel, new THREE.Vector3(), 0xfb923c, 'normal');
           this.audio.playHit('receive', 'perfect', 0);
+          this.audio.playCrowdGasp();
           if (this.onAITouch) this.onAITouch('opp', 'receive', '對手魚躍神救！！');
           return;
         }
@@ -959,7 +966,7 @@ export class AIController {
           ball.lastTouchTeam = 'opp';
           ball.lastTouchRole = 'dig_error';
           ball.launch(shankVel, new THREE.Vector3(), 0xfb923c, 'normal');
-          this.audio.playHit('receive', 'weak', 0);
+          this.audio.playHit('shank', 'weak', 0);
           if (this.onAITouch) {
             this.onAITouch('opp', 'receive', ball.shotType === 'float' ? '對手接飄球接噴！' : '對手一傳接飛！');
           }
@@ -1022,7 +1029,8 @@ export class AIController {
           ball.lastTouchTeam = 'opp';
           ball.lastTouchRole = isSetterDump ? 'tip' : 'spike';
           ball.launch(vel, new THREE.Vector3(), isSetterDump ? 0x34d399 : 0xfacc15, isSetterDump ? 'tip' : 'spike');
-          this.audio.playHit(isSetterDump ? 'set' : 'spike', 'perfect', 0);
+          this.audio.playHit(isSetterDump ? 'tip' : 'spike_sweet', 'perfect', 0);
+          this.audio.playCrowdGasp();
           if (this.onAITouch) {
             this.onAITouch('opp', 'spike', isSetterDump ? '敵舉球二次吊球！' : '敵舉球二次偷扣！！');
           }
@@ -1130,7 +1138,7 @@ export class AIController {
           ball.lastTouchTeam = 'opp';
           ball.lastTouchRole = 'tip';
           ball.launch(vel, new THREE.Vector3(0, 0, 0), 0x34d399, 'tip');
-          this.audio.playHit('set', 'perfect', 0);
+          this.audio.playHit('tip', 'perfect', 0);
           if (this.onAITouch) this.onAITouch('opp', 'tip', '對手網前輕巧吊球！快救！');
           return;
         }
@@ -1181,7 +1189,11 @@ export class AIController {
           doFloatAttack ? 0xc084fc : doWristCut ? 0xfacc15 : 0xf43f5e,
           doFloatAttack ? 'float' : 'spike'
         );
-        this.audio.playHit('spike', 'perfect', omega.length());
+        this.audio.playHit(
+          doFloatAttack ? 'float' : doWristCut ? 'spike_sweet' : 'spike',
+          'perfect',
+          omega.length()
+        );
         if (this.onAITouch) {
           this.onAITouch(
             'opp',

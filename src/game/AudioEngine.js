@@ -1,8 +1,52 @@
+/**
+ * ACE POINT 3D — Indoor Gymnasium Audio Engine
+ * Features:
+ * - Procedural Indoor Gym Hall Convolution Reverb (1.35s stereo hall reflections)
+ * - 3 Independent Volume Buses: SFX / Arena Ambience / Match BGM + Master Compressor
+ * - Shot-Specific Multi-Layered Acoustics: Sweet-Spot Spike, Float, Tip, Block, Shank, Receive, Set
+ * - Court Details: Dynamic Sneaker Cut Squeaks, Jump Landings, Dive Slides, Net Tape Rattle, Whistle
+ * - Dynamic Crowd: Live Arena Murmur Bed, Heroic Save Gasps, Point Cheer & Clapping Bursts
+ * - Energetic 128 BPM Sports Synth BGM Loop (intensifies at Match Point!)
+ * - Optional Custom Audio Overrides via `public/sounds/manifest.json` (zero 404s when empty)
+ */
 export class AudioEngine {
   constructor() {
     this.ctx = null;
     this.enabled = true;
+
+    this.volumes = {
+      sfx: 0.85,
+      ambience: 0.55,
+      bgm: 0.35,
+    };
+
+    this.masterGain = null;
+    this.compressor = null;
+    this.sfxGain = null;
+    this.ambienceGain = null;
+    this.bgmGain = null;
+    this.reverbNode = null;
+    this.reverbSend = null;
+
     this.noiseBuffer = null;
+    this.pinkBuffer = null;
+
+    // Optional external AudioBuffers loaded from public/sounds/
+    this.customBuffers = new Map();
+    this.manifestLoaded = false;
+
+    // Continuous Arena Ambience Bed
+    this.ambienceSrc = null;
+    this.ambienceRunning = false;
+    this.matchPointMode = false;
+
+    // Procedural Match BGM Scheduler
+    this.bgmRunning = false;
+    this.bgmTimer = null;
+    this.bgmStep = 0;
+    this.bgmCustomSrc = null;
+
+    this._lastSqueakAt = 0;
   }
 
   init() {
@@ -12,18 +56,183 @@ export class AudioEngine {
     }
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
+
     this.ctx = new AudioCtx();
-    // Create reusable white noise buffer
-    const length = this.ctx.sampleRate * 1.2;
-    this.noiseBuffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
-    const data = this.noiseBuffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
+
+    // Master Chain: Buses -> Compressor -> MasterGain -> Destination
+    this.compressor = this.ctx.createDynamicsCompressor();
+    this.compressor.threshold.value = -12;
+    this.compressor.knee.value = 18;
+    this.compressor.ratio.value = 4.5;
+    this.compressor.attack.value = 0.004;
+    this.compressor.release.value = 0.16;
+
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.value = this.enabled ? 1.0 : 0.0;
+
+    this.compressor.connect(this.masterGain);
+    this.masterGain.connect(this.ctx.destination);
+
+    // 3 Independent Buses
+    this.sfxGain = this.ctx.createGain();
+    this.sfxGain.gain.value = this.volumes.sfx;
+    this.sfxGain.connect(this.compressor);
+
+    this.ambienceGain = this.ctx.createGain();
+    this.ambienceGain.gain.value = this.volumes.ambience;
+    this.ambienceGain.connect(this.compressor);
+
+    this.bgmGain = this.ctx.createGain();
+    this.bgmGain.gain.value = this.volumes.bgm;
+    this.bgmGain.connect(this.compressor);
+
+    // Stereo Indoor Gymnasium Hall Convolution Reverb
+    this.reverbNode = this.ctx.createConvolver();
+    this.reverbNode.buffer = this._createGymImpulseResponse(1.35, 3.1);
+    this.reverbSend = this.ctx.createGain();
+    this.reverbSend.gain.value = 0.34;
+    this.reverbSend.connect(this.reverbNode);
+    this.reverbNode.connect(this.sfxGain);
+
+    // Reusable White & Pink Noise Buffers
+    this._createNoiseBuffers();
+
+    // Asynchronously load optional custom sounds from public/sounds/manifest.json
+    this._loadCustomManifest();
+  }
+
+  _createNoiseBuffers() {
+    const sr = this.ctx.sampleRate;
+    const len = sr * 2.0;
+
+    this.noiseBuffer = this.ctx.createBuffer(1, len, sr);
+    const white = this.noiseBuffer.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      white[i] = Math.random() * 2 - 1;
     }
+
+    // Smooth Pink Noise for warm crowd murmur & applause
+    const pinkLen = sr * 4.0;
+    this.pinkBuffer = this.ctx.createBuffer(2, pinkLen, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const out = this.pinkBuffer.getChannelData(ch);
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < pinkLen; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + w * 0.0555179;
+        b1 = 0.99332 * b1 + w * 0.0750759;
+        b2 = 0.96900 * b2 + w * 0.1538520;
+        b3 = 0.86650 * b3 + w * 0.3104856;
+        b4 = 0.55000 * b4 + w * 0.5329522;
+        b5 = -0.7616 * b5 - w * 0.0168980;
+        out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.055;
+        b6 = w * 0.115926;
+      }
+    }
+  }
+
+  // Synthesize stereo gymnasium acoustics: early hardwood reflections + warm high-ceiling tail
+  _createGymImpulseResponse(durationSec, decayPower) {
+    const sr = this.ctx.sampleRate;
+    const length = Math.floor(sr * durationSec);
+    const impulse = this.ctx.createBuffer(2, length, sr);
+
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / length;
+        const env = Math.pow(1 - t, decayPower);
+        const sample = (Math.random() * 2 - 1) * env;
+        // Progressive high-frequency absorption like gym ceiling panels
+        const alpha = 0.18 + (1 - t) * 0.45;
+        lp = lp + alpha * (sample - lp);
+        data[i] = lp * 0.85;
+      }
+      // Subtle early slapback reflections from floor & side walls
+      const earlyOffsets = [0.014, 0.029, 0.047, 0.071];
+      earlyOffsets.forEach((sec, idx) => {
+        const pos = Math.floor((sec + ch * 0.003) * sr);
+        if (pos < length) {
+          data[pos] += (0.35 - idx * 0.07) * (idx % 2 === 0 ? 1 : -1);
+        }
+      });
+    }
+    return impulse;
+  }
+
+  async _loadCustomManifest() {
+    if (this.manifestLoaded) return;
+    this.manifestLoaded = true;
+    try {
+      const res = await fetch('./sounds/manifest.json', { cache: 'no-store' });
+      if (!res.ok) return;
+      const manifest = await res.json();
+      if (!manifest || typeof manifest !== 'object') return;
+
+      const entries = Object.entries(manifest).filter(
+        ([k, v]) => !k.startsWith('_') && typeof v === 'string' && v.trim().length > 0
+      );
+      await Promise.all(
+        entries.map(async ([slot, filename]) => {
+          try {
+            const audioRes = await fetch(`./sounds/${filename}`);
+            if (!audioRes.ok) return;
+            const arr = await audioRes.arrayBuffer();
+            const decoded = await this.ctx.decodeAudioData(arr);
+            this.customBuffers.set(slot, decoded);
+          } catch {
+            // Gracefully fall back to procedural gym synth
+          }
+        })
+      );
+    } catch {
+      // No custom manifest or offline: silently use procedural gym synth
+    }
+  }
+
+  _playCustomSlot(slot, volume = 1.0, reverbAmt = 0.28, pitchJitter = 0.04) {
+    const buf = this.customBuffers.get(slot);
+    if (!buf || !this._ready()) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = 1 + (Math.random() - 0.5) * 2 * pitchJitter;
+
+    const g = this.ctx.createGain();
+    g.gain.value = volume;
+    src.connect(g);
+    g.connect(this.sfxGain);
+
+    if (reverbAmt > 0 && this.reverbSend) {
+      const rg = this.ctx.createGain();
+      rg.gain.value = reverbAmt;
+      g.connect(rg);
+      rg.connect(this.reverbSend);
+    }
+
+    src.start(this.ctx.currentTime);
+    return true;
   }
 
   setEnabled(val) {
     this.enabled = val;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(val ? 1.0 : 0.0, this.ctx.currentTime, 0.03);
+    }
+  }
+
+  setVolume(channel, value) {
+    const v = Math.max(0, Math.min(1, value));
+    this.volumes[channel] = v;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (channel === 'sfx' && this.sfxGain) this.sfxGain.gain.setTargetAtTime(v, now, 0.03);
+    if (channel === 'ambience' && this.ambienceGain) this.ambienceGain.gain.setTargetAtTime(v, now, 0.04);
+    if (channel === 'bgm' && this.bgmGain) this.bgmGain.gain.setTargetAtTime(v, now, 0.04);
+  }
+
+  setMatchPoint(isMatchPoint) {
+    this.matchPointMode = isMatchPoint;
   }
 
   _ready() {
@@ -34,211 +243,432 @@ export class AudioEngine {
     return true;
   }
 
-  // Volleyball hit: type = 'spike' | 'receive' | 'set' | 'serve' | 'block' | 'dive'
-  // quality = 'perfect' | 'good' | 'weak'
-  playHit(type = 'receive', quality = 'good', spinMag = 0) {
-    if (!this._ready()) return;
-    const now = this.ctx.currentTime;
-    const gainScale = quality === 'perfect' ? 1.0 : quality === 'good' ? 0.78 : 0.52;
-
-    // 1. Hollow leather drum thump (sine pitch drop)
-    const osc = this.ctx.createOscillator();
-    const oscGain = this.ctx.createGain();
-    osc.type = type === 'spike' || type === 'serve' ? 'triangle' : 'sine';
-
-    const startFreq = type === 'spike' ? 240 : type === 'block' ? 180 : type === 'set' ? 310 : 210;
-    const endFreq = type === 'spike' ? 58 : type === 'block' ? 52 : 78;
-    const dur = type === 'spike' ? 0.16 : 0.12;
-
-    osc.frequency.setValueAtTime(startFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
-
-    oscGain.gain.setValueAtTime(0.45 * gainScale, now);
-    oscGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-
-    osc.connect(oscGain);
-    oscGain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + dur + 0.02);
-
-    // 2. Palm slap transient (bandpass noise burst)
-    if (this.noiseBuffer) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(
-        type === 'spike' ? 1650 : type === 'set' ? 950 : 1200,
-        now
-      );
-      filter.Q.setValueAtTime(type === 'spike' ? 1.2 : 2.0, now);
-
-      const nGain = this.ctx.createGain();
-      const slapAmp = (type === 'spike' || type === 'serve' ? 0.58 : 0.34) * gainScale;
-      nGain.gain.setValueAtTime(slapAmp, now);
-      nGain.gain.exponentialRampToValueAtTime(0.001, now + (type === 'spike' ? 0.095 : 0.07));
-
-      src.connect(filter);
-      filter.connect(nGain);
-      nGain.connect(this.ctx.destination);
-      src.start(now);
-      src.stop(now + 0.12);
-    }
-
-    // 3. Perfect crisp harmonic chime + spin whoosh
-    if (quality === 'perfect') {
-      const chime = this.ctx.createOscillator();
-      const cGain = this.ctx.createGain();
-      chime.type = 'sine';
-      chime.frequency.setValueAtTime(type === 'spike' ? 880 : 660, now);
-      chime.frequency.exponentialRampToValueAtTime(type === 'spike' ? 1320 : 990, now + 0.11);
-      cGain.gain.setValueAtTime(0.18, now);
-      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-      chime.connect(cGain);
-      cGain.connect(this.ctx.destination);
-      chime.start(now);
-      chime.stop(now + 0.2);
-    }
-
-    if (spinMag > 8 && this.noiseBuffer) {
-      const whoosh = this.ctx.createBufferSource();
-      whoosh.buffer = this.noiseBuffer;
-      const wf = this.ctx.createBiquadFilter();
-      wf.type = 'bandpass';
-      wf.frequency.setValueAtTime(700, now);
-      wf.frequency.exponentialRampToValueAtTime(2200, now + 0.22);
-      wf.Q.setValueAtTime(3.2, now);
-      const wg = this.ctx.createGain();
-      wg.gain.setValueAtTime(0.14, now);
-      wg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-      whoosh.connect(wf);
-      wf.connect(wg);
-      wg.connect(this.ctx.destination);
-      whoosh.start(now);
-      whoosh.stop(now + 0.26);
+  _connectSfx(node, wetLevel = 0.3) {
+    node.connect(this.sfxGain);
+    if (wetLevel > 0 && this.reverbSend) {
+      const send = this.ctx.createGain();
+      send.gain.value = wetLevel;
+      node.connect(send);
+      send.connect(this.reverbSend);
     }
   }
 
-  playBounce() {
+  // ==================== SHOT-SPECIFIC VOLLEYBALL ACOUSTICS ====================
+  // type = 'spike_sweet' | 'spike' | 'float' | 'tip' | 'receive' | 'set' | 'serve' | 'block' | 'shank' | 'dive'
+  // quality = 'perfect' | 'good' | 'weak'
+  playHit(type = 'receive', quality = 'good', spinMag = 0) {
     if (!this._ready()) return;
+
+    // Check custom external file override first!
+    if (this._playCustomSlot(type, quality === 'perfect' ? 1.0 : 0.85, 0.3)) return;
+
+    const now = this.ctx.currentTime;
+    const gainScale = quality === 'perfect' ? 1.05 : quality === 'good' ? 0.82 : 0.58;
+
+    // --- 1. SHANK (接噴 — scattered, hollow off-axis slap) ---
+    if (type === 'shank') {
+      const osc1 = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc1.type = 'sawtooth';
+      osc2.type = 'triangle';
+      osc1.frequency.setValueAtTime(165, now);
+      osc1.frequency.exponentialRampToValueAtTime(62, now + 0.16);
+      osc2.frequency.setValueAtTime(228, now);
+      osc2.frequency.exponentialRampToValueAtTime(95, now + 0.14);
+
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.setValueAtTime(520, now);
+      f.Q.value = 1.4;
+
+      g.gain.setValueAtTime(0.32, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+      osc1.connect(f);
+      osc2.connect(f);
+      f.connect(g);
+      this._connectSfx(g, 0.35);
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + 0.2);
+      osc2.stop(now + 0.2);
+
+      // Brush scatter noise
+      this._playFilteredNoise(now, 0.13, 1800, 0.8, 0.28, 0.25);
+      return;
+    }
+
+    // --- 2. FLOAT BALL (飄球 — dull flat knuckle thud + airy flutter shimmer) ---
+    if (type === 'float') {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(215, now);
+      osc.frequency.exponentialRampToValueAtTime(78, now + 0.11);
+      g.gain.setValueAtTime(0.42 * gainScale, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(g);
+      this._connectSfx(g, 0.28);
+      osc.start(now);
+      osc.stop(now + 0.14);
+
+      // Flat palm thump (lower frequency, less crack)
+      this._playFilteredNoise(now, 0.065, 820, 1.8, 0.32 * gainScale, 0.22);
+
+      // Knuckleball flutter shimmer
+      if (this.noiseBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(1150, now);
+        bp.Q.value = 4.5;
+
+        const lfo = this.ctx.createOscillator();
+        const lfoG = this.ctx.createGain();
+        lfo.frequency.value = 18;
+        lfoG.gain.value = 260;
+        lfo.connect(lfoG);
+        lfoG.connect(bp.frequency);
+
+        const fg = this.ctx.createGain();
+        fg.gain.setValueAtTime(0.001, now);
+        fg.gain.linearRampToValueAtTime(0.14, now + 0.04);
+        fg.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+
+        src.connect(bp);
+        bp.connect(fg);
+        this._connectSfx(fg, 0.2);
+        src.start(now);
+        lfo.start(now);
+        src.stop(now + 0.36);
+        lfo.stop(now + 0.36);
+      }
+      return;
+    }
+
+    // --- 3. TIP / DINK (吊球 — light crisp fingertip tap) ---
+    if (type === 'tip') {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(480, now);
+      osc.frequency.exponentialRampToValueAtTime(240, now + 0.08);
+      g.gain.setValueAtTime(0.26, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.connect(g);
+      this._connectSfx(g, 0.25);
+      osc.start(now);
+      osc.stop(now + 0.11);
+
+      this._playFilteredNoise(now, 0.045, 2400, 2.5, 0.14, 0.2);
+      return;
+    }
+
+    // --- 4. MONSTER BLOCK (攔網 — heavy dual-palm wall thud + subtle net cable buzz) ---
+    if (type === 'block') {
+      const sub = this.ctx.createOscillator();
+      const sg = this.ctx.createGain();
+      sub.type = 'triangle';
+      sub.frequency.setValueAtTime(155, now);
+      sub.frequency.exponentialRampToValueAtTime(42, now + 0.2);
+      sg.gain.setValueAtTime(0.65 * gainScale, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      sub.connect(sg);
+      this._connectSfx(sg, 0.45);
+      sub.start(now);
+      sub.stop(now + 0.24);
+
+      this._playFilteredNoise(now, 0.11, 950, 1.1, 0.48 * gainScale, 0.38);
+      this._playFilteredNoise(now + 0.02, 0.16, 480, 2.0, 0.22, 0.35);
+      return;
+    }
+
+    // --- 5. SWEET-SPOT SPIKE / POWER SPIKE / SERVE / RECEIVE / SET ---
+    const isSweetSpike = type === 'spike_sweet' || (type === 'spike' && quality === 'perfect');
+    const isPower = isSweetSpike || type === 'spike' || type === 'serve';
+
+    // Sub-bass punch for heavy spikes
+    if (isPower) {
+      const sub = this.ctx.createOscillator();
+      const sg = this.ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(isSweetSpike ? 148 : 132, now);
+      sub.frequency.exponentialRampToValueAtTime(38, now + (isSweetSpike ? 0.21 : 0.15));
+      sg.gain.setValueAtTime((isSweetSpike ? 0.62 : 0.42) * gainScale, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + (isSweetSpike ? 0.22 : 0.16));
+      sub.connect(sg);
+      this._connectSfx(sg, isSweetSpike ? 0.48 : 0.35);
+      sub.start(now);
+      sub.stop(now + 0.24);
+    }
+
+    // Hollow leather volleyball membrane resonance
+    const body = this.ctx.createOscillator();
+    const bg = this.ctx.createGain();
+    body.type = isPower ? 'triangle' : 'sine';
+    const fStart = isSweetSpike ? 320 : isPower ? 260 : type === 'set' ? 350 : 215;
+    const fEnd = isPower ? 68 : type === 'set' ? 140 : 82;
+    const dur = isPower ? 0.15 : type === 'set' ? 0.085 : 0.115;
+
+    body.frequency.setValueAtTime(fStart, now);
+    body.frequency.exponentialRampToValueAtTime(fEnd, now + dur);
+    bg.gain.setValueAtTime((type === 'set' ? 0.28 : 0.46) * gainScale, now);
+    bg.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    body.connect(bg);
+    this._connectSfx(bg, isPower ? 0.42 : 0.28);
+    body.start(now);
+    body.stop(now + dur + 0.02);
+
+    // Palm / forearm slap transient
+    if (isSweetSpike) {
+      this._playFilteredNoise(now, 0.085, 1650, 1.1, 0.62, 0.45);
+      this._playFilteredNoise(now, 0.055, 3400, 1.8, 0.38, 0.35);
+    } else if (isPower) {
+      this._playFilteredNoise(now, 0.08, 1500, 1.3, 0.48 * gainScale, 0.35);
+    } else if (type === 'set') {
+      this._playFilteredNoise(now, 0.045, 1100, 2.2, 0.16 * gainScale, 0.2);
+    } else {
+      // Forearm receive thump
+      this._playFilteredNoise(now, 0.065, 980, 1.7, 0.32 * gainScale, 0.25);
+    }
+
+    // Crisp subtle sweet-spot harmonic ring
+    if (quality === 'perfect' && (type === 'receive' || isSweetSpike)) {
+      const chime = this.ctx.createOscillator();
+      const cg = this.ctx.createGain();
+      chime.type = 'sine';
+      chime.frequency.setValueAtTime(isSweetSpike ? 920 : 680, now);
+      chime.frequency.exponentialRampToValueAtTime(isSweetSpike ? 1380 : 980, now + 0.1);
+      cg.gain.setValueAtTime(isSweetSpike ? 0.16 : 0.11, now);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      chime.connect(cg);
+      this._connectSfx(cg, 0.3);
+      chime.start(now);
+      chime.stop(now + 0.18);
+    }
+
+    // Heavy spin / wrist-flick air whip whoosh!
+    if (spinMag > 10 && this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const wf = this.ctx.createBiquadFilter();
+      wf.type = 'bandpass';
+      wf.frequency.setValueAtTime(620, now);
+      wf.frequency.exponentialRampToValueAtTime(2600, now + 0.24);
+      wf.Q.value = 3.0;
+      const wg = this.ctx.createGain();
+      wg.gain.setValueAtTime(Math.min(0.24, 0.12 + spinMag * 0.004), now);
+      wg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      src.connect(wf);
+      wf.connect(wg);
+      this._connectSfx(wg, 0.25);
+      src.start(now);
+      src.stop(now + 0.28);
+    }
+  }
+
+  _playFilteredNoise(startTime, dur, freq, q, peakGain, wet = 0.25) {
+    if (!this.noiseBuffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(freq, startTime);
+    filter.Q.value = q;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(peakGain, startTime);
+    g.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
+    src.connect(filter);
+    filter.connect(g);
+    this._connectSfx(g, wet);
+    src.start(startTime);
+    src.stop(startTime + dur + 0.02);
+  }
+
+  // ==================== COURT & FOOTWORK SOUNDS ====================
+  playBounce(intensity = 1.0) {
+    if (!this._ready()) return;
+    if (this._playCustomSlot('bounce', Math.min(1, intensity), 0.35)) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(160, now);
-    osc.frequency.exponentialRampToValueAtTime(48, now + 0.11);
-    g.gain.setValueAtTime(0.28, now);
+    osc.frequency.setValueAtTime(175, now);
+    osc.frequency.exponentialRampToValueAtTime(50, now + 0.11);
+    g.gain.setValueAtTime(0.32 * Math.min(1.2, intensity), now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(g);
-    g.connect(this.ctx.destination);
+    this._connectSfx(g, 0.38);
     osc.start(now);
     osc.stop(now + 0.14);
   }
 
   playNetHit() {
-    if (!this._ready() || !this.noiseBuffer) return;
+    if (!this._ready()) return;
+    if (this._playCustomSlot('net', 0.9, 0.3)) return;
     const now = this.ctx.currentTime;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(650, now);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.25, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-    src.connect(filter);
-    filter.connect(g);
-    g.connect(this.ctx.destination);
-    src.start(now);
-    src.stop(now + 0.2);
+    // Net mesh rustle + metal cable twang
+    this._playFilteredNoise(now, 0.22, 620, 0.9, 0.3, 0.35);
+    const cable = this.ctx.createOscillator();
+    const cg = this.ctx.createGain();
+    cable.type = 'triangle';
+    cable.frequency.setValueAtTime(140, now);
+    cable.frequency.exponentialRampToValueAtTime(88, now + 0.18);
+    cg.gain.setValueAtTime(0.14, now);
+    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    cable.connect(cg);
+    this._connectSfx(cg, 0.4);
+    cable.start(now);
+    cable.stop(now + 0.22);
   }
 
-  playSqueak() {
+  // Authentic hardwood gym sneaker squeak (rate-limited so cuts & jumps sound crisp!)
+  playSqueak(strength = 1.0) {
+    if (!this._ready()) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastSqueakAt < 180) return;
+    this._lastSqueakAt = nowMs;
+
+    if (this._playCustomSlot('squeak', 0.55 * strength, 0.32, 0.1)) return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    const base = 2350 + Math.random() * 750;
+    const dur = 0.055 + Math.random() * 0.055;
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * (0.68 + Math.random() * 0.15), now + dur * 0.65);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.88, now + dur);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.075 * strength, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc.connect(g);
+    this._connectSfx(g, 0.42);
+    osc.start(now);
+    osc.stop(now + dur + 0.015);
+  }
+
+  playLanding() {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'sine';
-    const base = 2400 + Math.random() * 500;
-    osc.frequency.setValueAtTime(base, now);
-    osc.frequency.exponentialRampToValueAtTime(base * 0.62, now + 0.08);
-    g.gain.setValueAtTime(0.07, now);
+    osc.frequency.setValueAtTime(110, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.08);
+    g.gain.setValueAtTime(0.18, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
     osc.connect(g);
-    g.connect(this.ctx.destination);
+    this._connectSfx(g, 0.25);
     osc.start(now);
     osc.stop(now + 0.1);
   }
 
   playDiveSlide() {
-    if (!this._ready() || !this.noiseBuffer) return;
+    if (!this._ready()) return;
+    if (this._playCustomSlot('dive', 0.9, 0.3)) return;
     const now = this.ctx.currentTime;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const f = this.ctx.createBiquadFilter();
-    f.type = 'bandpass';
-    f.frequency.setValueAtTime(900, now);
-    f.frequency.linearRampToValueAtTime(360, now + 0.32);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.22, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
-    src.connect(f);
-    f.connect(g);
-    g.connect(this.ctx.destination);
-    src.start(now);
-    src.stop(now + 0.36);
+    // Pad hit + long hardwood floor slide
+    const thud = this.ctx.createOscillator();
+    const tg = this.ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(130, now);
+    thud.frequency.exponentialRampToValueAtTime(46, now + 0.12);
+    tg.gain.setValueAtTime(0.28, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    thud.connect(tg);
+    this._connectSfx(tg, 0.35);
+    thud.start(now);
+    thud.stop(now + 0.15);
+
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.setValueAtTime(1150, now);
+      f.frequency.exponentialRampToValueAtTime(360, now + 0.36);
+      f.Q.value = 1.6;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.26, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      src.connect(f);
+      f.connect(g);
+      this._connectSfx(g, 0.35);
+      src.start(now);
+      src.stop(now + 0.4);
+    }
   }
 
   playWhistle(long = false) {
     if (!this._ready()) return;
+    if (this._playCustomSlot(long ? 'whistle_long' : 'whistle_short', 0.85, 0.48, 0.01)) return;
     const now = this.ctx.currentTime;
-    const dur = long ? 0.45 : 0.22;
+    const dur = long ? 0.52 : 0.24;
 
     const osc = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
     const lfo = this.ctx.createOscillator();
     const lfoGain = this.ctx.createGain();
     const g = this.ctx.createGain();
 
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(2860, now);
+    osc2.type = 'sine';
+    osc.frequency.setValueAtTime(2840, now);
+    osc2.frequency.setValueAtTime(3010, now);
 
-    // Classic pea-whistle warble
-    lfo.frequency.setValueAtTime(34, now);
-    lfoGain.gain.setValueAtTime(110, now);
+    // Pea-whistle trill
+    lfo.frequency.setValueAtTime(36, now);
+    lfoGain.gain.setValueAtTime(115, now);
     lfo.connect(lfoGain);
     lfoGain.connect(osc.frequency);
+    lfoGain.connect(osc2.frequency);
 
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.16, now + 0.02);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.018);
     g.gain.setValueAtTime(0.15, now + dur - 0.04);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     osc.connect(g);
-    g.connect(this.ctx.destination);
+    osc2.connect(g);
+    this._connectSfx(g, 0.52);
+
     osc.start(now);
+    osc2.start(now);
     lfo.start(now);
     osc.stop(now + dur + 0.02);
+    osc2.stop(now + dur + 0.02);
     lfo.stop(now + dur + 0.02);
   }
 
   playTacticBeep(keyNum = 1) {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
-    const freqs = { 1: [523, 659], 2: [659, 880], 3: [587, 784] };
+    const freqs = {
+      1: [523, 659],
+      2: [587, 740],
+      3: [659, 880],
+      4: [622, 830],
+      5: [784, 1046],
+    };
     const pair = freqs[keyNum] || [520, 680];
     pair.forEach((freq, idx) => {
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
       osc.type = 'triangle';
-      const t = now + idx * 0.065;
+      const t = now + idx * 0.055;
       osc.frequency.setValueAtTime(freq, t);
-      g.gain.setValueAtTime(0.11, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      g.gain.setValueAtTime(0.09, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
       osc.connect(g);
-      g.connect(this.ctx.destination);
+      g.connect(this.sfxGain);
       osc.start(t);
-      osc.stop(t + 0.1);
+      osc.stop(t + 0.09);
     });
   }
 
@@ -248,34 +678,255 @@ export class AudioEngine {
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'sine';
-    const base = 280 + chargeRatio * 240;
+    const base = 260 + chargeRatio * 220;
     osc.frequency.setValueAtTime(base, now);
-    osc.frequency.exponentialRampToValueAtTime(base * 1.65, now + 0.14);
-    g.gain.setValueAtTime(0.16, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.55, now + 0.13);
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
     osc.connect(g);
-    g.connect(this.ctx.destination);
+    this._connectSfx(g, 0.25);
     osc.start(now);
-    osc.stop(now + 0.18);
+    osc.stop(now + 0.16);
   }
 
-  playCheer(won = true) {
-    if (!this._ready() || !this.noiseBuffer) return;
+  // ==================== DYNAMIC ARENA CROWD AMBIENCE & REACTIONS ====================
+  startAmbience() {
+    if (!this._ready() || this.ambienceRunning || !this.pinkBuffer) return;
+    this.ambienceRunning = true;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.pinkBuffer;
+    src.loop = true;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'bandpass';
+    lp.frequency.value = 540;
+    lp.Q.value = 0.55;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, this.ctx.currentTime);
+    g.gain.linearRampToValueAtTime(0.28, this.ctx.currentTime + 1.2);
+
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.ambienceGain);
+    src.start();
+    this.ambienceSrc = src;
+  }
+
+  stopAmbience() {
+    if (!this.ambienceRunning) return;
+    this.ambienceRunning = false;
+    try {
+      if (this.ambienceSrc) this.ambienceSrc.stop();
+    } catch {
+      // ignore
+    }
+    this.ambienceSrc = null;
+  }
+
+  // Crowd "Oohh!!" gasp on heroic dives, net cords, or setter dumps!
+  playCrowdGasp() {
+    if (!this._ready() || !this.pinkBuffer) return;
+    if (this._playCustomSlot('crowd_gasp', 0.8, 0.3)) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
+    src.buffer = this.pinkBuffer;
+
     const f = this.ctx.createBiquadFilter();
     f.type = 'bandpass';
-    f.frequency.setValueAtTime(won ? 1100 : 520, now);
-    f.Q.setValueAtTime(1.1, now);
+    f.frequency.setValueAtTime(520, now);
+    f.frequency.exponentialRampToValueAtTime(980, now + 0.22);
+    f.frequency.exponentialRampToValueAtTime(480, now + 0.72);
+    f.Q.value = 2.4;
+
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(won ? 0.16 : 0.09, now + 0.15);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+    g.gain.linearRampToValueAtTime(0.45, now + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+
     src.connect(f);
     f.connect(g);
-    g.connect(this.ctx.destination);
+    g.connect(this.ambienceGain);
     src.start(now);
-    src.stop(now + 0.9);
+    src.stop(now + 0.82);
+  }
+
+  // Dynamic Crowd Roar + Rhythmic Clapping Bursts on points / monster blocks / match win!
+  playCheer(won = true, bigMoment = false) {
+    if (!this._ready() || !this.pinkBuffer) return;
+    if (won && this._playCustomSlot('crowd_cheer', bigMoment ? 1.0 : 0.8, 0.25)) return;
+
+    const now = this.ctx.currentTime;
+    const dur = bigMoment ? 1.65 : won ? 1.15 : 0.85;
+
+    // 1. Stadium vocal roar swell
+    const roar = this.ctx.createBufferSource();
+    roar.buffer = this.pinkBuffer;
+    const rf = this.ctx.createBiquadFilter();
+    rf.type = 'bandpass';
+    rf.frequency.setValueAtTime(won ? 920 : 420, now);
+    rf.frequency.exponentialRampToValueAtTime(won ? 1450 : 320, now + 0.35);
+    rf.Q.value = 0.9;
+
+    const rg = this.ctx.createGain();
+    rg.gain.setValueAtTime(0.001, now);
+    rg.gain.linearRampToValueAtTime(won ? (bigMoment ? 0.65 : 0.44) : 0.22, now + 0.16);
+    rg.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    roar.connect(rf);
+    rf.connect(rg);
+    rg.connect(this.ambienceGain);
+    roar.start(now);
+    roar.stop(now + dur + 0.05);
+
+    // 2. Crisp scattered applause claps when Blue team scores!
+    if (won && this.noiseBuffer) {
+      const clapCount = bigMoment ? 10 : 6;
+      for (let i = 0; i < clapCount; i++) {
+        const t = now + 0.08 + i * 0.095 + Math.random() * 0.04;
+        const cSrc = this.ctx.createBufferSource();
+        cSrc.buffer = this.noiseBuffer;
+        const cf = this.ctx.createBiquadFilter();
+        cf.type = 'bandpass';
+        cf.frequency.value = 1400 + Math.random() * 750;
+        cf.Q.value = 1.8;
+        const cg = this.ctx.createGain();
+        cg.gain.setValueAtTime(0.001, t);
+        cg.gain.linearRampToValueAtTime(0.14 * (1 - i / (clapCount + 2)), t + 0.008);
+        cg.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+        cSrc.connect(cf);
+        cf.connect(cg);
+        cg.connect(this.ambienceGain);
+        cSrc.start(t);
+        cSrc.stop(t + 0.08);
+      }
+    }
+  }
+
+  // ==================== ENERGETIC 128 BPM MATCH BGM LOOP ====================
+  startBGM() {
+    if (!this._ready() || this.bgmRunning) return;
+    this.bgmRunning = true;
+
+    // If user dropped a custom `bgm` track in public/sounds/, loop that instead!
+    const customBgm = this.customBuffers.get('bgm');
+    if (customBgm) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = customBgm;
+      src.loop = true;
+      src.connect(this.bgmGain);
+      src.start();
+      this.bgmCustomSrc = src;
+      return;
+    }
+
+    this.bgmStep = 0;
+    const stepMs = 117; // ~128 BPM 16th notes
+    this.bgmTimer = setInterval(() => this._tickBGM(), stepMs);
+  }
+
+  stopBGM() {
+    if (!this.bgmRunning) return;
+    this.bgmRunning = false;
+    if (this.bgmTimer) {
+      clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+    try {
+      if (this.bgmCustomSrc) this.bgmCustomSrc.stop();
+    } catch {
+      // ignore
+    }
+    this.bgmCustomSrc = null;
+  }
+
+  _tickBGM() {
+    if (!this.ctx || !this.enabled || this.volumes.bgm <= 0.01) return;
+    if (this.ctx.state !== 'running') return;
+
+    const now = this.ctx.currentTime;
+    const step = this.bgmStep % 32;
+    this.bgmStep++;
+
+    // Energetic anime-sports chord progression: Bm -> G -> D -> A
+    const bassNotes = [
+      123.47, 0, 123.47, 0, 146.83, 0, 123.47, 0,
+      98.0, 0, 98.0, 0, 110.0, 0, 98.0, 0,
+      146.83, 0, 146.83, 0, 164.81, 0, 146.83, 0,
+      110.0, 0, 110.0, 0, 123.47, 138.59, 146.83, 0,
+    ];
+    const leadNotes = [
+      493.88, 0, 587.33, 0, 659.25, 0, 587.33, 554.37,
+      493.88, 0, 392.0, 0, 440.0, 0, 493.88, 0,
+      587.33, 0, 739.99, 0, 659.25, 0, 587.33, 0,
+      440.0, 0, 554.37, 0, 659.25, 0, 587.33, 0,
+    ];
+
+    // Kick drum on 4-on-the-floor beats
+    if (step % 4 === 0) {
+      const k = this.ctx.createOscillator();
+      const kg = this.ctx.createGain();
+      k.type = 'sine';
+      k.frequency.setValueAtTime(118, now);
+      k.frequency.exponentialRampToValueAtTime(42, now + 0.09);
+      kg.gain.setValueAtTime(0.32, now);
+      kg.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      k.connect(kg);
+      kg.connect(this.bgmGain);
+      k.start(now);
+      k.stop(now + 0.12);
+    }
+
+    // Crisp offbeat hi-hat
+    if (step % 2 === 1 && this.noiseBuffer) {
+      const h = this.ctx.createBufferSource();
+      h.buffer = this.noiseBuffer;
+      const hf = this.ctx.createBiquadFilter();
+      hf.type = 'highpass';
+      hf.frequency.value = 6800;
+      const hg = this.ctx.createGain();
+      hg.gain.setValueAtTime(step % 4 === 2 ? 0.08 : 0.045, now);
+      hg.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      h.connect(hf);
+      hf.connect(hg);
+      hg.connect(this.bgmGain);
+      h.start(now);
+      h.stop(now + 0.05);
+    }
+
+    // Driving synth bass
+    const bf = bassNotes[step];
+    if (bf > 0) {
+      const b = this.ctx.createOscillator();
+      const flt = this.ctx.createBiquadFilter();
+      const bg = this.ctx.createGain();
+      b.type = 'sawtooth';
+      b.frequency.setValueAtTime(bf, now);
+      flt.type = 'lowpass';
+      flt.frequency.value = this.matchPointMode ? 720 : 480;
+      bg.gain.setValueAtTime(0.16, now);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      b.connect(flt);
+      flt.connect(bg);
+      bg.connect(this.bgmGain);
+      b.start(now);
+      b.stop(now + 0.2);
+    }
+
+    // Uplifting bright arpeggio melody (plays louder & brighter at Match Point!)
+    const lf = leadNotes[step];
+    if (lf > 0) {
+      const l = this.ctx.createOscillator();
+      const lg = this.ctx.createGain();
+      l.type = 'triangle';
+      l.frequency.setValueAtTime(lf, now);
+      lg.gain.setValueAtTime(this.matchPointMode ? 0.11 : 0.075, now);
+      lg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      l.connect(lg);
+      lg.connect(this.bgmGain);
+      l.start(now);
+      l.stop(now + 0.22);
+    }
   }
 }
