@@ -361,11 +361,12 @@ export class AIController {
     const {
       rallyActive,
       playerPos,
+      playerIsGrounded = true,
       teamTouches,
-      activeTeamSide, // 'player' | 'opp'
-      tactic,         // 'high' | 'quick'
-      mineTimer,      // > 0 means player shouted "我來！"
-      practiceDrill,  // null | 'spike' | 'receive' | 'block' | 'serve'
+      activeTeamSide,
+      tactic,
+      mineTimer,
+      practiceDrill,
     } = state;
 
     const diff = this.getDiff();
@@ -387,7 +388,7 @@ export class AIController {
       }
     } else if (rallyActive && this.ball.active && !this.ball.floorBounced) {
       this._updateAllies(dt, playerPos, teamTouches, activeTeamSide, tactic, mineTimer, practiceDrill, diff);
-      this._updateOpponents(dt, playerPos, teamTouches, activeTeamSide, tactic, practiceDrill, diff);
+      this._updateOpponents(dt, playerPos, playerIsGrounded, teamTouches, activeTeamSide, tactic, practiceDrill, diff);
     } else {
       this.all.forEach((a) => {
         a.targetPos.copy(a.homePos);
@@ -811,27 +812,38 @@ export class AIController {
     }
   }
 
-  _updateOpponents(dt, playerPos, teamTouches, activeTeamSide, tactic, practiceDrill, diff) {
+  _updateOpponents(dt, playerPos, playerIsGrounded, teamTouches, activeTeamSide, tactic, practiceDrill, diff) {
     const ball = this.ball;
     const land = ball.predictedLanding;
 
-    // --- 1. OPPONENT SETTER (#10) AS DEDICATED NET BLOCKER (mirrors our Setter #2!) ---
+    // --- 1. OPPONENT SETTER (#10) DISCIPLINED READ-BLOCKING (NO MORE RANDOM EARLY JUMPS!) ---
     if (this.oppSetter.mesh.root.visible && activeTeamSide === 'player' && teamTouches === 2) {
       if (this.oppSetter.blockDelayTimer > 0) {
         this.oppSetter.blockDelayTimer -= dt;
       } else {
-        const trackX = THREE.MathUtils.clamp(ball.pos.x, -3.9, 3.9);
+        // Track predicted strike point X cleanly along the net while staying planted on the floor!
+        const arrival = ball.predictArrivalAtHeight(3.1, true);
+        const trackX = arrival
+          ? THREE.MathUtils.clamp(arrival.pos.x * 0.75 + playerPos.x * 0.25, -4.0, 4.0)
+          : THREE.MathUtils.clamp(ball.pos.x, -4.0, 4.0);
         this.oppSetter.targetPos.set(trackX, 0, -0.74);
+
+        // Disciplined jump rule: ONLY jump when the PLAYER actually jumps near the attack zone
+        // AND the ball is descending/arriving near the player's hitting window!
+        const playerAirAttacking = !playerIsGrounded && playerPos.z < 4.8;
+        const playerNearBall = Math.hypot(ball.pos.x - playerPos.x, ball.pos.z - playerPos.z) < 2.6;
+        const ballReadyToHit = arrival ? arrival.time < 0.48 : ball.vel.y < 1.2 && ball.pos.y > 2.25;
 
         if (
           this.oppSetter.plannedBlock &&
           this.oppSetter.isGrounded &&
-          ball.pos.z < 3.6 &&
-          ball.pos.y > 2.45 &&
-          Math.abs(this.oppSetter.pos.x - ball.pos.x) < 1.45
+          playerAirAttacking &&
+          playerNearBall &&
+          ballReadyToHit &&
+          Math.abs(this.oppSetter.pos.x - trackX) < 1.45
         ) {
-          this.oppSetter.jump(5.75);
-          this.oppSetter.mesh.triggerPose('block', 0.75);
+          this.oppSetter.jump(5.85);
+          this.oppSetter.mesh.triggerPose('block', 0.78);
           this.oppSetter.mesh.showCallout('敵舉球攔網！✋', 0.9, 'rgba(244, 63, 94, 0.94)');
         }
       }

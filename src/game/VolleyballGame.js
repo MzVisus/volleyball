@@ -1527,6 +1527,7 @@ export class VolleyballGame {
       {
         rallyActive: this.phase === 'RALLY',
         playerPos: this.player.pos,
+        playerIsGrounded: this.player.isGrounded,
         teamTouches: this.teamTouches,
         activeTeamSide: this.activeTeamSide,
         tactic: this.tactic,
