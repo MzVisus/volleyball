@@ -1361,39 +1361,63 @@ export class VolleyballGame {
       .addScaledVector(right, this.player.blockShift * 0.85);
 
     const dx = Math.abs(this.ball.pos.x - blockPos.x);
-    const dy = Math.abs(this.ball.pos.y - blockPos.y);
+    const signedDy = this.ball.pos.y - blockPos.y;
     const dz = Math.abs(this.ball.pos.z - blockPos.z);
 
-    if (dx < 0.72 && dy < 0.68 && dz < 0.68) {
+    if (dx < 0.76 && signedDy >= -0.78 && signedDy <= 0.70 && dz < 0.68) {
       const incomingVel = this.ball.vel.clone();
       const speedFactor = THREE.MathUtils.clamp((incomingVel.length() - 7.0) / 9.5, 0.35, 1.9);
 
       this.blockTouchCooldown = 0.55;
-      const deflectX = (this.ball.pos.x - blockPos.x) * 4.0 + this.player.blockShift * 2.5;
-      const deflectZ = -Math.max(6.2, Math.abs(this.ball.vel.z) * 0.62);
-      const deflectY = -1.2 + Math.random() * 1.1;
+      const res = BallPhysics.computeBlockDeflection(this.ball.pos, blockPos, incomingVel, 'player');
+      // Blend player's manual lateral block-hand aim into clean blocks
+      if (res.isCleanStuff) {
+        res.vel.x += this.player.blockShift * 2.0;
+      }
 
       this.ball.lastTouchTeam = 'player';
-      this.ball.lastTouchRole = 'block';
+      this.ball.lastTouchRole = res.role;
       this.activeTeamSide = 'player';
       this.teamTouches = 0;
       this._updateTouchDots();
 
-      this.ball.launch(new THREE.Vector3(deflectX, deflectY, deflectZ), new THREE.Vector3(), 0xfacc15, 'normal');
-      this.audio.playHit('block', 'perfect', 0);
-      this.audio.playCheer(true, true);
-      this._spawnSparks(this.ball.pos, 0xfacc15, 22);
+      this.ball.launch(res.vel, res.omega, res.colorHex, 'normal');
+      this.audio.playHit('block', res.audioQuality, 0);
+      if (res.isCleanStuff) {
+        this.audio.playCheer(true, true);
+      } else if (res.kind === 'head' || res.kind === 'outside_hand') {
+        this.audio.playCrowdGasp();
+      }
+      this._spawnSparks(this.ball.pos, res.colorHex, res.isCleanStuff ? 22 : 14);
       // Heavy speed-scaled block impact vibration + airborne recoil off the net!
-      this.player.applyRecoil(incomingVel, 1.85 + speedFactor * 2.85);
+      const impactScale = res.kind === 'fingertip' ? 0.55 : res.kind === 'head' ? 1.15 : 1.0;
+      this.player.applyRecoil(incomingVel, (1.85 + speedFactor * 2.85) * impactScale);
       this.player.triggerShake(
-        0.07 + speedFactor * 0.068,
+        (0.07 + speedFactor * 0.068) * impactScale,
         0.18 + speedFactor * 0.09,
-        0.05 + speedFactor * 0.045
+        (0.05 + speedFactor * 0.045) * impactScale
       );
-      this.rig.triggerRecoilJolt(0.8 + speedFactor * 0.65);
-      this.fovPunch = Math.max(this.fovPunch, 1.8 + speedFactor * 1.4);
-      this._showGrade('MONSTER BLOCK!!', '防守雙手攔網完美封殺！', '#facc15');
-      this._setStatus('精彩雙手攔網封網！！');
+      this.rig.triggerRecoilJolt((0.8 + speedFactor * 0.65) * impactScale);
+      this.fovPunch = Math.max(this.fovPunch, (1.8 + speedFactor * 1.4) * impactScale);
+
+      const gradeTitle = res.isCleanStuff
+        ? 'MONSTER BLOCK!!'
+        : res.kind === 'head'
+        ? '打中頭彈高！！'
+        : res.kind === 'fingertip'
+        ? '擦到手指後彈！'
+        : res.kind === 'outside_hand'
+        ? '打到外側手！'
+        : '攔網彈飛四周！';
+      const gradeColor = res.isCleanStuff
+        ? '#facc15'
+        : res.kind === 'head'
+        ? '#fb923c'
+        : res.kind === 'outside_hand'
+        ? '#c084fc'
+        : '#38bdf8';
+      this._showGrade(gradeTitle, res.status, gradeColor);
+      this._setStatus(res.status);
 
       if (this.mode === 'practice' && this.practiceDrill === 'block') {
         this.playerScore++;
@@ -1502,7 +1526,18 @@ export class VolleyballGame {
 
     if (!inBounds) {
       winner = this.ball.lastTouchTeam === 'player' ? 'opp' : 'player';
-      reason = this.ball.lastTouchTeam === 'player' ? '我方擊球出界 (OUT)' : '對手擊球出界 (OUT)！';
+      const isBlockOut =
+        this.ball.lastTouchRole === 'block_out' ||
+        this.ball.lastTouchRole === 'block_touch' ||
+        this.ball.lastTouchRole === 'block';
+      if (isBlockOut) {
+        reason =
+          this.ball.lastTouchTeam === 'player'
+            ? '我方攔網觸球出界 (BLOCK OUT)'
+            : '打手出界得分 (BLOCK OUT)！！🔥';
+      } else {
+        reason = this.ball.lastTouchTeam === 'player' ? '我方擊球出界 (OUT)' : '對手擊球出界 (OUT)！';
+      }
     } else if (landedOnPlayerSide) {
       winner = 'opp';
       reason = this.ball.lastTouchTeam === 'player' ? '球未過網 / 落在我方場內' : '對手得分！';

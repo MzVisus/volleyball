@@ -393,6 +393,120 @@ export class BallPhysics {
     return new THREE.Vector3(vx, vy, vz);
   }
 
+  /**
+   * Realistic multi-zone Volleyball Block Deflection Physics:
+   * - 'head'         : Ball smacks blocker's head -> pops HIGH upward, 50/50 into own court or attacker's court
+   * - 'fingertip'    : Ball grazes upper fingertips -> deflects UP & BACKWARD behind blocker, distance scaled by speed
+   * - 'outside_hand' : Ball hits outer hand edge -> high chance to wipe strongly OUTWARD sideways (Block-Out!)
+   * - 'wild_scatter' : Random probability to ricochet 360° around the court scaled by incoming ball speed
+   * - 'stuff'        : Solid center-palm hit -> heavy downward stuff block straight back onto attacker's court
+   */
+  static computeBlockDeflection(ballPos, blockCenter, incomingVel, blockerSide = 'opp') {
+    const signedDx = ballPos.x - blockCenter.x;
+    const signedDy = ballPos.y - blockCenter.y;
+    const absDx = Math.abs(signedDx);
+    const behindDirZ = blockerSide === 'opp' ? -1 : 1; // Behind blocker (into blocker's own backcourt)
+    const frontDirZ = -behindDirZ;                     // Rebound back onto attacker's court
+
+    const speed = incomingVel.length();
+    const speedRatio = THREE.MathUtils.clamp((speed - 8.5) / 11.0, 0.35, 1.6);
+
+    // 1. HEAD HIT (打到頭: pops high upward, randomly into own court or opponent court!)
+    if ((signedDy < -0.24 && absDx < 0.38) || (signedDy < -0.14 && Math.random() < 0.08)) {
+      const goBehind = Math.random() < 0.5;
+      const vx = signedDx * 2.8 + (Math.random() - 0.5) * 3.4;
+      const vy = 5.6 + speedRatio * 2.3 + Math.random() * 1.2;
+      const vz = (goBehind ? behindDirZ : frontDirZ) * (1.8 + speedRatio * 2.2 + Math.random() * 1.5);
+      return {
+        kind: 'head',
+        vel: new THREE.Vector3(vx, vy, vz),
+        omega: new THREE.Vector3((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, 0),
+        colorHex: 0xfb923c,
+        audioQuality: 'weak',
+        role: 'block_touch',
+        callout: goBehind ? '打中頭彈向後場！💥' : '打中頭彈高！💥',
+        status: '扣球打中攔網者頭部彈高！！',
+        isCleanStuff: false,
+      };
+    }
+
+    // 2. FINGERTIP TOUCH (打到手指頭: deflects UP & BACKWARD behind blocker, distance scaled by speed!)
+    if (signedDy > 0.22 || (signedDy > 0.08 && Math.random() < 0.18)) {
+      const vx = signedDx * 2.6 + (Math.random() - 0.5) * (2.2 + speedRatio * 2.0);
+      const vy = 4.6 + speedRatio * 2.8 + Math.random() * 1.2;
+      const vz = behindDirZ * (3.5 + speedRatio * 5.2 + Math.random() * 1.6);
+      return {
+        kind: 'fingertip',
+        vel: new THREE.Vector3(vx, vy, vz),
+        omega: new THREE.Vector3(behindDirZ * -10, (Math.random() - 0.5) * 8, 0),
+        colorHex: 0x38bdf8,
+        audioQuality: 'good',
+        role: 'block_touch',
+        callout: '打到手指後彈！✋',
+        status: '擦到手指往後上方彈飛！',
+        isCleanStuff: false,
+      };
+    }
+
+    // 3. OUTSIDE HAND WIPE (打到外側手: high probability to deflect strongly OUTWARD sideways!)
+    if (absDx > 0.36) {
+      const wipeOutward = Math.random() < 0.68;
+      const outSign = signedDx >= 0 ? 1 : -1;
+      const vx = wipeOutward
+        ? outSign * (4.6 + speedRatio * 5.2 + Math.random() * 1.8)
+        : outSign * (1.8 + Math.random() * 2.4);
+      const vy = 2.8 + speedRatio * 2.0 + Math.random() * 1.6;
+      const vz = (Math.random() < 0.55 ? behindDirZ : frontDirZ) * (1.8 + speedRatio * 2.8);
+      return {
+        kind: 'outside_hand',
+        vel: new THREE.Vector3(vx, vy, vz),
+        omega: new THREE.Vector3(0, outSign * 14, 0),
+        colorHex: 0xc084fc,
+        audioQuality: 'good',
+        role: 'block_out',
+        callout: wipeOutward ? '打到外側手外彈！↗' : '外側擦手變線！',
+        status: wipeOutward ? '打中外側手往界外彈飛！' : '打中外側手斜向彈開！',
+        isCleanStuff: false,
+      };
+    }
+
+    // 4. RANDOM 360° WILD SCATTER (隨機機率飛向四周!)
+    if (Math.random() < 0.24) {
+      const ang = Math.random() * Math.PI * 2;
+      const horizMag = 3.2 + speedRatio * 4.4 + Math.random() * 1.8;
+      const vx = Math.cos(ang) * horizMag;
+      const vz = Math.sin(ang) * horizMag;
+      const vy = 3.4 + speedRatio * 2.4 + Math.random() * 2.0;
+      return {
+        kind: 'wild_scatter',
+        vel: new THREE.Vector3(vx, vy, vz),
+        omega: new THREE.Vector3((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, 0),
+        colorHex: 0x34d399,
+        audioQuality: 'good',
+        role: 'block_touch',
+        callout: '攔網彈飛四周！✨',
+        status: '攔網不規則彈飛！快追球！',
+        isCleanStuff: false,
+      };
+    }
+
+    // 5. CLEAN CENTER-PALM STUFF BLOCK (正中雙手硬封殺!)
+    const vx = signedDx * 3.8 + (Math.random() - 0.5) * 2.0;
+    const vy = blockerSide === 'opp' ? 1.6 + Math.random() * 1.8 : -1.2 + Math.random() * 1.2;
+    const vz = frontDirZ * Math.max(5.5, Math.abs(incomingVel.z) * 0.52 + speedRatio * 1.2);
+    return {
+      kind: 'stuff',
+      vel: new THREE.Vector3(vx, vy, vz),
+      omega: new THREE.Vector3(0, 0, 0),
+      colorHex: blockerSide === 'player' ? 0xfacc15 : 0xf43f5e,
+      audioQuality: 'perfect',
+      role: 'block',
+      callout: blockerSide === 'player' ? '精準雙手封殺！！🔥' : '攔下！！',
+      status: blockerSide === 'player' ? '精彩雙手攔網封殺！！' : '對手舉球員封網！快救球！',
+      isCleanStuff: true,
+    };
+  }
+
   step(dt) {
     // Animate shockwave ring even when ball is paused
     if (this.shockTimer > 0) {

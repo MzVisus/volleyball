@@ -598,34 +598,25 @@ export class AIController {
         if (!this.setter.isGrounded && this.setter.touchCooldown <= 0 && ball.vel.z > 1.5) {
           const blockCenter = new THREE.Vector3(this.setter.pos.x, this.setter.pos.y + 2.38, 0.45);
           const dx = Math.abs(ball.pos.x - blockCenter.x);
-          const dy = Math.abs(ball.pos.y - blockCenter.y);
+          const signedDy = ball.pos.y - blockCenter.y;
           const dz = Math.abs(ball.pos.z - blockCenter.z);
 
-          if (dx < 0.8 && dy < 0.74 && dz < 0.74) {
+          if (dx < 0.8 && signedDy >= -0.76 && signedDy <= 0.72 && dz < 0.74) {
             this.setter.touchCooldown = 0.65;
-            const isCleanStuff = dx < 0.48;
-            if (isCleanStuff) {
-              this.setter.mesh.showCallout('阿翔精準封殺！！🔥', 1.3, 'rgba(250, 204, 21, 0.98)');
-              const reboundVel = new THREE.Vector3(
-                (ball.pos.x - blockCenter.x) * 3.8 + (Math.random() - 0.5) * 1.8,
-                -0.8 + Math.random() * 1.4,
-                -Math.max(5.8, Math.abs(ball.vel.z) * 0.58)
-              );
-              ball.lastTouchTeam = 'player';
-              ball.lastTouchRole = 'block';
-              ball.launch(reboundVel, new THREE.Vector3(), 0xfacc15, 'normal');
-              this.audio.playHit('block', 'perfect', 0);
-              this.audio.playCheer(true);
-              if (this.onAITouch) this.onAITouch('player', 'block', '阿翔精準封網！');
-            } else {
-              this.setter.mesh.showCallout('觸手減速！快接！', 1.2, 'rgba(56, 189, 248, 0.96)');
-              const softVel = new THREE.Vector3((Math.random() - 0.5) * 2.2, 5.4, 3.2);
-              ball.lastTouchTeam = 'player';
-              ball.lastTouchRole = 'block';
-              ball.launch(softVel, new THREE.Vector3(), 0x38bdf8, 'normal');
-              this.audio.playHit('block', 'good', 0);
-              if (this.onAITouch) this.onAITouch('player', 'block', '阿翔觸手減速！');
-            }
+            const res = BallPhysics.computeBlockDeflection(ball.pos, blockCenter, ball.vel, 'player');
+            const badgeBg = res.isCleanStuff
+              ? 'rgba(250, 204, 21, 0.98)'
+              : res.kind === 'head'
+              ? 'rgba(251, 146, 60, 0.96)'
+              : 'rgba(56, 189, 248, 0.96)';
+            this.setter.mesh.showCallout(`阿翔${res.callout}`, 1.25, badgeBg);
+            ball.lastTouchTeam = 'player';
+            ball.lastTouchRole = res.role;
+            ball.launch(res.vel, res.omega, res.colorHex, 'normal');
+            this.audio.playHit('block', res.audioQuality, 0);
+            if (res.isCleanStuff) this.audio.playCheer(true);
+            else if (res.kind === 'head') this.audio.playCrowdGasp();
+            if (this.onAITouch) this.onAITouch('player', 'block', `阿翔：${res.status}`);
           }
         }
       } else {
@@ -909,21 +900,25 @@ export class AIController {
       if (!this.oppSetter.isGrounded && this.oppSetter.touchCooldown <= 0 && ball.vel.z < -4.0) {
         const blockCenter = new THREE.Vector3(this.oppSetter.pos.x, this.oppSetter.pos.y + 2.38, -0.45);
         const dx = Math.abs(ball.pos.x - blockCenter.x);
-        const dy = Math.abs(ball.pos.y - blockCenter.y);
+        const signedDy = ball.pos.y - blockCenter.y;
         const dz = Math.abs(ball.pos.z - blockCenter.z);
-        if (dx < 0.72 && dy < 0.68 && dz < 0.65) {
+        if (dx < 0.78 && signedDy >= -0.76 && signedDy <= 0.70 && dz < 0.68) {
           this.oppSetter.touchCooldown = 0.65;
-          this.oppSetter.mesh.showCallout('攔下！！', 1.2, 'rgba(244, 63, 94, 0.98)');
-          const reboundVel = new THREE.Vector3(
-            (ball.pos.x - blockCenter.x) * 4.2 + (Math.random() - 0.5) * 2.2,
-            4.2 + Math.random() * 1.4,
-            Math.max(3.8, Math.abs(ball.vel.z) * 0.36)
-          );
+          const res = BallPhysics.computeBlockDeflection(ball.pos, blockCenter, ball.vel, 'opp');
+          const badgeBg = res.isCleanStuff
+            ? 'rgba(244, 63, 94, 0.98)'
+            : res.kind === 'head'
+            ? 'rgba(251, 146, 60, 0.98)'
+            : 'rgba(168, 85, 247, 0.96)';
+          this.oppSetter.mesh.showCallout(res.callout, 1.25, badgeBg);
           ball.lastTouchTeam = 'opp';
-          ball.lastTouchRole = 'block';
-          ball.launch(reboundVel, new THREE.Vector3(0, 0, 0), 0xf43f5e, 'normal');
-          this.audio.playHit('block', 'perfect', 0);
-          if (this.onAITouch) this.onAITouch('opp', 'block', '對手舉球員攔網！快救球！');
+          ball.lastTouchRole = res.role;
+          ball.launch(res.vel, res.omega, res.colorHex, 'normal');
+          this.audio.playHit('block', res.audioQuality, 0);
+          if (res.kind === 'head' || res.kind === 'outside_hand') {
+            this.audio.playCrowdGasp();
+          }
+          if (this.onAITouch) this.onAITouch('opp', 'block', res.status);
           return;
         }
       }
