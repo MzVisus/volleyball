@@ -218,6 +218,10 @@ export class VolleyballGame {
       const bonusPct = Math.round(ratio * 20);
       this._showGrade('助跑起跳', `球速 +${bonusPct}%`, '#facc15');
     };
+    this.player.onKnockdown = (dur) => {
+      this.audio.playCrowdGasp();
+      this._showToast(`💥 球速太快被震倒在地！起身緩衝 ${dur.toFixed(1)}s（按 C 低重心可穩穩撐住）`, '#fb7185');
+    };
     this.player.onTacticKey = (k) => this._handleTacticKey(k);
     this.player.onDrillKey = (drill) => {
       if (this.mode === 'practice') this.setPracticeDrill(drill);
@@ -1150,8 +1154,8 @@ export class VolleyballGame {
       this._registerTouch('player', 'receive');
       this.ball.launch(wildVel, new THREE.Vector3(6, 8, 4), 0xfb923c, 'normal');
       this.audio.playHit('shank', 'weak', 0);
-      // Speed-scaled vibration + Newtonian recoil pushback on shank (reduced in Low Stance!)
-      this.player.applyRecoil(incomingVel, 2.0 + speedFactor * 2.8);
+      // Speed-scaled vibration + Newtonian recoil pushback + recovery/knockdown on shank!
+      this.player.applyRecoil(incomingVel, 2.0 + speedFactor * 2.8, true);
       this.player.triggerShake(
         0.065 + speedFactor * 0.055,
         0.18 + speedFactor * 0.07,
@@ -1259,8 +1263,8 @@ export class VolleyballGame {
       this.player.triggerShake(0.06 + speedFactor * 0.04, 0.16, 0.03);
       this.rig.triggerRecoilJolt(0.6 + speedFactor * 0.4);
     } else {
-      // Speed-scaled tactile vibration & Newtonian recoil knockback (C/Ctrl Low Stance cuts pushback by 64%!)
-      this.player.applyRecoil(incomingVel, 1.45 + speedFactor * 3.1);
+      // Speed-scaled tactile vibration & Newtonian recoil knockback + recovery/knockdown (C/Ctrl Low Stance prevents knockdown!)
+      this.player.applyRecoil(incomingVel, 1.45 + speedFactor * 3.1, true);
       this.player.triggerShake(
         0.028 + speedFactor * 0.058,
         0.11 + speedFactor * 0.08,
@@ -1296,7 +1300,7 @@ export class VolleyballGame {
     this._registerTouch('player', 'receive');
     this.ball.launch(wildVel, new THREE.Vector3(6, 7, 5), 0xf43f5e, 'normal');
     this.audio.playHit('shank', 'weak', 0);
-    this.player.applyRecoil(incomingVel, 2.4 + speedFactor * 2.8);
+    this.player.applyRecoil(incomingVel, 2.4 + speedFactor * 2.8, true);
     this.player.triggerShake(0.085 + speedFactor * 0.05, 0.22, 0.06 + speedFactor * 0.035);
     this.rig.triggerRecoilJolt(0.95 + speedFactor * 0.45);
     this.fovPunch = Math.max(this.fovPunch, 2.2);
@@ -1391,7 +1395,7 @@ export class VolleyballGame {
       this._spawnSparks(this.ball.pos, res.colorHex, res.isCleanStuff ? 22 : 14);
       // Heavy speed-scaled block impact vibration + airborne recoil off the net!
       const impactScale = res.kind === 'fingertip' ? 0.55 : res.kind === 'head' ? 1.15 : 1.0;
-      this.player.applyRecoil(incomingVel, (1.85 + speedFactor * 2.85) * impactScale);
+      this.player.applyRecoil(incomingVel, (1.85 + speedFactor * 2.85) * impactScale, true);
       this.player.triggerShake(
         (0.07 + speedFactor * 0.068) * impactScale,
         0.18 + speedFactor * 0.09,
@@ -1945,12 +1949,21 @@ export class VolleyballGame {
 
   _updateHUD(dt) {
     const p = this.player;
-    if (p.isDiving) {
+    if (p.isKnockedDown) {
+      this.hud.pillStance.textContent = `被震倒起身 ${p.knockdownTimer.toFixed(1)}s`;
+      this.hud.pillStance.className = 'status-pill state-dive';
+    } else if (p.isDiving) {
       this.hud.pillStance.textContent = '魚躍中';
       this.hud.pillStance.className = 'status-pill state-dive';
     } else if (p.diveRecoveryTimer > 0) {
       this.hud.pillStance.textContent = `起身中 ${p.diveRecoveryTimer.toFixed(1)}s`;
       this.hud.pillStance.className = 'status-pill state-sprint';
+    } else if (p.recoilRecoveryTimer > 0) {
+      this.hud.pillStance.textContent = `受擊緩衝 ${p.recoilRecoveryTimer.toFixed(1)}s`;
+      this.hud.pillStance.className = 'status-pill state-sprint';
+    } else if (p.landingRecoveryTimer > 0) {
+      this.hud.pillStance.textContent = `落地緩衝 ${p.landingRecoveryTimer.toFixed(1)}s`;
+      this.hud.pillStance.className = 'status-pill state-crouch';
     } else if (p.isBlocking) {
       this.hud.pillStance.textContent = '攔網中 ✋';
       this.hud.pillStance.className = 'status-pill state-block';

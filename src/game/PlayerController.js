@@ -35,6 +35,18 @@ export class PlayerController {
     this.diveDir = new THREE.Vector3();
     this.stamina = PLAYER.MAX_STAMINA;
 
+    // Recoil Recovery, Heavy-Impact Knockdown (倒地), and Height-Scaled Jump Landing Cushion!
+    this.recoilRecoveryTimer = 0;
+    this.recoilRecoveryTotal = 0;
+    this.isKnockedDown = false;
+    this.knockdownTimer = 0;
+    this.knockdownTotal = 0;
+    this.knockdownRollSign = 1;
+    this.jumpPeakY = 0;
+    this.landingRecoveryTimer = 0;
+    this.landingRecoveryTotal = 0;
+    this.pendingAirImpactRecovery = 0;
+
     // Approach speed ratio captured at jump takeoff -> grants Spike Ball Speed bonus!
     this.jumpApproachRatio = 0;
 
@@ -61,6 +73,7 @@ export class PlayerController {
     this.onWheelTip = null;        // Mouse Wheel
     this.onBlockTrigger = null;    // Key E
     this.onApproachJump = null;
+    this.onKnockdown = null;       // Fired when an ultra-fast ball knocks player onto the floor!
     this.onTacticKey = null;       // Keys 1-5
     this.onDrillKey = null;        // F1-F4
     this.onLockChange = null;
@@ -268,6 +281,15 @@ export class PlayerController {
     this.diveTimer = 0;
     this.diveCatchActive = false;
     this.diveRecoveryTimer = 0;
+    this.recoilRecoveryTimer = 0;
+    this.recoilRecoveryTotal = 0;
+    this.isKnockedDown = false;
+    this.knockdownTimer = 0;
+    this.knockdownTotal = 0;
+    this.jumpPeakY = 0;
+    this.landingRecoveryTimer = 0;
+    this.landingRecoveryTotal = 0;
+    this.pendingAirImpactRecovery = 0;
     this.isBlocking = false;
     this.isHoldingReceive = false;
     this.runMomentum = 0;
@@ -291,10 +313,12 @@ export class PlayerController {
   /**
    * Apply real Newtonian knockback reaction force when receiving/blocking/spiking fast balls!
    * - Scales with ball speed
-   * - Dropping your center of gravity (`C / Ctrl` Low Stance) cuts knockback by 62%!
+   * - Dropping your center of gravity (`C / Ctrl` Low Stance) cuts knockback & recovery by 64% and prevents Knockdown!
    * - Bracing (`isHoldingReceive`) cuts knockback by 35%!
+   * - When `causeStagger = true` (receives / shanks / blocks), stronger force causes longer Recovery Time,
+   *   and extreme cannon shots while standing upright can trigger full Knockdown (倒地)!
    */
-  applyRecoil(dirVec, baseStrength = 2.5) {
+  applyRecoil(dirVec, baseStrength = 2.5, causeStagger = false) {
     const dir = dirVec.clone();
     dir.y = 0;
     if (dir.lengthSq() < 0.001) {
@@ -321,14 +345,53 @@ export class PlayerController {
     this.recoilVel.z += dir.z * push;
     // Clamp peak knockback so it feels weighty & punchy without teleporting off court
     const mag = Math.hypot(this.recoilVel.x, this.recoilVel.z);
-    if (mag > 7.5) {
-      this.recoilVel.x = (this.recoilVel.x / mag) * 7.5;
-      this.recoilVel.z = (this.recoilVel.z / mag) * 7.5;
+    if (mag > 7.8) {
+      this.recoilVel.x = (this.recoilVel.x / mag) * 7.8;
+      this.recoilVel.z = (this.recoilVel.z / mag) * 7.8;
+    }
+
+    if (!causeStagger) return;
+
+    if (this.isGrounded) {
+      // Extreme cannon force while standing upright -> knocked flat onto the floor (倒地)!
+      if (push >= 4.95 && !this.isDiving) {
+        const kdDur = THREE.MathUtils.clamp(0.78 + (push - 4.95) * 0.22, 0.80, 1.38);
+        this.isKnockedDown = true;
+        this.knockdownTotal = kdDur;
+        this.knockdownTimer = kdDur;
+        this.knockdownRollSign = Math.random() < 0.5 ? -1 : 1;
+        this.isHoldingReceive = false;
+        this.runMomentum = 0;
+        this.recoilPitchKick = Math.min(0.14, this.recoilPitchKick + 0.12);
+        this.audio.playDiveSlide();
+        if (this.onKnockdown) this.onKnockdown(kdDur);
+      } else if (push >= 1.55) {
+        // Speed-scaled recoil stagger recovery time (longer for harder hits!)
+        const recDur = THREE.MathUtils.clamp((push - 1.25) * 0.175, 0.14, 0.72);
+        this.recoilRecoveryTimer = Math.max(this.recoilRecoveryTimer, recDur);
+        this.recoilRecoveryTotal = Math.max(this.recoilRecoveryTotal, recDur);
+        this.runMomentum *= 0.45;
+      }
+    } else if (push >= 3.2) {
+      // Heavy mid-air block shock adds extra landing cushion time when touching back down!
+      this.pendingAirImpactRecovery = Math.max(
+        this.pendingAirImpactRecovery,
+        THREE.MathUtils.clamp((push - 3.0) * 0.08, 0.08, 0.26)
+      );
     }
   }
 
   _tryJump() {
-    if (!this.isGrounded || this.isDiving || this.diveRecoveryTimer > 0) return;
+    if (
+      !this.isGrounded ||
+      this.isDiving ||
+      this.diveRecoveryTimer > 0 ||
+      this.isKnockedDown ||
+      this.landingRecoveryTimer > 0.08 ||
+      this.recoilRecoveryTimer > 0.22
+    ) {
+      return;
+    }
     const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
     const approachRatio = THREE.MathUtils.clamp(horizSpeed / PLAYER.SPRINT_SPEED, 0, 1);
     this.jumpApproachRatio = approachRatio;
@@ -336,6 +399,7 @@ export class PlayerController {
     // Realistic, controllable approach jump bonus + stored for Spike Ball Speed bonus!
     this.vel.y = PLAYER.JUMP_VEL_BASE + approachRatio * PLAYER.JUMP_VEL_APPROACH_BONUS;
     this.isGrounded = false;
+    this.jumpPeakY = 0;
     this.isBlocking = false;
     this.isHoldingReceive = false;
     this.blockShift = 0;
@@ -346,7 +410,7 @@ export class PlayerController {
   }
 
   _tryBlockAction() {
-    if (this.isDiving || this.diveRecoveryTimer > 0) return;
+    if (this.isDiving || this.diveRecoveryTimer > 0 || this.isKnockedDown || this.landingRecoveryTimer > 0.08) return;
     if (!this.canBlock) {
       if (this.onBlockTrigger) this.onBlockTrigger(false, 'offense');
       return;
@@ -360,6 +424,7 @@ export class PlayerController {
       this.vel.y = PLAYER.BLOCK_JUMP_VEL;
       if (this.pos.z > 1.15) this.vel.z = -3.0;
       this.isGrounded = false;
+      this.jumpPeakY = 0;
       this.isHoldingReceive = false;
       this.jumpApproachRatio = 0;
       this.audio.playSqueak();
@@ -371,7 +436,13 @@ export class PlayerController {
 
   // Dedicated 1-button Forward Body-Direction Dive (F / V)!
   triggerForwardDive() {
-    if (this.isDiving || this.diveRecoveryTimer > 0 || this.diveCooldown > 0 || !this.isGrounded) {
+    if (
+      this.isDiving ||
+      this.diveRecoveryTimer > 0 ||
+      this.diveCooldown > 0 ||
+      this.isKnockedDown ||
+      !this.isGrounded
+    ) {
       return false;
     }
     if (this.stamina < 30) return false;
@@ -440,10 +511,16 @@ export class PlayerController {
   update(dt, restrictBehindBaseline = false) {
     if (this.diveCooldown > 0) this.diveCooldown = Math.max(0, this.diveCooldown - dt);
     if (this.diveRecoveryTimer > 0) this.diveRecoveryTimer = Math.max(0, this.diveRecoveryTimer - dt);
+    if (this.recoilRecoveryTimer > 0) this.recoilRecoveryTimer = Math.max(0, this.recoilRecoveryTimer - dt);
+    if (this.landingRecoveryTimer > 0) this.landingRecoveryTimer = Math.max(0, this.landingRecoveryTimer - dt);
+    if (this.knockdownTimer > 0) {
+      this.knockdownTimer = Math.max(0, this.knockdownTimer - dt);
+      if (this.knockdownTimer <= 0) this.isKnockedDown = false;
+    }
     if (this.manualLookTimer > 0) this.manualLookTimer = Math.max(0, this.manualLookTimer - dt);
 
-    // Failsafe: never allow isHoldingReceive to stay stuck if left button isn't held or player jumped!
-    if (!this.mouseButtons.left || !this.isGrounded || this.isDiving) {
+    // Failsafe: never allow isHoldingReceive to stay stuck if left button isn't held or player jumped/knocked down!
+    if (!this.mouseButtons.left || !this.isGrounded || this.isDiving || this.isKnockedDown) {
       this.isHoldingReceive = false;
     }
 
@@ -503,7 +580,12 @@ export class PlayerController {
         this._prevMoveDir.copy(move);
 
         // Auto-accelerating run speed: starts at RUN_START_SPEED and smoothly accelerates up to SPRINT_SPEED cap!
-        if (this.isGrounded && !this.isCrouching && !this.isHoldingReceive && this.diveRecoveryTimer <= 0) {
+        const inRecovery =
+          this.diveRecoveryTimer > 0 ||
+          this.isKnockedDown ||
+          this.recoilRecoveryTimer > 0 ||
+          this.landingRecoveryTimer > 0;
+        if (this.isGrounded && !this.isCrouching && !this.isHoldingReceive && !inRecovery) {
           if (this.runMomentum < PLAYER.RUN_START_SPEED) {
             this.runMomentum = PLAYER.RUN_START_SPEED;
           } else {
@@ -526,10 +608,31 @@ export class PlayerController {
         targetSpeed = Math.min(targetSpeed, PLAYER.RUN_START_SPEED) * PLAYER.HOLD_RECEIVE_SPEED_MULT;
       }
       if (this.diveRecoveryTimer > 0) {
-        targetSpeed = PLAYER.RUN_START_SPEED * 0.42;
+        targetSpeed = Math.min(targetSpeed, PLAYER.RUN_START_SPEED * 0.42);
+      }
+      if (this.isKnockedDown) {
+        // First 55% of knockdown: flat on floor; final 45%: slowly pushing up to feet!
+        const kdProgress = 1 - this.knockdownTimer / Math.max(0.1, this.knockdownTotal);
+        targetSpeed = kdProgress < 0.55 ? 0 : PLAYER.RUN_START_SPEED * 0.25 * ((kdProgress - 0.55) / 0.45);
+      } else {
+        if (this.recoilRecoveryTimer > 0) {
+          const frac = this.recoilRecoveryTimer / Math.max(0.08, this.recoilRecoveryTotal);
+          targetSpeed *= THREE.MathUtils.lerp(1.0, 0.36, frac);
+        }
+        if (this.landingRecoveryTimer > 0) {
+          const frac = this.landingRecoveryTimer / Math.max(0.08, this.landingRecoveryTotal);
+          targetSpeed *= THREE.MathUtils.lerp(1.0, 0.38, frac);
+        }
       }
 
-      this.isSprinting = isMoving && targetSpeed > 6.6 && !this.isCrouching && !this.isHoldingReceive;
+      this.isSprinting =
+        isMoving &&
+        targetSpeed > 6.6 &&
+        !this.isCrouching &&
+        !this.isHoldingReceive &&
+        !this.isKnockedDown &&
+        this.recoilRecoveryTimer <= 0 &&
+        this.landingRecoveryTimer <= 0;
 
       const accel = this.isGrounded ? 15 : 3.2;
       this.vel.x = THREE.MathUtils.lerp(this.vel.x, move.x * targetSpeed, Math.min(1, dt * accel));
@@ -543,14 +646,32 @@ export class PlayerController {
       }
       this.vel.y += g * dt;
       this.pos.y += this.vel.y * dt;
+      if (this.pos.y > this.jumpPeakY) {
+        this.jumpPeakY = this.pos.y;
+      }
       if (this.pos.y <= 0) {
+        const peakH = Math.max(0, this.jumpPeakY);
         this.pos.y = 0;
         this.vel.y = 0;
         this.isGrounded = true;
         this.isBlocking = false;
         this.jumpApproachRatio = 0;
         this.blockShift = 0;
+        this.jumpPeakY = 0;
         this.audio.playLanding();
+
+        // Height-scaled Jump Landing Cushion Time (跳越高落地緩衝時間越長!)
+        const landDur = THREE.MathUtils.clamp(
+          0.10 + Math.pow(peakH, 1.35) * 0.135 + this.pendingAirImpactRecovery,
+          0.16,
+          0.66
+        );
+        this.pendingAirImpactRecovery = 0;
+        this.landingRecoveryTimer = Math.max(this.landingRecoveryTimer, landDur);
+        this.landingRecoveryTotal = Math.max(this.landingRecoveryTotal, landDur);
+        this.runMomentum *= THREE.MathUtils.clamp(1 - peakH * 0.32, 0.25, 0.75);
+        // Subtle downward knee-absorption landing thud on camera
+        this.triggerShake(0.015 + peakH * 0.014, 0.11, -Math.min(0.06, peakH * 0.024));
       }
     }
 
@@ -571,8 +692,26 @@ export class PlayerController {
 
   _syncCamera(dt) {
     let targetEye = PLAYER.EYE_STAND;
+    let extraPitch = 0;
+    let targetRoll = 0;
+
     if (this.isDiving) {
       targetEye = PLAYER.EYE_DIVE;
+      const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+      targetRoll = -this.diveDir.dot(right) * 0.24;
+    } else if (this.isKnockedDown) {
+      // Knocked backward onto the gym floor -> drops low with upward/back-tilted view, then rises back up!
+      const prog = 1 - this.knockdownTimer / Math.max(0.1, this.knockdownTotal);
+      if (prog < 0.45) {
+        targetEye = PLAYER.EYE_DIVE + 0.06;
+        extraPitch = 0.24;
+        targetRoll = this.knockdownRollSign * 0.16;
+      } else {
+        const rise = (prog - 0.45) / 0.55;
+        targetEye = THREE.MathUtils.lerp(PLAYER.EYE_DIVE + 0.06, PLAYER.EYE_STAND, rise);
+        extraPitch = THREE.MathUtils.lerp(0.24, 0, rise);
+        targetRoll = THREE.MathUtils.lerp(this.knockdownRollSign * 0.16, 0, rise);
+      }
     } else if (this.diveRecoveryTimer > 0) {
       const recFrac = 1 - this.diveRecoveryTimer / PLAYER.DIVE_RECOVERY_TIME;
       targetEye = THREE.MathUtils.lerp(PLAYER.EYE_DIVE + 0.25, PLAYER.EYE_STAND, recFrac);
@@ -580,14 +719,22 @@ export class PlayerController {
       targetEye = PLAYER.EYE_CROUCH;
     }
 
-    this.currentEyeY = THREE.MathUtils.lerp(this.currentEyeY, targetEye, Math.min(1, dt * 14));
-
-    let targetRoll = 0;
-    if (this.isDiving) {
-      const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-      targetRoll = -this.diveDir.dot(right) * 0.24;
+    // Smooth knee-bend dip during jump landing cushion & heavy recoil recovery!
+    if (this.isGrounded && !this.isDiving && !this.isKnockedDown) {
+      if (this.landingRecoveryTimer > 0) {
+        const lFrac = this.landingRecoveryTimer / Math.max(0.08, this.landingRecoveryTotal);
+        // Quick deep bend on touchdown, smooth spring back up to standing
+        const dipDepth = Math.min(0.42, 0.14 + this.landingRecoveryTotal * 0.48);
+        targetEye -= Math.sin(lFrac * Math.PI) * dipDepth;
+      }
+      if (this.recoilRecoveryTimer > 0) {
+        const rFrac = this.recoilRecoveryTimer / Math.max(0.08, this.recoilRecoveryTotal);
+        targetEye -= rFrac * 0.14;
+      }
     }
-    this.cameraRoll = THREE.MathUtils.lerp(this.cameraRoll, targetRoll, Math.min(1, dt * 12));
+
+    this.currentEyeY = THREE.MathUtils.lerp(this.currentEyeY, targetEye, Math.min(1, dt * 14));
+    this.cameraRoll = THREE.MathUtils.lerp(this.cameraRoll, targetRoll, Math.min(1, dt * 11));
 
     let sx = 0, sy = 0, shakeRoll = 0;
     if (this.shakeTime > 0) {
@@ -610,7 +757,7 @@ export class PlayerController {
     );
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.yaw;
-    this.camera.rotation.x = THREE.MathUtils.clamp(this.pitch + this.recoilPitchKick, -1.08, 1.48);
+    this.camera.rotation.x = THREE.MathUtils.clamp(this.pitch + this.recoilPitchKick + extraPitch, -1.08, 1.48);
     this.camera.rotation.z = this.cameraRoll + shakeRoll;
   }
 }
