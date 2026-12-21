@@ -619,11 +619,11 @@ export class VolleyballGame {
     const targetPt = new THREE.Vector3(aimX + errX, 0.16, aimZ + errZ);
     const horizDist = Math.hypot(targetPt.x - this.ball.pos.x, targetPt.z - this.ball.pos.z);
 
-    // +10 km/h Faster Player Spikes (+ approach run bonus & stronger visible curve!)
+    // +5 km/h Faster Player Spikes (+ approach run bonus & stronger visible curve!)
     const isBackRowSpike = this.ball.pos.z > 2.6;
     const approachSpeedBoost = 1.0 + this.player.jumpApproachRatio * 0.22;
-    const desiredSpeed = (isBackRowSpike ? 17.6 : 16.8) * timing.multiplier * spin.speedBonus * approachSpeedBoost;
-    const flightTime = THREE.MathUtils.clamp(horizDist / desiredSpeed, 0.38, isBackRowSpike ? 1.02 : 0.88);
+    const desiredSpeed = (isBackRowSpike ? 18.6 : 17.8) * timing.multiplier * spin.speedBonus * approachSpeedBoost;
+    const flightTime = THREE.MathUtils.clamp(horizDist / desiredSpeed, 0.35, isBackRowSpike ? 0.98 : 0.84);
     const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
     if (isBackRowSpike) {
       vel.y = Math.max(vel.y, 2.35);
@@ -681,7 +681,7 @@ export class VolleyballGame {
     const timing = this.reticle.evaluateTiming(false);
     const spin = this.reticle.getSpinProfile('serve');
     const isJumpServe = !this.player.isGrounded;
-    const chargeBonus = 1.0 + this.lastTossCharge * 0.24;
+    const chargeBonus = 1.0 + this.lastTossCharge * 0.14;
     // Movement / approach speed adds ball speed to ALL serves (same concept as spiking!)
     const moveRatio = this._getCurrentMoveSpeedRatio();
     const moveSpeedBoost = 1.0 + moveRatio * 0.22;
@@ -719,8 +719,8 @@ export class VolleyballGame {
       ballShotType = 'tip';
       label = '🪶 短吊發球';
     } else {
-      // +10 km/h faster-than-spike power serve ONLY on Left-Click toss, PLUS movement speed bonus!
-      const leftTossSpeedMult = this.lastTossWasLeftClick ? 1.24 : 0.92;
+      // Tuned Left-Click toss speed bonus (+15%) + charge bonus (up to +14%) + movement speed bonus!
+      const leftTossSpeedMult = this.lastTossWasLeftClick ? 1.15 : 0.92;
       flightTime = (isJumpServe ? 1.08 : 1.38) / (timing.multiplier * chargeBonus * leftTossSpeedMult * moveSpeedBoost);
       flightTime = THREE.MathUtils.clamp(flightTime, 0.62, 1.38);
       const horizDir = new THREE.Vector3(targetX - this.ball.pos.x, 0, targetZ - this.ball.pos.z).normalize();
@@ -806,8 +806,8 @@ export class VolleyballGame {
       const aimZ = THREE.MathUtils.clamp(-5.6 + this.reticle.stickY * 2.0, -COURT.HALF_LENGTH + 0.5, -2.5);
       const targetPt = new THREE.Vector3(aimX, 0.25, aimZ);
       const horizDist = Math.hypot(targetPt.x - this.ball.pos.x, targetPt.z - this.ball.pos.z);
-      const desiredFloatSpd = 14.45 * timing.multiplier * moveSpeedBoost;
-      const flightTime = THREE.MathUtils.clamp(horizDist / desiredFloatSpd, 0.49, 0.98);
+      const desiredFloatSpd = 15.45 * timing.multiplier * moveSpeedBoost;
+      const flightTime = THREE.MathUtils.clamp(horizDist / desiredFloatSpd, 0.46, 0.94);
       const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
 
       this.playerTouchCooldown = 0.45;

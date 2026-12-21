@@ -114,7 +114,7 @@ export const DIFFICULTY = {
   casual: {
     aiMoveSpeed: 5.2,
     aiServePower: 13.4,
-    aiSpikePower: 15.0,
+    aiSpikePower: 16.0,
     aiBlockChance: 0.50,
     aiBlockReactDelay: 0.26,
     aiErrorMargin: 0.40,
@@ -126,7 +126,7 @@ export const DIFFICULTY = {
   normal: {
     aiMoveSpeed: 6.5,
     aiServePower: 15.6,
-    aiSpikePower: 17.6,
+    aiSpikePower: 18.6,
     aiBlockChance: 0.78,
     aiBlockReactDelay: 0.15,
     aiErrorMargin: 0.20,
@@ -138,7 +138,7 @@ export const DIFFICULTY = {
   pro: {
     aiMoveSpeed: 7.8,
     aiServePower: 17.8,
-    aiSpikePower: 20.0,
+    aiSpikePower: 21.0,
     aiBlockChance: 0.92,
     aiBlockReactDelay: 0.09,
     aiErrorMargin: 0.10,

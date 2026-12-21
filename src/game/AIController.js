@@ -701,7 +701,7 @@ export class AIController {
 
     const targetX = THREE.MathUtils.clamp((Math.random() - 0.5) * 6.5, -3.8, 3.8);
     const targetZ = -(3.4 + Math.random() * 3.6);
-    const vel = BallPhysics.computeArcVelocity(this.ball.pos, new THREE.Vector3(targetX, 0.2, targetZ), 0.78);
+    const vel = BallPhysics.computeArcVelocity(this.ball.pos, new THREE.Vector3(targetX, 0.2, targetZ), 0.72);
 
     this.ball.lastTouchTeam = 'player';
     this.ball.lastTouchRole = 'spike';
@@ -1070,7 +1070,7 @@ export class AIController {
           );
           const tx = THREE.MathUtils.clamp((Math.random() - 0.5) * 6.2, -3.7, 3.7);
           const tz = isSetterDump ? 1.8 + Math.random() * 1.6 : 3.6 + Math.random() * 3.4;
-          const ft = isSetterDump ? 1.15 : 0.72;
+          const ft = isSetterDump ? 1.15 : 0.67;
           const vel = BallPhysics.computeArcVelocity(ball.pos, new THREE.Vector3(tx, 0.25, tz), ft);
           ball.lastTouchTeam = 'opp';
           ball.lastTouchRole = isSetterDump ? 'tip' : 'spike';
