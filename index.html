@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ACE POINT 3D — 第一人稱排球</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <!-- Dynamic HUD Layer -->
+  <div id="hud" class="hidden">
+    <!-- Compact Top Scoreboard -->
+    <div id="scoreboard">
+      <div class="team-box team-blue">
+        <span class="team-tag">藍</span>
+        <span id="score-player" class="score-num">0</span>
+      </div>
+      <div class="match-center">
+        <div id="mode-badge">3v3</div>
+        <div id="rally-status">準備中</div>
+        <div class="touch-dots">
+          <span class="touch-dot" id="td-1"></span>
+          <span class="touch-dot" id="td-2"></span>
+          <span class="touch-dot" id="td-3"></span>
+        </div>
+      </div>
+      <div class="team-box team-red">
+        <span id="score-opp" class="score-num">0</span>
+        <span class="team-tag">紅</span>
+      </div>
+    </div>
+
+    <!-- Compact Tactical Callouts (Left) — 1 高球 / 2 平球 / 3 快攻 / 4 後排 / 5 我來 -->
+    <div id="tactics-panel">
+      <div class="tactic-item active" id="tactic-1">
+        <kbd>1</kbd>
+        <span class="tactic-name">邊線高球</span>
+      </div>
+      <div class="tactic-item" id="tactic-2">
+        <kbd>2</kbd>
+        <span class="tactic-name">邊線平球</span>
+      </div>
+      <div class="tactic-item" id="tactic-3">
+        <kbd>3</kbd>
+        <span class="tactic-name">中路快攻</span>
+      </div>
+      <div class="tactic-item" id="tactic-4">
+        <kbd>4</kbd>
+        <span class="tactic-name">後排扣球</span>
+      </div>
+      <div class="tactic-item" id="tactic-5">
+        <kbd>5</kbd>
+        <span class="tactic-name">我來！</span>
+      </div>
+    </div>
+
+    <!-- Player Stance & Stamina Panel (Bottom Left) -->
+    <div id="stance-panel">
+      <div class="status-pill" id="pill-stance">標準站姿</div>
+      <div class="status-pill" id="pill-action">待機</div>
+      <div class="stamina-wrap">
+        <span class="stamina-label">體力</span>
+        <div class="stamina-bar"><div id="stamina-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Compact Feedback & Speed Pill (Top-Right Open Area — matches bottom-left compact size!) -->
+    <div id="hit-grade" class="hidden">
+      <span id="grade-text">PERFECT</span>
+      <span id="grade-detail">84 km/h</span>
+    </div>
+
+    <!-- Defensive Block Prompt Pill -->
+    <div id="block-prompt" class="hidden">
+      <kbd>E</kbd> 攔網
+    </div>
+
+    <!-- Charged Serve Toss Distance Meter (Fixed Height, Hold Left Click to push toss further!) -->
+    <div id="toss-charge-wrap" class="hidden">
+      <div class="toss-charge-header">
+        <span>前拋距離（固定高拋）</span>
+        <span id="toss-charge-label">標準前拋</span>
+      </div>
+      <div class="toss-charge-track">
+        <div id="toss-charge-fill"></div>
+        <div class="toss-zone-mark" style="left: 35%"></div>
+        <div class="toss-zone-mark" style="left: 70%"></div>
+      </div>
+    </div>
+
+    <!-- Practice Drill Switcher -->
+    <div id="practice-bar" class="hidden">
+      <button class="drill-btn active" data-drill="spike">F1 扣球</button>
+      <button class="drill-btn" data-drill="receive">F2 接球</button>
+      <button class="drill-btn" data-drill="block">F3 攔網</button>
+      <button class="drill-btn" data-drill="serve">F4 發球</button>
+    </div>
+
+    <!-- Compact Key Hint Bar (Bottom Right) -->
+    <div id="key-hints">
+      <div><kbd>WASD</kbd> 自動加速助跑 <kbd>Space</kbd> 跳 <kbd>E</kbd> 攔網 <kbd>F</kbd> 魚躍 <kbd>C</kbd> 低重心</div>
+      <div><kbd>發球</kbd> 左鍵高遠拋 / 右鍵或R矮拋跳飄 ｜ <kbd>接球</kbd> 按住左半圓 / Q高手 ｜ <kbd>空中</kbd> 左扣(+轉腕) / 右飄 / 輪吊</div>
+    </div>
+
+    <!-- Compact AI Callout Toast -->
+    <div id="callout-toast" class="hidden"></div>
+
+    <!-- Center Point Banner -->
+    <div id="center-banner" class="hidden">
+      <div id="banner-main">藍隊得分</div>
+      <div id="banner-sub">扣殺得分</div>
+    </div>
+
+    <!-- CONTEXT-ONLY RETICLE ROOT (No helper PCI box, no timing ring! Only Attack / Receive own reticle!) -->
+    <div id="reticle-root" class="reticle-idle-hidden">
+      <!-- Compact Incoming Shot Badge -->
+      <div id="shot-type-badge" class="hidden">飄球</div>
+
+      <!-- 180° Semi-Circle Receive Swing Arc (only when holding Left Click) -->
+      <svg id="receive-arc-svg" class="hidden" viewBox="0 0 320 200">
+        <defs>
+          <linearGradient id="arcGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="rgba(56,189,248,0.28)" />
+            <stop offset="50%" stop-color="rgba(52,211,153,0.72)" />
+            <stop offset="100%" stop-color="rgba(56,189,248,0.28)" />
+          </linearGradient>
+        </defs>
+        <path id="receive-arc-track" d="M 28 168 A 132 132 0 0 1 292 168" />
+        <path id="receive-arc-fill" d="M 48 168 A 112 112 0 0 1 272 168" />
+        <line id="receive-arc-ray" x1="160" y1="172" x2="160" y2="42" />
+        <circle cx="160" cy="172" r="5" fill="#38bdf8" />
+      </svg>
+
+      <!-- Movable Reticle Assembly -->
+      <div id="reticle-mover">
+        <!-- 1) TAPERED FOREARM RECEIVE RETICLE (Narrow front tip = stronger pop power, wider base = softer cushion!) -->
+        <div id="volleyball-reticle" class="bat-reticle tapered-receive">
+          <svg class="tapered-bg-svg" viewBox="0 0 80 180" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="taperGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="rgba(250,204,21,0.42)" />
+                <stop offset="48%" stop-color="rgba(52,211,153,0.34)" />
+                <stop offset="100%" stop-color="rgba(56,189,248,0.20)" />
+              </linearGradient>
+            </defs>
+            <!-- Tapered forearm platform: narrow front tip (top) widening to forearm base (bottom) -->
+            <path class="taper-outline" d="M 27 8 Q 40 2 53 8 L 73 162 Q 40 176 7 162 Z" fill="url(#taperGrad)" />
+            <!-- Power zone divider lines -->
+            <line x1="21" y1="54" x2="59" y2="54" stroke="rgba(255,255,255,0.32)" stroke-dasharray="3 3" />
+            <line x1="14" y1="118" x2="66" y2="118" stroke="rgba(255,255,255,0.28)" stroke-dasharray="3 3" />
+          </svg>
+          <div class="bat-sweetspot">
+            <svg viewBox="0 0 100 100" id="vball-svg">
+              <defs>
+                <radialGradient id="vballGlow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="rgba(255,255,255,0.28)" />
+                  <stop offset="75%" stop-color="rgba(255,255,255,0.1)" />
+                  <stop offset="100%" stop-color="rgba(52,211,153,0.45)" />
+                </radialGradient>
+              </defs>
+              <circle class="vb-outline" cx="50" cy="50" r="44" fill="url(#vballGlow)" />
+              <path class="vb-seam" d="M 14 26 Q 50 42 86 26" />
+              <path class="vb-seam" d="M 14 74 Q 50 58 86 74" />
+              <path class="vb-seam" d="M 50 6 Q 34 50 50 94" />
+              <path class="vb-seam" d="M 50 6 Q 66 50 50 94" />
+              <circle class="vb-center" cx="50" cy="50" r="4.5" />
+            </svg>
+          </div>
+
+          <div id="contact-marker">
+            <div class="palm-core"></div>
+            <div class="palm-ring"></div>
+          </div>
+        </div>
+
+        <!-- 2) BALL + LEFT/RIGHT 1/3 BALL ATTACK RETICLE (100×60: 20px Left 1/3 + 60px Full Ball + 20px Right 1/3) -->
+        <div id="attack-bat-reticle" class="hidden">
+          <div class="arm-col arm-col-left"></div>
+          <div class="arm-col arm-col-center">
+            <div class="arm-sweetspot">
+              <svg viewBox="0 0 100 100" class="arm-vball-svg">
+                <circle class="vb-outline" cx="50" cy="50" r="44" fill="rgba(250,204,21,0.24)" />
+                <path class="vb-seam" d="M 14 26 Q 50 42 86 26" />
+                <path class="vb-seam" d="M 14 74 Q 50 58 86 74" />
+                <path class="vb-seam" d="M 50 6 Q 34 50 50 94" />
+                <path class="vb-seam" d="M 50 6 Q 66 50 50 94" />
+                <circle class="vb-center" cx="50" cy="50" r="9" fill="rgba(250,204,21,0.55)" />
+              </svg>
+            </div>
+          </div>
+          <div class="arm-col arm-col-right"></div>
+
+          <div id="attack-contact-marker">
+            <div class="palm-core"></div>
+            <div class="palm-ring"></div>
+          </div>
+        </div>
+
+        <!-- Compact Wrist Flick Flash -->
+        <div id="wrist-indicator" class="hidden">↺ 轉腕</div>
+
+        <!-- Minimal Spin / Zone Tag -->
+        <div id="spin-tag">
+          <span id="spin-arrow">⚡</span>
+          <span id="spin-label">甜蜜區</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Title / Pause / Match Over Overlay -->
+  <div id="menu-overlay">
+    <div class="menu-card">
+      <div class="menu-badge">FIRST-PERSON VOLLEYBALL</div>
+      <h1 class="menu-title">ACE POINT <span>3D</span></h1>
+      <p class="menu-subtitle">直立棒狀扣球準星 × 半圓擺動接球 × 邊線／後排戰術舉球</p>
+
+      <div id="menu-result" class="menu-result hidden"></div>
+
+      <div class="menu-buttons">
+        <button id="btn-play-match" class="btn-primary">開始 3v3 正式比賽（15 分制）</button>
+        <button id="btn-play-practice" class="btn-secondary">進入自由訓練場（扣球 / 接球 / 攔網 / 發球）</button>
+        <button id="btn-resume" class="btn-primary hidden">繼續比賽</button>
+        <button id="btn-restart" class="btn-secondary hidden">重新開始比賽</button>
+      </div>
+
+      <div class="controls-grid">
+        <div class="ctrl-col">
+          <h3>移動、發球與接球</h3>
+          <ul>
+            <li><b>WASD 自動加速助跑（免按 Shift！）</b>：持續奔跑速度會越來越快至上限，起跳可加球速</li>
+            <li><b>發球兩種拋球＋3D 拋球預瞄軌跡</b>：<b>左鍵</b>固定高度高遠前拋（按住調更遠，適合跳發）；<b>右鍵 / R</b> 矮拋一點點（適合跳飄！）</li>
+            <li><b>頭尖尾寬雙臂接球準星</b>：越前面（上端）接反彈越大力，中央甜蜜點最精準到位；按住左鍵半圓擺動減速</li>
+            <li><b>F</b> 獨立向前魚躍 ｜ <b>Q</b> 高手接飄球 ｜ 高於肩膀／打腳視為打身接噴</li>
+          </ul>
+        </div>
+        <div class="ctrl-col">
+          <h3>進攻變化與 5 大戰術</h3>
+          <ul>
+            <li><b>球＋左右各 1/3 扣球準星</b>：中央完整排球（含甜蜜區）球速最快，左右 1/3 切出側旋；助跑起跳可額外加球速！</li>
+            <li><b>空中左鍵扣球</b>（擊球瞬間甩鼠轉手腕）／<b>右鍵飄球</b>／<b>滾輪吊球</b></li>
+            <li><b>E</b> 防守攔網 ｜ <b>舉球員 #2</b> 支援<b>跳舉</b>與機率<b>二次吊球／偷扣</b></li>
+            <li><b>1</b> 邊線高球 ｜ <b>2</b> 邊線平球 ｜ <b>3</b> 中路快攻 ｜ <b>4</b> 後排扣球 ｜ <b>5</b> 我來！</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="settings-row">
+        <label>滑鼠靈敏度
+          <input type="range" id="opt-sens" min="0.4" max="2.0" step="0.1" value="1.0" />
+          <span id="opt-sens-val">1.0</span>
+        </label>
+        <label>第一人稱廣角 (FOV)
+          <input type="range" id="opt-fov" min="75" max="108" step="1" value="90" />
+          <span id="opt-fov-val">90°</span>
+        </label>
+        <label>AI 難度
+          <select id="opt-diff">
+            <option value="casual">輕鬆（好上手）</option>
+            <option value="normal" selected>標準（平衡對戰）</option>
+            <option value="pro">職業（強勢快攻與攔網）</option>
+          </select>
+        </label>
+        <label>
+          <input type="checkbox" id="opt-sfx" checked />
+          開啟音效
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

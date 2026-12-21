@@ -1,0 +1,1728 @@
+import * as THREE from 'three';
+import { COURT, PLAYER, SHANK_RATES, TACTICS } from './constants.js';
+import { AudioEngine } from './AudioEngine.js';
+import { BallPhysics } from './BallPhysics.js';
+import { CourtBuilder } from './CourtBuilder.js';
+import { FirstPersonRig } from './FirstPersonRig.js';
+import { ReticleSystem } from './ReticleSystem.js';
+import { PlayerController } from './PlayerController.js';
+import { AIController } from './AIController.js';
+
+export class VolleyballGame {
+  constructor(container) {
+    this.container = container;
+
+    // Renderer
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    container.appendChild(this.renderer.domElement);
+
+    // Scene & Wide-Angle First-Person Camera (90° default FOV)
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(90, window.innerWidth / window.innerHeight, 0.08, 85);
+    this.scene.add(this.camera);
+
+    // Subsystems
+    this.audio = new AudioEngine();
+    this.court = new CourtBuilder(this.scene);
+    this.ball = new BallPhysics(this.scene, this.audio);
+    this.reticle = new ReticleSystem();
+    this.rig = new FirstPersonRig(this.camera);
+    this.player = new PlayerController(this.camera, this.renderer.domElement, this.audio, this.reticle);
+    this.ai = new AIController(this.scene, this.ball, this.audio);
+
+    this.aimBeacon = this._createAimBeacon();
+
+    this.sparks = [];
+    this._initSparks();
+
+    // Game State
+    this.mode = 'menu';
+    this.practiceDrill = 'spike';
+    this.phase = 'IDLE';
+    this.paused = false;
+
+    this.playerScore = 0;
+    this.oppScore = 0;
+    this.targetScore = 15;
+    this.servingTeam = 'player';
+    this.activeTeamSide = 'player';
+    this.teamTouches = 0;
+    this.playerTouchCooldown = 0;
+    this.blockTouchCooldown = 0;
+    this.tactic = TACTICS.HIGH;
+    this.mineTimer = 0;
+    this.phaseTimer = 0;
+    this.elapsed = 0;
+
+    // Charged Serve Toss State
+    this.isChargingToss = false;
+    this.tossCharge = 0;
+    this.lastTossCharge = 0.4;
+    this.lastTossWasLeftClick = true; // +10 km/h faster-than-spike serve bonus applies ONLY to Left-Click toss!
+
+    // 75ms Impact Hitstop Wrist-Flick State (轉手腕變線!)
+    this.wristPending = null; // { timer, accumDx, accumDy, timing, spin, contactPos }
+
+    // HUD Element References
+    this.hud = {
+      root: document.getElementById('hud'),
+      scorePlayer: document.getElementById('score-player'),
+      scoreOpp: document.getElementById('score-opp'),
+      modeBadge: document.getElementById('mode-badge'),
+      rallyStatus: document.getElementById('rally-status'),
+      touchDots: [
+        document.getElementById('td-1'),
+        document.getElementById('td-2'),
+        document.getElementById('td-3'),
+      ],
+      tactic1: document.getElementById('tactic-1'),
+      tactic2: document.getElementById('tactic-2'),
+      tactic3: document.getElementById('tactic-3'),
+      tactic4: document.getElementById('tactic-4'),
+      tactic5: document.getElementById('tactic-5'),
+      pillStance: document.getElementById('pill-stance'),
+      pillAction: document.getElementById('pill-action'),
+      staminaFill: document.getElementById('stamina-fill'),
+      blockPrompt: document.getElementById('block-prompt'),
+      tossChargeWrap: document.getElementById('toss-charge-wrap'),
+      tossChargeFill: document.getElementById('toss-charge-fill'),
+      tossChargeLabel: document.getElementById('toss-charge-label'),
+      practiceBar: document.getElementById('practice-bar'),
+      toast: document.getElementById('callout-toast'),
+      banner: document.getElementById('center-banner'),
+      bannerMain: document.getElementById('banner-main'),
+      bannerSub: document.getElementById('banner-sub'),
+      hitGrade: document.getElementById('hit-grade'),
+      gradeText: document.getElementById('grade-text'),
+      gradeDetail: document.getElementById('grade-detail'),
+    };
+
+    this.toastTimer = 0;
+    this.bannerTimer = 0;
+    this.gradeTimer = 0;
+
+    this.onPauseMenuRequest = null;
+    this.onMatchOver = null;
+
+    this._wireCallbacks();
+    window.addEventListener('resize', () => this._onResize());
+
+    this._lastTime = performance.now();
+    this._loop = this._loop.bind(this);
+    requestAnimationFrame(this._loop);
+  }
+
+  _createAimBeacon() {
+    const group = new THREE.Group();
+    const outer = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.62, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    outer.rotation.x = -Math.PI / 2;
+
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.35, 1.4, 14, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    beam.position.y = 0.7;
+
+    group.add(outer, beam);
+    group.position.set(0, 0.025, -5.5);
+    group.visible = false;
+    this.scene.add(group);
+    return group;
+  }
+
+  _initSparks() {
+    const geo = new THREE.SphereGeometry(0.04, 6, 6);
+    for (let i = 0; i < 32; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+      });
+      const m = new THREE.Mesh(geo, mat);
+      m.visible = false;
+      this.scene.add(m);
+      this.sparks.push({ mesh: m, vel: new THREE.Vector3(), life: 0, maxLife: 0.42 });
+    }
+  }
+
+  _spawnSparks(pos, colorHex = 0xfacc15, count = 16) {
+    let spawned = 0;
+    for (const s of this.sparks) {
+      if (s.life <= 0) {
+        s.mesh.position.copy(pos);
+        s.mesh.material.color.setHex(colorHex);
+        s.mesh.material.opacity = 1;
+        s.mesh.visible = true;
+        s.vel.set(
+          (Math.random() - 0.5) * 6.5,
+          (Math.random() - 0.15) * 5.8,
+          (Math.random() - 0.5) * 6.5
+        );
+        s.maxLife = 0.32 + Math.random() * 0.24;
+        s.life = s.maxLife;
+        spawned++;
+        if (spawned >= count) break;
+      }
+    }
+  }
+
+  _wireCallbacks() {
+    this.player.onLeftClick = () => this._handleLeftClick();
+    this.player.onLeftRelease = () => this._handleLeftRelease();
+    this.player.onRightClick = () => this._handleRightClick();
+    this.player.onShortTossKey = () => this._executeShortFloatToss();
+    this.player.onOverhandReceive = () => this._handleOverhandReceive();
+    this.player.onDiveKey = () => this._handleDiveKey();
+    this.player.onWheelTip = () => this._handleWheelTip();
+    this.player.onMouseMoveRaw = (dx, dy) => {
+      if (this.wristPending) {
+        this.wristPending.accumDx += dx;
+        this.wristPending.accumDy += dy;
+      }
+    };
+    this.player.onBlockTrigger = (success, reason) => {
+      if (success) {
+        this._setStatus('雙手起跳攔網（滯空強化）！滑鼠左右微調雙手位置');
+      } else if (reason === 'offense') {
+        this._showToast('目前為我方進攻回合，攔網僅限「防守方」使用！', '#f59e0b');
+      } else if (reason === 'far') {
+        this._showToast('請靠近球網（3米線內）再按 E 起跳攔網！', '#38bdf8');
+      }
+    };
+    this.player.onApproachJump = (ratio) => {
+      const bonusPct = Math.round(ratio * 20);
+      this._showGrade('助跑起跳', `球速 +${bonusPct}%`, '#facc15');
+    };
+    this.player.onTacticKey = (k) => this._handleTacticKey(k);
+    this.player.onDrillKey = (drill) => {
+      if (this.mode === 'practice') this.setPracticeDrill(drill);
+    };
+    this.player.onLockChange = (locked) => {
+      if (!locked && this.mode !== 'menu' && this.phase !== 'MATCH_OVER') {
+        this.paused = true;
+        if (this.onPauseMenuRequest) this.onPauseMenuRequest();
+      } else if (locked) {
+        this.paused = false;
+      }
+    };
+
+    this.ball.onNetHit = () => this.court.triggerNetWobble();
+    this.ball.onFloorHit = (impactPos) => this._handleBallFloorHit(impactPos);
+
+    this.ai.onAITouch = (team, role, label) => {
+      if (role === 'block') {
+        this.activeTeamSide = team;
+        this.teamTouches = 0;
+        this._updateTouchDots();
+        this._spawnSparks(this.ball.pos, team === 'player' ? 0xfacc15 : 0xf43f5e, 16);
+      } else {
+        this._registerTouch(team, role);
+      }
+      this._setStatus(label);
+    };
+  }
+
+  // === Public API for Menus ===
+  startMatch() {
+    this.audio.init();
+    this.mode = 'match';
+    this.paused = false;
+    this.playerScore = 0;
+    this.oppScore = 0;
+    this.servingTeam = 'player';
+    this.ai.setAllVisible();
+    this.hud.root.classList.remove('hidden');
+    this.hud.practiceBar.classList.add('hidden');
+    this.hud.modeBadge.textContent = '3v3 15分';
+    this._updateScoreUI();
+    this._setupNextRally();
+    this.player.lockPointer();
+  }
+
+  startPractice(drill = 'spike') {
+    this.audio.init();
+    this.mode = 'practice';
+    this.paused = false;
+    this.playerScore = 0;
+    this.oppScore = 0;
+    this.hud.root.classList.remove('hidden');
+    this.hud.practiceBar.classList.remove('hidden');
+    this.hud.modeBadge.textContent = '訓練場';
+    this.setPracticeDrill(drill);
+    this.player.lockPointer();
+  }
+
+  setPracticeDrill(drill) {
+    this.practiceDrill = drill;
+    document.querySelectorAll('.drill-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.drill === drill);
+    });
+    this.ai.resetAll();
+    this.ai.setVisibilityForDrill(drill);
+    this._setupPracticeRound();
+  }
+
+  resume() {
+    this.paused = false;
+    this.player.lockPointer();
+  }
+
+  setSensitivity(val) {
+    this.player.sensitivity = val;
+  }
+
+  setFov(fov) {
+    this.camera.fov = THREE.MathUtils.clamp(fov, 72, 112);
+    this.camera.updateProjectionMatrix();
+  }
+
+  setDifficulty(diff) {
+    this.ai.setDifficulty(diff);
+  }
+
+  setSfxEnabled(val) {
+    this.audio.setEnabled(val);
+  }
+
+  // === Rally & Drill Setup ===
+  _setupNextRally() {
+    this.ai.resetAll();
+    this.teamTouches = 0;
+    this.mineTimer = 0;
+    this.wristPending = null;
+    this._updateTouchDots();
+
+    if (this.servingTeam === 'player') {
+      this.phase = 'PLAYER_SERVE_HOLD';
+      this.activeTeamSide = 'player';
+      this.isChargingToss = false;
+      this.tossCharge = 0;
+      this.player.setPose(1.6, COURT.HALF_LENGTH + 1.55, 0, 0.08);
+      this.ball.resetTo(1.6, 1.35, COURT.HALF_LENGTH + 1.1, 'player');
+      this._setStatus('你的發球 (可後退蓄力)');
+      this.audio.playWhistle(false);
+    } else {
+      this.phase = 'OPP_SERVE_WAIT';
+      this.activeTeamSide = 'opp';
+      this.phaseTimer = 1.35;
+      this.player.setPose(-1.6, 5.8, 0, 0.08);
+      this.ball.resetTo(0, 1.4, -COURT.HALF_LENGTH - 0.5, 'opp');
+      this._setStatus('對手發球');
+      this.audio.playWhistle(false);
+    }
+  }
+
+  _setupPracticeRound() {
+    this.ai.resetAll();
+    this.teamTouches = 0;
+    this.wristPending = null;
+    this._updateTouchDots();
+
+    if (this.practiceDrill === 'spike') {
+      const startX = this.tactic === TACTICS.BACK_ROW ? -0.5 : -3.4;
+      const startZ = this.tactic === TACTICS.BACK_ROW ? 5.6 : 4.2;
+      this.player.setPose(startX, startZ, -0.06, 0.14);
+      this.phase = 'RALLY';
+      this.activeTeamSide = 'player';
+      this.teamTouches = 1;
+      this.ball.resetTo(1.2, 2.2, 1.35, 'ally');
+      this._setStatus('扣球訓練 (1高/2平/3快/4後排)');
+      setTimeout(() => {
+        if (this.mode === 'practice' && this.practiceDrill === 'spike' && this.phase === 'RALLY') {
+          this.ai.feedPracticeSet(this.tactic, this.player.pos);
+        }
+      }, 700);
+    } else if (this.practiceDrill === 'receive') {
+      this.player.setPose(0, 5.9, 0, 0.08);
+      this.phase = 'OPP_SERVE_WAIT';
+      this.activeTeamSide = 'opp';
+      this.phaseTimer = 0.9;
+      this.ball.resetTo(0, 1.5, -COURT.HALF_LENGTH - 0.4, 'opp');
+      this._setStatus('接球訓練');
+    } else if (this.practiceDrill === 'block') {
+      this.player.setPose(0, 0.95, 0, 0.22);
+      this.phase = 'RALLY';
+      this.activeTeamSide = 'opp';
+      this.teamTouches = 1;
+      this.ball.resetTo(-1.4, 2.3, -1.4, 'opp');
+      this._setStatus('攔網訓練 (按 E)');
+      setTimeout(() => {
+        if (this.mode === 'practice' && this.practiceDrill === 'block' && this.phase === 'RALLY') {
+          this.ai.feedPracticeBlockSpike(this.player.pos);
+        }
+      }, 700);
+    } else if (this.practiceDrill === 'serve') {
+      this.phase = 'PLAYER_SERVE_HOLD';
+      this.activeTeamSide = 'player';
+      this.isChargingToss = false;
+      this.tossCharge = 0;
+      this.player.setPose(0.5, COURT.HALF_LENGTH + 1.55, 0, 0.08);
+      this.ball.resetTo(0.5, 1.35, COURT.HALF_LENGTH + 1.1, 'player');
+      this._setStatus('發球訓練 (可後退至底線後方)');
+    }
+  }
+
+  // === Tactical Callouts: 1 High / 2 Flat / 3 Quick / 4 Back-Row (後排) / 5 Mine! ===
+  _handleTacticKey(num) {
+    this.audio.playTacticBeep(num);
+    if (num === 1) {
+      this.tactic = TACTICS.HIGH;
+      this._setActiveTacticUI(1);
+      this._showToast('1 邊線高球', '#38bdf8');
+      this.ai.setter.mesh.showCallout('邊線高球⬆', 1.2, 'rgba(56, 189, 248, 0.95)');
+    } else if (num === 2) {
+      this.tactic = TACTICS.FLAT;
+      this._setActiveTacticUI(2);
+      this._showToast('2 邊線平球', '#2dd4bf');
+      this.ai.setter.mesh.showCallout('邊線平球➡', 1.2, 'rgba(45, 212, 191, 0.96)');
+    } else if (num === 3) {
+      this.tactic = TACTICS.QUICK;
+      this._setActiveTacticUI(3);
+      this._showToast('3 中路快攻', '#facc15');
+      this.ai.setter.mesh.showCallout('中路快攻⚡', 1.2, 'rgba(250, 204, 21, 0.95)');
+    } else if (num === 4) {
+      this.tactic = TACTICS.BACK_ROW;
+      this._setActiveTacticUI(4);
+      this._showToast('4 後排扣球 (Pipe)', '#c084fc');
+      this.ai.setter.mesh.showCallout('後排 Pipe🚀', 1.2, 'rgba(168, 85, 247, 0.96)');
+    } else if (num === 5) {
+      this.mineTimer = 3.5;
+      this.hud.tactic5.classList.add('active');
+      this._showToast('5 我來！隊友閃開', '#34d399');
+      this.ai.libero.mesh.showCallout('讓給你！', 1.3, 'rgba(52, 211, 153, 0.95)');
+    }
+  }
+
+  _setActiveTacticUI(activeIdx) {
+    this.hud.tactic1.classList.toggle('active', activeIdx === 1);
+    this.hud.tactic2.classList.toggle('active', activeIdx === 2);
+    this.hud.tactic3.classList.toggle('active', activeIdx === 3);
+    this.hud.tactic4.classList.toggle('active', activeIdx === 4);
+  }
+
+  // === LEFT CLICK: Serve Charge -> Power Serve / Air Spike (+ 75ms Wrist-Flick Window!) ===
+  _handleLeftClick() {
+    if (this.paused || this.phase === 'POINT_PAUSE' || this.phase === 'MATCH_OVER' || this.wristPending) return;
+
+    if (this.phase === 'PLAYER_SERVE_HOLD') {
+      this.isChargingToss = true;
+      this.tossCharge = 0.2;
+      this._setStatus('固定高拋蓄力距離（放開拋出・右鍵/R矮拋跳飄）');
+      return;
+    }
+
+    if (this.phase === 'PLAYER_SERVE_TOSS') {
+      this._executePlayerServe('power');
+      return;
+    }
+
+    if (this.phase === 'RALLY' && this.playerTouchCooldown <= 0 && this.ball.active && !this.ball.floorBounced) {
+      const handPos = this.player.getHandWorldPosition();
+      const dist = handPos.distanceTo(this.ball.pos);
+
+      if (!this.player.isGrounded && !this.player.isBlocking) {
+        if (dist > PLAYER.SPIKE_REACH) {
+          this.rig.triggerSpike(0);
+          this._showGrade('MISS', '距離打點太遠，參考右側「打點高度條」與 3D 光環！', '#94a3b8');
+          return;
+        }
+        // Start dramatic 75ms Impact Hitstop Wrist-Snap Window!
+        const preFlick = this.player.getRecentMouseFlick(95);
+        this.wristPending = {
+          timer: 0.075,
+          accumDx: preFlick.dx * 0.7,
+          accumDy: preFlick.dy * 0.7,
+          timing: this.reticle.evaluateTiming(false),
+          spin: this.reticle.getSpinProfile('spike'),
+          contactPos: this.ball.pos.clone(),
+        };
+        this.ball.triggerImpactWave(0xfacc15, new THREE.Vector3(0, 0, -1));
+      } else if (this.player.isGrounded) {
+        // Ground Left-Click Hold -> Semi-Circle Receive Platform Brace (移動減速 + 半圓擺動)!
+        this.player.isHoldingReceive = true;
+        this._setStatus('按住左鍵半圓擺動接球（移動減速）— 對準甜蜜點放開接球！');
+      }
+    }
+  }
+
+  _handleLeftRelease() {
+    if (this.paused) return;
+
+    // 1. Release Left Click from Semi-Circle Receive Hold -> Execute Underhand Receive!
+    if (this.player.isHoldingReceive) {
+      this.player.isHoldingReceive = false;
+      if (this.phase === 'RALLY' && this.ball.active && !this.ball.floorBounced && this.playerTouchCooldown <= 0) {
+        this._executePlayerReceive('underhand');
+      }
+      return;
+    }
+
+    // 2. Release Left Click -> Fixed-Height Far Forward Toss (高度固定、按住調遠！)
+    if (!this.isChargingToss || this.phase !== 'PLAYER_SERVE_HOLD') return;
+
+    const c = THREE.MathUtils.clamp(this.tossCharge, 0.15, 1.0);
+    this.isChargingToss = false;
+    this.lastTossCharge = c;
+    this.lastTossWasLeftClick = true;
+    this.tossCharge = 0;
+
+    this.phase = 'PLAYER_SERVE_TOSS';
+    this.rig.triggerToss();
+    this.reticle.resetStick();
+
+    const tossData = this._computeServeTossVector(c, false);
+    this.ball.pos.copy(tossData.startPos);
+    this.ball.launch(tossData.vel, new THREE.Vector3(), 0xfacc15, 'normal');
+    this.audio.playTossRelease(0.85);
+    this._setStatus('固定高遠拋！助跑起跳 → 左鍵跳發 / 右鍵飄球');
+  }
+
+  // Dedicated Short Low Float Toss (右鍵 or R while holding ball to serve — 矮拋跳飄球!)
+  _executeShortFloatToss() {
+    if (this.paused || this.phase !== 'PLAYER_SERVE_HOLD') return;
+    this.isChargingToss = false;
+    this.tossCharge = 0;
+    this.lastTossCharge = 0.25;
+    this.lastTossWasLeftClick = false;
+
+    this.phase = 'PLAYER_SERVE_TOSS';
+    this.rig.triggerToss();
+    this.reticle.resetStick();
+
+    const tossData = this._computeServeTossVector(0, true);
+    this.ball.pos.copy(tossData.startPos);
+    this.ball.launch(tossData.vel, new THREE.Vector3(), 0xc084fc, 'normal');
+    this.audio.playTossRelease(0.25);
+    this._setStatus('矮拋跳飄！快按右鍵（可輕跳）打出跳飄發球！');
+  }
+
+  // Compute exact serve toss start & velocity (shared by live 3D Toss Preview Arc AND actual toss!)
+  _computeServeTossVector(chargeRatio, isShortFloat = false) {
+    const fwd = new THREE.Vector3(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw));
+    const startPos = this.camera.position.clone().addScaledVector(fwd, 0.65);
+    startPos.y = this.player.pos.y + 1.38;
+
+    if (isShortFloat) {
+      // Short float toss raised higher (4.65 m/s) for comfortable jump-float clearance!
+      const tossVy = 4.65;
+      const tossFwd = 1.55;
+      return {
+        startPos,
+        vel: new THREE.Vector3(fwd.x * tossFwd, tossVy, fwd.z * tossFwd),
+      };
+    }
+
+    // Standard Jump-Serve Toss: HIGHER FIXED HEIGHT (7.35 m/s -> ~5.5m peak!) + FAR FORWARD DISTANCE!
+    const tossVy = 7.35;
+    const tossFwd = 2.05 + THREE.MathUtils.clamp(chargeRatio, 0, 1) * 2.05;
+    return {
+      startPos,
+      vel: new THREE.Vector3(fwd.x * tossFwd, tossVy, fwd.z * tossFwd),
+    };
+  }
+
+  // Resolve the 75ms Wrist-Flick Hitstop Spike!
+  _resolveWristSnapSpike(pending) {
+    const { accumDx, accumDy, timing, spin } = pending;
+
+    // Detect intentional Left/Right/Down Wrist Flick (轉手腕變線!)
+    const wristThreshold = 26 / Math.max(0.5, this.player.sensitivity);
+    let wristDir = 0; // -1 left cut, +1 right cut
+    let wristDown = false;
+    let wristLabel = '';
+
+    if (accumDx < -wristThreshold) {
+      wristDir = -1;
+      wristLabel = '↺ 左轉手腕變線！';
+    } else if (accumDx > wristThreshold) {
+      wristDir = 1;
+      wristLabel = '↻ 右轉手腕變線！';
+    } else if (accumDy > wristThreshold * 1.15) {
+      wristDown = true;
+      wristLabel = '⬇ 壓腕急墜釘地板！';
+    }
+
+    this.rig.triggerSpike(wristDir);
+    if (wristLabel) {
+      this.reticle.flashWrist(wristLabel);
+    }
+
+    // Macro aim + Wrist-Flick sudden directional cut (±2.35m snap around blockers!)
+    const wristShiftX = wristDir * 2.35;
+    const aimX = THREE.MathUtils.clamp(
+      this.reticle.stickX * 3.5 + wristShiftX,
+      -COURT.HALF_WIDTH + 0.3,
+      COURT.HALF_WIDTH - 0.3
+    );
+    const aimZ = THREE.MathUtils.clamp(
+      -5.0 + this.reticle.stickY * 2.4 + (wristDown ? 1.4 : 0),
+      -COURT.HALF_LENGTH + 0.45,
+      -1.65
+    );
+
+    const errX = timing.grade === 'perfect' ? 0 : (Math.random() - 0.5) * (timing.grade === 'good' ? 0.5 : 1.6);
+    const errZ = timing.grade === 'early' ? -1.35 : timing.grade === 'late' ? 1.35 : 0;
+
+    const targetPt = new THREE.Vector3(aimX + errX, 0.16, aimZ + errZ);
+    const horizDist = Math.hypot(targetPt.x - this.ball.pos.x, targetPt.z - this.ball.pos.z);
+
+    // +10 km/h Faster Player Spikes (+ approach run bonus & stronger visible curve!)
+    const isBackRowSpike = this.ball.pos.z > 2.6;
+    const approachSpeedBoost = 1.0 + this.player.jumpApproachRatio * 0.22;
+    const desiredSpeed = (isBackRowSpike ? 17.6 : 16.8) * timing.multiplier * spin.speedBonus * approachSpeedBoost;
+    const flightTime = THREE.MathUtils.clamp(horizDist / desiredSpeed, 0.38, isBackRowSpike ? 1.02 : 0.88);
+    const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
+    if (isBackRowSpike) {
+      vel.y = Math.max(vel.y, 2.35);
+    }
+
+    const horizFwd = new THREE.Vector3(vel.x, 0, vel.z).normalize();
+    const localRight = new THREE.Vector3().crossVectors(horizFwd, new THREE.Vector3(0, 1, 0)).normalize();
+    const spinBoost = timing.grade === 'perfect' ? 1.38 : timing.grade === 'good' ? 1.05 : 0.6;
+
+    const totalSideSpin = spin.sideSpin + wristDir * 18;
+    const totalTopSpin = spin.topSpin + (wristDown ? 18 : 0);
+
+    // Pre-aim opposite to side-curve & compensate upward for strong topspin dip so curved lasers stay IN bounds!
+    vel.addScaledVector(localRight, -totalSideSpin * 0.085);
+    vel.y += Math.max(0, totalTopSpin * 0.042);
+
+    const omega = new THREE.Vector3(0, -totalSideSpin * spinBoost, 0).addScaledVector(
+      localRight,
+      -totalTopSpin * spinBoost
+    );
+
+    const trailColor = wristDir !== 0 ? 0xfacc15 : wristDown ? 0xf43f5e : spin.colorHex;
+
+    this.playerTouchCooldown = 0.45;
+    this.ball.lastTouchTeam = 'player';
+    this.ball.lastTouchRole = 'spike';
+    this._registerTouch('player', 'spike');
+    this.ball.launch(vel, omega, trailColor, 'spike');
+
+    const approachTag = this.player.jumpApproachRatio > 0.45 ? ' +助跑' : '';
+    const finalSpinInfo = {
+      ...spin,
+      label: `${wristLabel || spin.label}${approachTag}`,
+      colorHex: trailColor,
+    };
+    this._feedbackHit('spike', timing.grade, finalSpinInfo, vel.length());
+
+    if (this.mode === 'practice' && this.practiceDrill === 'spike') {
+      this.playerScore++;
+      this._updateScoreUI();
+    }
+  }
+
+  // === Serve Executor: 'power' (Left-Click) | 'float' (Right-Click) | 'tip' (Wheel) ===
+  _executePlayerServe(shotKind) {
+    const handPos = this.player.getHandWorldPosition();
+    const dist = handPos.distanceTo(this.ball.pos);
+    if (dist > 3.0) return;
+
+    this.rig.triggerSpike(0);
+    const timing = this.reticle.evaluateTiming(false);
+    const spin = this.reticle.getSpinProfile('serve');
+    const isJumpServe = !this.player.isGrounded;
+    const chargeBonus = 1.0 + this.lastTossCharge * 0.24;
+
+    const aimXFromLook = this.player.pos.x - Math.sin(this.player.yaw) * 13.5;
+    const targetX = THREE.MathUtils.clamp(
+      aimXFromLook + this.reticle.stickX * 3.2,
+      -COURT.HALF_WIDTH + 0.35,
+      COURT.HALF_WIDTH - 0.35
+    );
+    let targetZ = THREE.MathUtils.clamp(
+      -5.6 + this.reticle.stickY * 2.4,
+      -COURT.HALF_LENGTH + 0.5,
+      -2.2
+    );
+
+    let flightTime;
+    let omega = new THREE.Vector3();
+    let trailHex = spin.colorHex;
+    let ballShotType = 'spike';
+    let label = spin.label;
+
+    if (shotKind === 'float') {
+      flightTime = (isJumpServe ? 1.36 : 1.60) / timing.multiplier;
+      trailHex = 0xc084fc;
+      ballShotType = 'float';
+      label = '🌀 飄球發球';
+    } else if (shotKind === 'tip') {
+      targetZ = -2.45 + this.reticle.stickY * 0.8;
+      flightTime = 1.72;
+      trailHex = 0x34d399;
+      ballShotType = 'tip';
+      label = '🪶 短吊發球';
+    } else {
+      // +10 km/h faster-than-spike power serve bonus ONLY when tossed with Left-Click!
+      const leftTossSpeedMult = this.lastTossWasLeftClick ? 1.24 : 0.92;
+      flightTime = (isJumpServe ? 1.08 : 1.38) / (timing.multiplier * chargeBonus * leftTossSpeedMult);
+      flightTime = THREE.MathUtils.clamp(flightTime, 0.68, 1.42);
+      const horizDir = new THREE.Vector3(targetX - this.ball.pos.x, 0, targetZ - this.ball.pos.z).normalize();
+      const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
+      const spinBoost = (timing.grade === 'perfect' ? 1.35 : 1.02) * chargeBonus;
+      omega = new THREE.Vector3(0, -spin.sideSpin * spinBoost, 0).addScaledVector(
+        localRight,
+        -spin.topSpin * spinBoost
+      );
+      if (this.lastTossWasLeftClick) {
+        label = isJumpServe ? '⚡ 左鍵跳發超速加成' : '⚡ 左鍵強發加速';
+      }
+    }
+
+    const scatterX = timing.grade === 'perfect' ? 0 : (Math.random() - 0.5) * (timing.grade === 'good' ? 0.55 : 1.65);
+    const targetPt = new THREE.Vector3(targetX + scatterX, 0.25, targetZ);
+    const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
+    if (shotKind === 'power') {
+      const horizDir = new THREE.Vector3(vel.x, 0, vel.z).normalize();
+      const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
+      vel.addScaledVector(localRight, -spin.sideSpin * 0.085);
+      // Compensate cleanly for strong topspin Magnus drop so blazing jump serves clear the net!
+      vel.y += Math.max(0.35, spin.topSpin * 0.09);
+    }
+
+    this.phase = 'RALLY';
+    this.activeTeamSide = 'player';
+    this.teamTouches = 3;
+    this.playerTouchCooldown = 0.45;
+    this.ball.lastTouchTeam = 'player';
+    this.ball.lastTouchRole = 'serve';
+    this.ball.launch(vel, omega, trailHex, ballShotType);
+
+    this._feedbackHit('serve', timing.grade, { ...spin, label, colorHex: trailHex }, vel.length());
+    this._setStatus(label);
+  }
+
+  // === RIGHT CLICK: Float Serve / Air Float Attack (Offense) OR Underhand Receive / Dive Save (Ground) ===
+  _handleRightClick() {
+    if (this.paused || this.phase === 'POINT_PAUSE' || this.phase === 'MATCH_OVER') return;
+
+    // 0. Right-Click while holding ball to serve -> Short Low Float Toss (矮拋跳飄)!
+    if (this.phase === 'PLAYER_SERVE_HOLD') {
+      this._executeShortFloatToss();
+      return;
+    }
+
+    // 1. Float Serve during Serve Toss!
+    if (this.phase === 'PLAYER_SERVE_TOSS') {
+      this._executePlayerServe('float');
+      return;
+    }
+
+    if (this.phase !== 'RALLY' || !this.ball.active || this.ball.floorBounced) return;
+
+    // 2. Airborne Offense -> Float Attack (空中飄球)!
+    if (!this.player.isGrounded && !this.player.isBlocking) {
+      if (this.playerTouchCooldown > 0) return;
+      const handPos = this.player.getHandWorldPosition();
+      if (handPos.distanceTo(this.ball.pos) > PLAYER.SPIKE_REACH) {
+        this._showGrade('MISS', '距離打點太遠', '#94a3b8');
+        return;
+      }
+
+      this.rig.triggerSpike(0);
+      const timing = this.reticle.evaluateTiming(false);
+      const aimX = THREE.MathUtils.clamp(this.reticle.stickX * 4.0, -COURT.HALF_WIDTH + 0.4, COURT.HALF_WIDTH - 0.4);
+      const aimZ = THREE.MathUtils.clamp(-5.6 + this.reticle.stickY * 2.0, -COURT.HALF_LENGTH + 0.5, -2.5);
+      const targetPt = new THREE.Vector3(aimX, 0.25, aimZ);
+      const horizDist = Math.hypot(targetPt.x - this.ball.pos.x, targetPt.z - this.ball.pos.z);
+      const flightTime = THREE.MathUtils.clamp(horizDist / (10.8 * timing.multiplier), 0.78, 1.32);
+      const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
+
+      this.playerTouchCooldown = 0.45;
+      this.ball.lastTouchTeam = 'player';
+      this.ball.lastTouchRole = 'spike';
+      this._registerTouch('player', 'spike');
+      // Zero spin + 'float' shotType -> real knuckleball flutter!
+      this.ball.launch(vel, new THREE.Vector3(0, 0, 0), 0xc084fc, 'float');
+      this._feedbackHit(
+        'spike',
+        timing.grade,
+        { label: '🌀 空中飄球攻擊（不規則飄移）', sideSpin: 0, topSpin: 0, colorHex: 0xc084fc },
+        vel.length()
+      );
+      if (this.mode === 'practice' && this.practiceDrill === 'spike') {
+        this.playerScore++;
+        this._updateScoreUI();
+      }
+      return;
+    }
+
+    // 3. Ground Right-Click -> Underhand Receive (低手接球)
+    if (!this.player.isGrounded || this.playerTouchCooldown > 0) return;
+    this._executePlayerReceive('underhand');
+  }
+
+  // === DEDICATED 1-BUTTON FORWARD DIVE KEY (F / V) ===
+  _handleDiveKey() {
+    if (this.paused || this.phase !== 'RALLY') return;
+    if (!this.player.isGrounded) return;
+
+    const dived = this.player.triggerForwardDive();
+    if (!dived) {
+      if (this.player.stamina < 30) {
+        this._showGrade('體力不足', '無法魚躍', '#f59e0b');
+      }
+      return;
+    }
+
+    // Immediate catch check if ball is already right in front of us on dive start
+    this._checkActiveDiveCatch();
+  }
+
+  // Active scoop check while lunging forward in Dive!
+  _checkActiveDiveCatch() {
+    if (
+      !this.player.diveCatchActive ||
+      this.phase !== 'RALLY' ||
+      !this.ball.active ||
+      this.ball.floorBounced ||
+      this.playerTouchCooldown > 0
+    ) {
+      return;
+    }
+    const horizDist = Math.hypot(this.ball.pos.x - this.player.pos.x, this.ball.pos.z - this.player.pos.z);
+    if (horizDist <= PLAYER.DIVE_REACH && this.ball.pos.y <= 1.95) {
+      this.player.diveCatchActive = false;
+      this._executePlayerReceive('dive');
+    }
+  }
+
+  // === KEY Q: Dedicated Overhand Receive (高手接球 — Best vs Float, High Shank vs Heavy Spike!) ===
+  _handleOverhandReceive() {
+    if (this.paused || this.phase !== 'RALLY' || !this.ball.active || this.ball.floorBounced) return;
+    if (!this.player.isGrounded || this.playerTouchCooldown > 0) return;
+    this._executePlayerReceive('overhand');
+  }
+
+  // === MOUSE WHEEL: Dink / Tip / Lob (滾輪吊球!) ===
+  _handleWheelTip() {
+    if (this.paused || this.phase === 'POINT_PAUSE' || this.phase === 'MATCH_OVER') return;
+
+    if (this.phase === 'PLAYER_SERVE_TOSS') {
+      this._executePlayerServe('tip');
+      return;
+    }
+
+    if (this.phase !== 'RALLY' || !this.ball.active || this.ball.floorBounced || this.playerTouchCooldown > 0) return;
+    if (this.player.isBlocking) return;
+
+    const handPos = this.player.getHandWorldPosition();
+    if (handPos.distanceTo(this.ball.pos) > PLAYER.SPIKE_REACH + 0.15) return;
+
+    this.rig.triggerSet();
+    const aimX = THREE.MathUtils.clamp(this.reticle.stickX * 3.8, -COURT.HALF_WIDTH + 0.5, COURT.HALF_WIDTH - 0.5);
+    // Drop softly right behind enemy blocker into the 2.2m–4.5m donut zone!
+    const aimZ = THREE.MathUtils.clamp(-2.9 + this.reticle.stickY * 1.8, -6.5, -1.7);
+    const targetPt = new THREE.Vector3(aimX, 0.25, aimZ);
+    const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, 1.38);
+
+    this.playerTouchCooldown = 0.45;
+    this.ball.lastTouchTeam = 'player';
+    this.ball.lastTouchRole = 'tip';
+    this._registerTouch('player', 'tip');
+    this.ball.launch(vel, new THREE.Vector3(0, 0, 0), 0x34d399, 'tip');
+    this.audio.playHit('set', 'perfect', 0);
+    this._spawnSparks(this.ball.pos, 0x34d399, 10);
+    this._showGrade('TIP / 滾輪吊球！', '輕巧越過攔網・吊入空檔', '#34d399');
+    this._setStatus('漂亮滾輪吊球越過攔網！');
+
+    if (this.mode === 'practice' && this.practiceDrill === 'spike') {
+      this.playerScore++;
+      this._updateScoreUI();
+    }
+  }
+
+  // === Unified Receive Logic: Tight Underhand Reach + Above-Shoulder Body-Hit Shank + Stamina Penalty ===
+  _executePlayerReceive(kind) {
+    const playerFeet = this.player.pos;
+    const horizDist = Math.hypot(this.ball.pos.x - playerFeet.x, this.ball.pos.z - playerFeet.z);
+    const ballY = this.ball.pos.y;
+    const eyeY = this.player.pos.y + this.player.currentEyeY;
+    const shoulderY = eyeY - PLAYER.SHOULDER_OFFSET_FROM_EYE;
+
+    if (kind === 'underhand') this.rig.triggerBump();
+    if (kind === 'overhand') this.rig.triggerSet();
+
+    // 1. UNDERHAND HEIGHT & BODY / FOOT HIT RULES:
+    // - Above shoulder (eyeY - 0.10): hits body -> SHANK + stamina drain; else MISS!
+    // - Below feet (y < 0.34m while standing): hits feet -> treated as BODY HIT SHANK + stamina drain; else MISS!
+    if (kind === 'underhand') {
+      if (ballY > shoulderY) {
+        if (horizDist <= PLAYER.BODY_HIT_RADIUS && ballY <= eyeY + 0.38) {
+          this._triggerBodyHitShank('高於肩膀打中身體');
+        } else {
+          this._showGrade('沒接到', '球高於肩膀，請按 Q 高手', '#94a3b8');
+        }
+        return;
+      }
+      if (ballY < PLAYER.FOOT_HIT_HEIGHT && !this.player.isCrouching) {
+        if (horizDist <= PLAYER.BODY_HIT_RADIUS * 0.92) {
+          this._triggerBodyHitShank('打到腳視為打中身體');
+        } else {
+          this._showGrade('沒接到', '球太低，請按 F 魚躍或 C 低重心', '#94a3b8');
+        }
+        return;
+      }
+    }
+
+    const lockAcc = this.reticle.receiveLockAccuracy;
+    const pciBonus = lockAcc * PLAYER.RECEIVE_LATERAL_REACH;
+    const crouchBonus = this.player.isCrouching && kind === 'underhand' ? PLAYER.RECEIVE_CROUCH_BONUS : 0;
+    const effectiveReach =
+      kind === 'dive'
+        ? PLAYER.DIVE_REACH + 0.25
+        : kind === 'overhand'
+        ? PLAYER.OVERHAND_REACH + pciBonus * 0.5
+        : PLAYER.RECEIVE_BASE_REACH + crouchBonus + pciBonus;
+
+    const maxY = kind === 'overhand' ? 2.85 : shoulderY + 0.05;
+    if (horizDist > effectiveReach || ballY > maxY) {
+      this._showGrade('沒接到', '超出接球範圍', '#94a3b8');
+      return;
+    }
+
+    const timing = this.reticle.evaluateTiming(this.player.isCrouching);
+    const incomingType = this.ball.shotType; // 'float' | 'spike' | 'normal' | 'tip'
+    const incomingSpeed = this.ball.vel.length();
+    const speedTier = incomingSpeed > 13.4 ? 'high' : incomingSpeed > 10.2 ? 'mid' : 'low';
+    const zone = this.reticle.receiveZone; // 'center' | 'left' | 'right' | 'miss'
+
+    // === Compute Exact Shank Probability from User's Matrix! ===
+    let rateKey = 'underhand_center';
+    if (kind === 'dive') {
+      rateKey = 'dive';
+    } else if (kind === 'overhand') {
+      rateKey = 'overhand';
+    } else {
+      rateKey = zone === 'center' ? 'underhand_center' : 'underhand_side';
+    }
+
+    const row = SHANK_RATES[rateKey];
+    let shankProb = incomingType === 'float' ? row.float : row[speedTier];
+
+    // Modifiers: Timing & Low Stance & Miss zone
+    if (timing.grade === 'perfect') shankProb *= 0.55;
+    else if (timing.grade === 'early' || timing.grade === 'late') shankProb *= 1.55;
+    if (zone === 'miss' && kind !== 'dive') shankProb += 0.2;
+    if (this.player.isCrouching && kind === 'underhand') shankProb *= 0.72;
+    shankProb = THREE.MathUtils.clamp(shankProb, 0.01, 0.85);
+
+    const didShank = Math.random() < shankProb;
+    this.playerTouchCooldown = 0.45;
+
+    if (didShank) {
+      // === HIGH-POP SHANK (接噴飛高一點，讓舉球員跑過去高球修正！) ===
+      const wildX = (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 2.2);
+      const wildZ = 1.4 + Math.random() * 2.2;
+      const wildVel = new THREE.Vector3(wildX, 7.6 + Math.random() * 1.9, wildZ);
+
+      this.ball.lastTouchTeam = 'player';
+      this.ball.lastTouchRole = 'shank';
+      this._registerTouch('player', 'receive');
+      this.ball.launch(wildVel, new THREE.Vector3(6, 8, 4), 0xfb923c, 'normal');
+      this.audio.playHit('receive', 'weak', 0);
+      this.player.triggerShake(0.09, 0.2);
+
+      let reason = '接點偏移';
+      if (kind === 'underhand' && incomingType === 'float') {
+        reason = '低手接飄球易噴 (改Q)';
+      } else if (kind === 'overhand' && (incomingType === 'spike' || speedTier === 'high')) {
+        reason = '高手接重扣易噴 (改低手)';
+      } else if (kind === 'underhand' && zone !== 'center') {
+        reason = '打到側邊接噴';
+      }
+
+      this._showGrade('接噴！', reason, '#fb7185');
+      this._setStatus('接噴！');
+      return;
+    }
+
+    // === CLEAN RECEIVE! ===
+    let finalGrade = timing.grade;
+    if (kind === 'dive' || (kind === 'overhand' && incomingType === 'float')) {
+      finalGrade = 'perfect';
+    } else if (timing.grade === 'good' && zone === 'center') {
+      finalGrade = 'perfect';
+    }
+
+    const nextTouchCount = this.activeTeamSide === 'player' ? this.teamTouches + 1 : 1;
+    let targetPos;
+    let flightTime;
+
+    // Tapered receive platform power: hitting closer to narrow front tip = stronger pop power!
+    const powerFactor = kind === 'underhand' ? this.reticle.receivePowerFactor : 1.0;
+
+    if (
+      nextTouchCount >= 3 ||
+      (this.mode === 'practice' && this.practiceDrill === 'receive' && !this.ai.setter.mesh.root.visible)
+    ) {
+      targetPos = new THREE.Vector3(
+        THREE.MathUtils.clamp(this.reticle.stickX * 3.8, -3.8, 3.8),
+        0.5,
+        THREE.MathUtils.clamp(-5.2 - (powerFactor - 1.0) * 5.5, -8.4, -3.5)
+      );
+      flightTime = 1.68 / Math.max(0.85, powerFactor);
+    } else {
+      const sweetBonus = zone === 'center' ? 0.45 : 1.0;
+      const scatter =
+        (finalGrade === 'perfect' ? 0.08 : finalGrade === 'good' ? 0.36 : 1.15) * sweetBonus;
+      // Front tip (powerFactor > 1.15) pops higher/stronger forward; center sweet-spot hits setter directly!
+      const extraForwardZ = powerFactor > 1.12 ? -(powerFactor - 1.0) * 1.6 : 0;
+      targetPos = new THREE.Vector3(
+        1.15 + this.reticle.stickX * 0.25 + (Math.random() - 0.5) * scatter,
+        2.35 + (powerFactor - 1.0) * 1.4,
+        THREE.MathUtils.clamp(1.42 + extraForwardZ + (Math.random() - 0.5) * scatter, 0.55, 2.8)
+      );
+      flightTime = (kind === 'dive' ? 1.68 : finalGrade === 'perfect' ? 1.46 : 1.35) * Math.max(0.92, powerFactor);
+    }
+
+    const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPos, flightTime);
+    this.ball.lastTouchTeam = 'player';
+    this.ball.lastTouchRole = kind;
+    this.ai.lastAllyTouchId = 'player';
+    this._registerTouch('player', kind);
+    const recvColor =
+      kind === 'dive'
+        ? 0x34d399
+        : kind === 'overhand'
+        ? 0xc084fc
+        : finalGrade === 'perfect'
+        ? 0xfacc15
+        : 0x38bdf8;
+    this.ball.launch(vel, new THREE.Vector3(0, 0, 0), recvColor, 'normal');
+
+    // Vivid receive VFX burst so receive arc is immediately unmistakable!
+    this._spawnSparks(this.ball.pos, recvColor, kind === 'dive' ? 22 : 16);
+
+    const title =
+      kind === 'dive'
+        ? '魚躍救起'
+        : kind === 'overhand'
+        ? '高手穩接'
+        : zone === 'center'
+        ? '甜蜜點到位'
+        : '側邊接起';
+
+    const detail =
+      kind === 'dive'
+        ? '扣體力・起身中'
+        : kind === 'overhand' && incomingType === 'float'
+        ? '完美抗飄球'
+        : nextTouchCount >= 3
+        ? '墊過網'
+        : '到位給舉球';
+
+    this.audio.playHit(
+      kind === 'overhand' ? 'set' : 'receive',
+      finalGrade === 'perfect' ? 'perfect' : 'good',
+      0
+    );
+    if (finalGrade === 'perfect' || kind === 'dive') {
+      this._spawnSparks(this.ball.pos, kind === 'dive' ? 0x34d399 : 0xfacc15, 14);
+      this.player.triggerShake(kind === 'dive' ? 0.08 : 0.04, 0.14);
+    }
+
+    this._showGrade(title, detail, kind === 'dive' ? '#34d399' : '#facc15');
+    this._setStatus(title);
+
+    if (this.mode === 'practice' && this.practiceDrill === 'receive') {
+      this.playerScore++;
+      this._updateScoreUI();
+    }
+  }
+
+  _triggerBodyHitShank(label = '打中身體') {
+    this.playerTouchCooldown = 0.55;
+    this.player.stamina = Math.max(0, this.player.stamina - PLAYER.BODY_SHANK_STAMINA_COST);
+    // High-pop body shank so Setter can still chase & high-ball correct!
+    const wildX = (Math.random() < 0.5 ? -1 : 1) * (2.2 + Math.random() * 2.0);
+    const wildVel = new THREE.Vector3(wildX, 7.4 + Math.random() * 1.8, 1.5 + Math.random() * 2.0);
+
+    this.ball.lastTouchTeam = 'player';
+    this.ball.lastTouchRole = 'shank';
+    this._registerTouch('player', 'receive');
+    this.ball.launch(wildVel, new THREE.Vector3(6, 7, 5), 0xf43f5e, 'normal');
+    this.audio.playHit('receive', 'weak', 0);
+    this.player.triggerShake(0.12, 0.22);
+    this._showGrade('接噴！-體力', `${label} (改按Q高手)`, '#fb7185');
+    this._setStatus('高球打身接噴');
+  }
+
+  // Passive upper-body collision if opponent's high shot smacks right into player's chest/head!
+  _checkUpperBodyHit() {
+    if (
+      this.phase !== 'RALLY' ||
+      !this.ball.active ||
+      this.ball.floorBounced ||
+      this.playerTouchCooldown > 0 ||
+      this.player.isBlocking ||
+      this.ball.vel.z < 2.2 ||
+      this.activeTeamSide !== 'opp'
+    ) {
+      return;
+    }
+    const eyeY = this.player.pos.y + this.player.currentEyeY;
+    const shoulderY = eyeY - PLAYER.SHOULDER_OFFSET_FROM_EYE;
+    const horizDist = Math.hypot(this.ball.pos.x - this.player.pos.x, this.ball.pos.z - this.player.pos.z);
+
+    // Passive body & foot collision if opponent's ball smacks directly into upper body OR feet!
+    if (horizDist <= 0.46) {
+      if (this.ball.pos.y > shoulderY && this.ball.pos.y <= eyeY + 0.24) {
+        this._triggerBodyHitShank('高球直接打中身體');
+      } else if (
+        this.ball.pos.y < PLAYER.FOOT_HIT_HEIGHT &&
+        !this.player.isCrouching &&
+        !this.player.isDiving
+      ) {
+        this._triggerBodyHitShank('低球打中腳部');
+      }
+    }
+  }
+
+  // === Continuous Check for Player Two-Hand Block (Key E, Defensive-Only) ===
+  _checkPlayerBlock() {
+    if (
+      !this.player.isBlocking ||
+      !this.player.canBlock ||
+      this.phase !== 'RALLY' ||
+      !this.ball.active ||
+      this.ball.floorBounced ||
+      this.blockTouchCooldown > 0
+    ) {
+      return;
+    }
+
+    if (this.ball.vel.z < 0.4) return;
+
+    const right = new THREE.Vector3(Math.cos(this.player.yaw), 0, -Math.sin(this.player.yaw));
+    const fwd = new THREE.Vector3(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw));
+    const blockPos = new THREE.Vector3(
+      this.player.pos.x,
+      this.player.pos.y + 2.28,
+      this.player.pos.z
+    )
+      .addScaledVector(fwd, 0.5)
+      .addScaledVector(right, this.player.blockShift * 0.85);
+
+    const dx = Math.abs(this.ball.pos.x - blockPos.x);
+    const dy = Math.abs(this.ball.pos.y - blockPos.y);
+    const dz = Math.abs(this.ball.pos.z - blockPos.z);
+
+    if (dx < 0.96 && dy < 0.86 && dz < 0.92) {
+      this.blockTouchCooldown = 0.55;
+      const deflectX = (this.ball.pos.x - blockPos.x) * 4.0 + this.player.blockShift * 2.5;
+      const deflectZ = -Math.max(6.2, Math.abs(this.ball.vel.z) * 0.62);
+      const deflectY = -1.2 + Math.random() * 1.1;
+
+      this.ball.lastTouchTeam = 'player';
+      this.ball.lastTouchRole = 'block';
+      this.activeTeamSide = 'player';
+      this.teamTouches = 0;
+      this._updateTouchDots();
+
+      this.ball.launch(new THREE.Vector3(deflectX, deflectY, deflectZ), new THREE.Vector3(), 0xfacc15, 'normal');
+      this.audio.playHit('block', 'perfect', 0);
+      this.audio.playCheer(true);
+      this._spawnSparks(this.ball.pos, 0xfacc15, 22);
+      this.player.triggerShake(0.11, 0.22);
+      this._showGrade('MONSTER BLOCK!!', '防守雙手攔網完美封殺！', '#facc15');
+      this._setStatus('精彩雙手攔網封網！！');
+
+      if (this.mode === 'practice' && this.practiceDrill === 'block') {
+        this.playerScore++;
+        this._updateScoreUI();
+      }
+    }
+  }
+
+  _feedbackHit(type, grade, spin, speedMs) {
+    const kmh = Math.round(speedMs * 3.6 * 1.45);
+    const q = grade === 'perfect' ? 'perfect' : grade === 'good' ? 'good' : 'weak';
+    const spinMag = Math.hypot(spin.sideSpin || 0, spin.topSpin || 0);
+    this.audio.playHit(type, q, spinMag);
+
+    if (grade === 'perfect') {
+      this._spawnSparks(this.ball.pos, spin.colorHex || 0xfacc15, 20);
+      this.player.triggerShake(0.085, 0.16);
+    } else if (grade === 'good') {
+      this._spawnSparks(this.ball.pos, 0x38bdf8, 10);
+      this.player.triggerShake(0.035, 0.08);
+    }
+
+    const title =
+      grade === 'perfect'
+        ? 'PERFECT'
+        : grade === 'good'
+        ? 'GOOD'
+        : grade === 'early'
+        ? 'EARLY'
+        : 'LATE';
+
+    const color =
+      grade === 'perfect' ? '#facc15' : grade === 'good' ? '#34d399' : '#fb923c';
+
+    this._showGrade(title, `${spin.label} ${kmh}km/h`, color);
+  }
+
+  _registerTouch(team, role) {
+    if (role === 'serve') {
+      this.activeTeamSide = team;
+      this.teamTouches = 3;
+    } else if (this.activeTeamSide !== team) {
+      this.activeTeamSide = team;
+      this.teamTouches = 1;
+    } else {
+      this.teamTouches += 1;
+    }
+    this._updateTouchDots();
+
+    if (this.mode === 'match' && this.teamTouches > 3 && role !== 'block') {
+      const winner = team === 'player' ? 'opp' : 'player';
+      this._awardPoint(winner, team === 'player' ? '四次擊球犯規' : '對手四次擊球犯規！');
+    }
+  }
+
+  _handleBallFloorHit(impactPos) {
+    if (this.phase === 'PLAYER_SERVE_TOSS') {
+      this.phase = 'PLAYER_SERVE_HOLD';
+      this.ball.resetTo(this.player.pos.x, 1.35, this.player.pos.z - 0.45, 'player');
+      this._showToast('未揮擊發球，請重新按住左鍵蓄力拋球！', '#f59e0b');
+      return;
+    }
+
+    if (this.phase !== 'RALLY') return;
+
+    const inBounds =
+      Math.abs(impactPos.x) <= COURT.HALF_WIDTH + 0.12 &&
+      Math.abs(impactPos.z) <= COURT.HALF_LENGTH + 0.12;
+    const landedOnPlayerSide = impactPos.z >= 0;
+
+    if (this.mode === 'practice') {
+      const msg = !inBounds
+        ? '出界 (OUT) — 用球桿準星微調落點或壓腕上旋！'
+        : landedOnPlayerSide
+        ? '落在我方場地 — 再來一球！'
+        : '漂亮界內得分 (IN)！🔥';
+      this._showToast(msg, !inBounds ? '#f59e0b' : landedOnPlayerSide ? '#fb7185' : '#34d399');
+      this.phase = 'POINT_PAUSE';
+      this.phaseTimer = 1.45;
+      return;
+    }
+
+    let winner;
+    let reason;
+
+    if (!inBounds) {
+      winner = this.ball.lastTouchTeam === 'player' ? 'opp' : 'player';
+      reason = this.ball.lastTouchTeam === 'player' ? '我方擊球出界 (OUT)' : '對手擊球出界 (OUT)！';
+    } else if (landedOnPlayerSide) {
+      winner = 'opp';
+      reason = this.ball.lastTouchTeam === 'player' ? '球未過網 / 落在我方場內' : '對手得分！';
+    } else {
+      winner = 'player';
+      const role = this.ball.lastTouchRole;
+      reason =
+        role === 'spike'
+          ? '漂亮切球／轉腕扣殺得分！🔥'
+          : role === 'tip'
+          ? '巧妙滾輪吊球得分！🪶'
+          : role === 'serve'
+          ? 'ACE 發球直接得分！！⚡'
+          : role === 'block'
+          ? '雙手攔網封殺得分！！✋'
+          : '界內得分！';
+    }
+
+    this._awardPoint(winner, reason);
+  }
+
+  _awardPoint(winner, reason) {
+    if (this.phase === 'POINT_PAUSE' || this.phase === 'MATCH_OVER') return;
+
+    if (winner === 'player') {
+      this.playerScore++;
+      this.servingTeam = 'player';
+      this.audio.playWhistle(false);
+      this.audio.playCheer(true);
+      this._showBanner('藍隊得分！', reason, '#38bdf8');
+    } else {
+      this.oppScore++;
+      this.servingTeam = 'opp';
+      this.audio.playWhistle(false);
+      this.audio.playCheer(false);
+      this._showBanner('紅隊得分', reason, '#fb7185');
+    }
+
+    this._updateScoreUI();
+
+    const pWin = this.playerScore >= this.targetScore && this.playerScore - this.oppScore >= 2;
+    const oWin = this.oppScore >= this.targetScore && this.oppScore - this.playerScore >= 2;
+
+    if (pWin || oWin) {
+      this.phase = 'MATCH_OVER';
+      this.audio.playWhistle(true);
+      setTimeout(() => {
+        this.player.unlockPointer();
+        if (this.onMatchOver) this.onMatchOver(pWin, this.playerScore, this.oppScore);
+      }, 1500);
+    } else {
+      this.phase = 'POINT_PAUSE';
+      this.phaseTimer = 2.05;
+    }
+  }
+
+  _computeReticleContext() {
+    let mode = 'idle';
+    let timingActive = false;
+    let timeToOptimal = 999;
+    let predictedStrikePos = null;
+
+    const ball = this.ball;
+    const handPos = this.player.getHandWorldPosition();
+
+    if (this.player.isBlocking) {
+      mode = 'block';
+    } else if (this.phase === 'PLAYER_SERVE_TOSS' && ball.active) {
+      mode = 'serve';
+      const optY = this.player.pos.y + (this.player.isGrounded ? 2.15 : 2.85);
+      const arrival = ball.predictArrivalAtHeight(optY, true);
+      if (arrival) {
+        timingActive = true;
+        timeToOptimal = arrival.time;
+        predictedStrikePos = arrival.pos;
+      } else if (ball.vel.y < 0 && ball.pos.y < optY) {
+        timingActive = true;
+        timeToOptimal = (ball.pos.y - optY) / Math.abs(ball.vel.y - 0.1);
+      }
+    } else if (this.phase === 'RALLY' && ball.active && !ball.floorBounced) {
+      const land = ball.predictedLanding;
+      const comingToPlayerHalf = land.valid && land.pos.z > 0.05;
+
+      if (comingToPlayerHalf) {
+        const isSpikeBall =
+          (this.activeTeamSide === 'player' && this.teamTouches === 2) ||
+          (!this.player.isGrounded && !this.player.isBlocking && ball.pos.y > 1.95);
+
+        if (isSpikeBall) {
+          mode = 'spike';
+          // High, athletic optimal spike point well above the 2.43m net!
+          const strikeY = this.tactic === TACTICS.QUICK ? 3.05 : 3.38;
+          const arrival = ball.predictArrivalAtHeight(strikeY, true);
+          if (arrival) {
+            timingActive = true;
+            timeToOptimal = arrival.time;
+            predictedStrikePos = arrival.pos;
+          } else if (ball.pos.y <= strikeY && ball.pos.y > 2.15) {
+            timingActive = true;
+            timeToOptimal = (ball.pos.y - strikeY) / 4.8;
+            predictedStrikePos = ball.pos.clone();
+          }
+        } else if (this.activeTeamSide === 'opp' || this.teamTouches === 0 || this.teamTouches === 2) {
+          mode = 'receive';
+          const recvY = this.player.isCrouching ? 0.95 : 1.15;
+          const arrival = ball.predictArrivalAtHeight(recvY, true);
+          if (arrival) {
+            timingActive = true;
+            timeToOptimal = arrival.time;
+          } else if (ball.pos.y < recvY && ball.pos.y > 0.15) {
+            timingActive = true;
+            timeToOptimal = -0.15;
+          }
+        }
+      }
+    }
+
+    // Show glowing 3D Strike-Point Torus right at the optimal hitting point!
+    this.ball.updateStrikePointIndicator(
+      (mode === 'spike' || mode === 'serve') && predictedStrikePos !== null,
+      predictedStrikePos
+    );
+
+    return {
+      camera: this.camera,
+      ballPos: ball.pos,
+      ballActive: ball.active && !ball.heldBy,
+      ballShotType: ball.shotType,
+      ballSpeed: ball.vel.length(),
+      playerPos: this.player.pos,
+      playerHandY: handPos.y,
+      isCrouching: this.player.isCrouching,
+      isAirborne: !this.player.isGrounded,
+      isBlocking: this.player.isBlocking,
+      isHoldingReceive: this.player.isHoldingReceive,
+      blockShift: this.player.blockShift,
+      mode,
+      timeToOptimal,
+      timingActive,
+    };
+  }
+
+  _loop(now) {
+    requestAnimationFrame(this._loop);
+    const dt = Math.min(0.05, (now - this._lastTime) / 1000);
+    this._lastTime = now;
+
+    if (!this.paused) {
+      this.elapsed += dt;
+      this._update(dt);
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  _update(dt) {
+    if (this.playerTouchCooldown > 0) this.playerTouchCooldown = Math.max(0, this.playerTouchCooldown - dt);
+    if (this.blockTouchCooldown > 0) this.blockTouchCooldown = Math.max(0, this.blockTouchCooldown - dt);
+    if (this.mineTimer > 0) {
+      this.mineTimer = Math.max(0, this.mineTimer - dt);
+      if (this.mineTimer === 0) this.hud.tactic5.classList.remove('active');
+    }
+
+    // 65ms Impact Hitstop for Last-Millisecond Wrist Flick (Camera STILL syncs smoothly so it NEVER freezes!)
+    if (this.wristPending) {
+      this.wristPending.timer -= dt;
+      this.player._syncCamera(dt);
+      if (this.wristPending.timer <= 0) {
+        const pending = this.wristPending;
+        this.wristPending = null;
+        this._resolveWristSnapSpike(pending);
+      } else {
+        this._updateSparks(dt);
+        return;
+      }
+    }
+
+    if (this.mode === 'menu') {
+      const a = this.elapsed * 0.22;
+      this.camera.position.set(Math.sin(a) * 10.5, 4.4, Math.cos(a) * 11.5);
+      this.camera.lookAt(0, 1.8, 0);
+      this.court.update(dt);
+      this.ai.update(dt, {
+        rallyActive: false,
+        playerPos: this.player.pos,
+        teamTouches: 0,
+        activeTeamSide: 'player',
+        tactic: this.tactic,
+        mineTimer: 0,
+        practiceDrill: null,
+      }, this.elapsed);
+      return;
+    }
+
+    this.player.canBlock =
+      this.phase === 'RALLY' &&
+      (this.activeTeamSide === 'opp' || (this.mode === 'practice' && this.practiceDrill === 'block'));
+
+    const showBlockPrompt = this.player.canBlock && this.player.pos.z <= 3.2 && !this.player.isBlocking;
+    this.hud.blockPrompt.classList.toggle('hidden', !showBlockPrompt);
+
+    if (this.phase === 'OPP_SERVE_WAIT') {
+      this.phaseTimer -= dt;
+      if (this.phaseTimer <= 0) {
+        this.phase = 'RALLY';
+        this.ai.performOpponentServe(this.player.pos);
+      }
+    } else if (this.phase === 'POINT_PAUSE') {
+      this.phaseTimer -= dt;
+      if (this.phaseTimer <= 0) {
+        if (this.mode === 'practice') this._setupPracticeRound();
+        else this._setupNextRally();
+      }
+    }
+
+    if (this.phase === 'PLAYER_SERVE_HOLD') {
+      if (this.isChargingToss) {
+        this.tossCharge = Math.min(1.0, this.tossCharge + dt * 1.05);
+      }
+      const fwd = new THREE.Vector3(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw));
+      const right = new THREE.Vector3(Math.cos(this.player.yaw), 0, -Math.sin(this.player.yaw));
+      this.ball.pos
+        .copy(this.camera.position)
+        .addScaledVector(fwd, 0.58)
+        .addScaledVector(right, -0.14);
+      this.ball.pos.y -= 0.28 + this.tossCharge * 0.14;
+    } else {
+      this.isChargingToss = false;
+      this.tossCharge = 0;
+    }
+
+    if (this.phase === 'PLAYER_SERVE_HOLD' && this.isChargingToss) {
+      this.hud.tossChargeWrap.classList.remove('hidden');
+      const pct = Math.round(this.tossCharge * 100);
+      this.hud.tossChargeFill.style.width = `${pct}%`;
+      this.hud.tossChargeLabel.textContent =
+        this.tossCharge > 0.7
+          ? `超遠前拋 (${pct}%)`
+          : this.tossCharge > 0.35
+          ? `遠距前拋 (${pct}%)`
+          : `標準前拋 (${pct}%)`;
+    } else {
+      this.hud.tossChargeWrap.classList.add('hidden');
+    }
+
+    const restrictBehind = this.phase === 'PLAYER_SERVE_HOLD';
+    this.player.update(dt, restrictBehind);
+
+    this.ball.step(dt);
+    this._checkPlayerBlock();
+    this._checkUpperBodyHit();
+    this._checkActiveDiveCatch();
+
+    this.ai.update(
+      dt,
+      {
+        rallyActive: this.phase === 'RALLY',
+        playerPos: this.player.pos,
+        teamTouches: this.teamTouches,
+        activeTeamSide: this.activeTeamSide,
+        tactic: this.tactic,
+        mineTimer: this.mineTimer,
+        practiceDrill: this.mode === 'practice' ? this.practiceDrill : null,
+      },
+      this.elapsed
+    );
+
+    const reticleCtx = this._computeReticleContext();
+    this.reticle.update(dt, reticleCtx);
+
+    // If player is holding Left-Click Semi-Circle Receive right on target as the ball physically arrives,
+    // allow automatic crisp cushion-pass right at optimal contact!
+    if (
+      this.player.isHoldingReceive &&
+      this.phase === 'RALLY' &&
+      this.ball.active &&
+      !this.ball.floorBounced &&
+      this.playerTouchCooldown <= 0 &&
+      reticleCtx.timingActive &&
+      Math.abs(reticleCtx.timeToOptimal) < 0.05 &&
+      this.reticle.receiveZone !== 'miss'
+    ) {
+      const horizDist = Math.hypot(this.ball.pos.x - this.player.pos.x, this.ball.pos.z - this.player.pos.z);
+      if (horizDist <= PLAYER.RECEIVE_BASE_REACH + PLAYER.RECEIVE_LATERAL_REACH && this.ball.pos.y <= 1.85) {
+        this.player.isHoldingReceive = false;
+        this._executePlayerReceive('underhand');
+      }
+    }
+
+    if (
+      this.ball.active &&
+      !this.ball.heldBy &&
+      !this.ball.floorBounced &&
+      (this.phase === 'RALLY' || this.phase === 'PLAYER_SERVE_TOSS')
+    ) {
+      this.player.softFollowBall(this.ball.pos, dt, 1.9);
+    }
+
+    // 1) In PLAYER_SERVE_HOLD: Show LIVE 3D Parabolic Trajectory of the TOSSED BALL ITSELF!
+    if (this.phase === 'PLAYER_SERVE_HOLD') {
+      const previewCharge = this.isChargingToss ? this.tossCharge : 0.25;
+      const tossData = this._computeServeTossVector(previewCharge, false);
+      const previewRes = this.ball.updateTossPreviewArc(
+        true,
+        tossData.startPos,
+        tossData.vel,
+        this.isChargingToss ? 0xfacc15 : 0x38bdf8
+      );
+      if (previewRes) {
+        this.aimBeacon.visible = true;
+        this.aimBeacon.position.copy(previewRes.landPos);
+        const pulse = 1 + Math.sin(this.elapsed * 9) * 0.1;
+        this.aimBeacon.scale.set(pulse, 1, pulse);
+        // Also place 3D golden halo right at the toss's peak hitting spot!
+        this.ball.updateStrikePointIndicator(true, previewRes.apexPos);
+      }
+    } else {
+      this.ball.updateTossPreviewArc(false);
+      // 2) In Spike / Serve Toss: show target aim beacon on opponent court
+      if (reticleCtx.mode === 'spike' || this.phase === 'PLAYER_SERVE_TOSS') {
+        const serveAimX = this.player.pos.x - Math.sin(this.player.yaw) * 13.5 + this.reticle.stickX * 3.2;
+        const aimX = THREE.MathUtils.clamp(
+          this.phase === 'PLAYER_SERVE_TOSS' ? serveAimX : this.reticle.stickX * 3.5,
+          -COURT.HALF_WIDTH + 0.35,
+          COURT.HALF_WIDTH - 0.35
+        );
+        const aimZ = THREE.MathUtils.clamp(
+          (this.phase === 'PLAYER_SERVE_TOSS' ? -5.6 : -5.0) + this.reticle.stickY * 2.4,
+          -COURT.HALF_LENGTH + 0.45,
+          -1.7
+        );
+        this.aimBeacon.visible = true;
+        this.aimBeacon.position.set(aimX, 0.025, aimZ);
+        const pulse = 1 + Math.sin(this.elapsed * 9) * 0.1;
+        this.aimBeacon.scale.set(pulse, 1, pulse);
+      } else {
+        this.aimBeacon.visible = false;
+      }
+    }
+
+    const moveSpeedRatio = THREE.MathUtils.clamp(
+      Math.hypot(this.player.vel.x, this.player.vel.z) / PLAYER.SPRINT_SPEED,
+      0,
+      1
+    );
+    this.rig.update(dt, {
+      isCrouching: this.player.isCrouching,
+      isAirborne: !this.player.isGrounded,
+      isBlocking: this.player.isBlocking,
+      isDiving: this.player.isDiving,
+      isHoldingServe: this.phase === 'PLAYER_SERVE_HOLD',
+      isHoldingReceive: this.player.isHoldingReceive,
+      tossCharge: this.tossCharge,
+      lateralReach: this.reticle.lateralReach,
+      blockShift: this.player.blockShift,
+      moveSpeedRatio,
+      time: this.elapsed,
+    });
+
+    this.court.update(dt);
+    this._updateSparks(dt);
+    this._updateHUD(dt);
+  }
+
+  _updateSparks(dt) {
+    for (const s of this.sparks) {
+      if (s.life > 0) {
+        s.life -= dt;
+        if (s.life <= 0) {
+          s.mesh.visible = false;
+        } else {
+          s.vel.y -= 7.5 * dt;
+          s.mesh.position.addScaledVector(s.vel, dt);
+          const frac = s.life / s.maxLife;
+          s.mesh.material.opacity = frac;
+          s.mesh.scale.setScalar(0.5 + frac * 0.9);
+        }
+      }
+    }
+  }
+
+  _updateHUD(dt) {
+    const p = this.player;
+    if (p.isDiving) {
+      this.hud.pillStance.textContent = '魚躍中';
+      this.hud.pillStance.className = 'status-pill state-dive';
+    } else if (p.diveRecoveryTimer > 0) {
+      this.hud.pillStance.textContent = `起身中 ${p.diveRecoveryTimer.toFixed(1)}s`;
+      this.hud.pillStance.className = 'status-pill state-sprint';
+    } else if (p.isBlocking) {
+      this.hud.pillStance.textContent = '攔網中 ✋';
+      this.hud.pillStance.className = 'status-pill state-block';
+    } else if (!p.isGrounded) {
+      this.hud.pillStance.textContent = p.canBlock ? '空中 (E攔網)' : '空中起跳';
+      this.hud.pillStance.className = 'status-pill state-air';
+    } else if (p.isHoldingReceive) {
+      this.hud.pillStance.textContent = '半圓接球(減速)';
+      this.hud.pillStance.className = 'status-pill state-crouch';
+    } else if (p.isCrouching) {
+      this.hud.pillStance.textContent = '低重心';
+      this.hud.pillStance.className = 'status-pill state-crouch';
+    } else if (p.isSprinting) {
+      this.hud.pillStance.textContent = '助跑衝刺';
+      this.hud.pillStance.className = 'status-pill state-sprint';
+    } else {
+      this.hud.pillStance.textContent = p.canBlock ? '防守回合' : '進攻回合';
+      this.hud.pillStance.className = 'status-pill';
+    }
+
+    const modeMap = {
+      idle: '場上待機',
+      serve: '發球中',
+      spike: '扣球窗口',
+      receive: '接球窗口',
+      block: '攔網封線',
+    };
+    this.hud.pillAction.textContent = modeMap[this.reticle.timingMode] || '待機';
+    this.hud.staminaFill.style.width = `${p.stamina.toFixed(0)}%`;
+
+    if (this.toastTimer > 0) {
+      this.toastTimer -= dt;
+      if (this.toastTimer <= 0) this.hud.toast.classList.add('hidden');
+    }
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= dt;
+      if (this.bannerTimer <= 0) this.hud.banner.classList.add('hidden');
+    }
+    if (this.gradeTimer > 0) {
+      this.gradeTimer -= dt;
+      if (this.gradeTimer <= 0) this.hud.hitGrade.classList.add('hidden');
+    }
+  }
+
+  _updateScoreUI() {
+    this.hud.scorePlayer.textContent = String(this.playerScore);
+    this.hud.scoreOpp.textContent = String(this.oppScore);
+    this.court.updateScoreboard3D(
+      this.playerScore,
+      this.oppScore,
+      this.mode === 'practice' ? 'PRACTICE DRILL' : '3v3 MATCH'
+    );
+  }
+
+  _updateTouchDots() {
+    this.hud.touchDots.forEach((dot, i) => {
+      const lit = this.activeTeamSide === 'player' && i < this.teamTouches;
+      dot.classList.toggle('lit-blue', lit);
+      const oppLit = this.activeTeamSide === 'opp' && i < this.teamTouches;
+      dot.classList.toggle('lit-red', oppLit);
+    });
+  }
+
+  _setStatus(text) {
+    this.hud.rallyStatus.textContent = text;
+  }
+
+  _showToast(text, borderColor = '#38bdf8') {
+    this.hud.toast.textContent = text;
+    this.hud.toast.style.borderColor = borderColor;
+    this.hud.toast.classList.remove('hidden');
+    this.toastTimer = 2.6;
+  }
+
+  _showBanner(main, sub, color = '#38bdf8') {
+    this.hud.bannerMain.textContent = main;
+    this.hud.bannerMain.style.color = color;
+    this.hud.bannerSub.textContent = sub;
+    this.hud.banner.classList.remove('hidden');
+    this.bannerTimer = 1.85;
+  }
+
+  _showGrade(title, detail, color = '#facc15') {
+    this.hud.gradeText.textContent = title;
+    this.hud.gradeText.style.color = color;
+    this.hud.gradeDetail.textContent = detail;
+    this.hud.hitGrade.classList.remove('hidden');
+    this.gradeTimer = 1.45;
+  }
+
+  _onResize() {
+    this.camera.aspect = window.innerWidth / window.innerHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+}

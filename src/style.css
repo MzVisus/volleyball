@@ -1,0 +1,1304 @@
+:root {
+  --bg-dark: rgba(15, 23, 42, 0.78);
+  --border-glass: rgba(148, 163, 184, 0.28);
+  --blue: #38bdf8;
+  --blue-deep: #0284c7;
+  --red: #fb7185;
+  --gold: #facc15;
+  --green: #34d399;
+  --text: #f8fafc;
+  --muted: #cbd5e1;
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0f172a;
+  color: var(--text);
+  font-family: "Segoe UI", "Noto Sans TC", "PingFang TC", system-ui, sans-serif;
+}
+
+#game-container {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ==================== HUD ==================== */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* Compact Top Scoreboard */
+#scoreboard {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  padding: 5px 12px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+}
+
+.team-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.team-tag {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.team-blue .team-tag {
+  background: rgba(56, 189, 248, 0.2);
+  color: var(--blue);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.team-red .team-tag {
+  background: rgba(251, 113, 133, 0.2);
+  color: var(--red);
+  border: 1px solid rgba(251, 113, 133, 0.45);
+}
+
+.score-num {
+  font-size: 22px;
+  font-weight: 900;
+  min-width: 24px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 140px;
+  padding: 0 4px;
+}
+
+#mode-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--gold);
+  letter-spacing: 0.06em;
+}
+
+#rally-status {
+  font-size: 11px;
+  font-weight: 600;
+  color: #e2e8f0;
+  margin-top: 1px;
+  text-align: center;
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.touch-dots {
+  display: flex;
+  gap: 7px;
+  margin-top: 5px;
+}
+
+.touch-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  transition: transform 0.15s, background 0.15s;
+}
+
+.touch-dot.lit-blue {
+  background: var(--blue);
+  box-shadow: 0 0 8px var(--blue);
+  transform: scale(1.2);
+}
+
+.touch-dot.lit-red {
+  background: var(--red);
+  box-shadow: 0 0 8px var(--red);
+  transform: scale(1.2);
+}
+
+/* Compact Left Tactical Panel */
+#tactics-panel {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tactic-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--border-glass);
+  border-radius: 9px;
+  padding: 5px 9px;
+  transition: all 0.16s ease;
+}
+
+.tactic-item.active {
+  background: rgba(2, 132, 199, 0.4);
+  border-color: var(--blue);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+  transform: translateX(3px);
+}
+
+.tactic-item kbd, #key-hints kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  font-weight: 800;
+  font-size: 11px;
+  color: #ffffff;
+}
+
+.tactic-name {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Stance & Stamina Panel (Bottom Left) */
+#stance-panel {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--bg-dark);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-glass);
+  border-radius: 14px;
+  padding: 10px 14px;
+  min-width: 225px;
+}
+
+.status-pill {
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.status-pill.state-crouch {
+  background: rgba(56, 189, 248, 0.28);
+  color: #bae6fd;
+  border: 1px solid var(--blue);
+}
+
+.status-pill.state-air {
+  background: rgba(250, 204, 21, 0.25);
+  color: #fef08a;
+  border: 1px solid var(--gold);
+}
+
+.status-pill.state-block {
+  background: rgba(244, 63, 94, 0.3);
+  color: #fecdd3;
+  border: 1px solid var(--red);
+}
+
+.status-pill.state-dive {
+  background: rgba(52, 211, 153, 0.3);
+  color: #a7f3d0;
+  border: 1px solid var(--green);
+}
+
+.status-pill.state-sprint {
+  background: rgba(251, 146, 60, 0.28);
+  color: #fed7aa;
+}
+
+.stamina-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.stamina-label {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.stamina-bar {
+  flex: 1;
+  height: 7px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+#stamina-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+  transition: width 0.08s linear;
+}
+
+/* Defensive Block Prompt Pill */
+#block-prompt {
+  position: absolute;
+  bottom: 122px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(225, 29, 72, 0.88);
+  border: 1.5px solid #fda4af;
+  border-radius: 999px;
+  padding: 7px 18px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+  box-shadow: 0 0 22px rgba(244, 63, 94, 0.55);
+  animation: blockPulse 1.1s ease-in-out infinite;
+}
+
+#block-prompt kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #be123c;
+  font-weight: 900;
+}
+
+@keyframes blockPulse {
+  0%, 100% { transform: translateX(-50%) scale(1); }
+  50% { transform: translateX(-50%) scale(1.04); }
+}
+
+/* Charged Serve Toss Meter */
+#toss-charge-wrap {
+  position: absolute;
+  bottom: 128px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 270px;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1.5px solid rgba(56, 189, 248, 0.65);
+  border-radius: 14px;
+  padding: 9px 14px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.toss-charge-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 800;
+  margin-bottom: 6px;
+  color: #e2e8f0;
+}
+
+#toss-charge-label {
+  color: var(--gold);
+}
+
+.toss-charge-track {
+  position: relative;
+  width: 100%;
+  height: 11px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+#toss-charge-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #38bdf8 0%, #facc15 65%, #f43f5e 100%);
+  transition: width 0.03s linear;
+}
+
+.toss-zone-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(15, 23, 42, 0.7);
+}
+
+.toss-charge-hints {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+/* Practice Bar */
+#practice-bar {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  padding: 4px 8px;
+  pointer-events: auto;
+}
+
+.practice-title {
+  font-size: 12px;
+  color: var(--gold);
+  font-weight: 700;
+}
+
+.drill-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.drill-btn.active {
+  background: var(--blue-deep);
+  border-color: var(--blue);
+}
+
+/* Compact Bottom-Right Key Hints */
+#key-hints {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  background: rgba(15, 23, 42, 0.56);
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-glass);
+}
+
+/* Compact Toasts, Banners, and Corner Hit-Grade/Speed Pill (open upper-right area!) */
+#callout-toast {
+  position: absolute;
+  top: 104px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid var(--blue);
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+#center-banner {
+  position: absolute;
+  top: 28%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  background: rgba(15, 23, 42, 0.8);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  padding: 10px 24px;
+}
+
+#banner-main {
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+#banner-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+  margin-top: 2px;
+}
+
+/* Compact Speed & Receive Feedback Pill in Open Upper-Right Space (same scale as bottom-left hints!) */
+#hit-grade {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 10px;
+  padding: 6px 12px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+#grade-text {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+#grade-detail {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+/* ==================== CONTEXT-ONLY RETICLE ROOT ==================== */
+#reticle-root {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.14s ease;
+}
+
+#reticle-root.reticle-idle-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Baseball PCI Strike / Receive Zone Box */
+#pci-zone {
+  position: absolute;
+  width: 280px;
+  height: 176px;
+  border-radius: 18px;
+  border: 1.5px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.14);
+  box-shadow: inset 0 0 24px rgba(56, 189, 248, 0.08);
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#pci-zone.visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+#pci-zone.mode-receive {
+  border-color: rgba(56, 189, 248, 0.58);
+  box-shadow: inset 0 0 28px rgba(56, 189, 248, 0.15);
+}
+
+#pci-zone.mode-spike {
+  border-color: rgba(250, 204, 21, 0.58);
+  box-shadow: inset 0 0 28px rgba(250, 204, 21, 0.12);
+}
+
+.pci-grid-h {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 50%;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.pci-grid-v {
+  position: absolute;
+  top: 10%;
+  bottom: 10%;
+  left: 50%;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+#pci-zone-label {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  font-weight: 800;
+  color: rgba(226, 232, 240, 0.9);
+  background: rgba(15, 23, 42, 0.72);
+  padding: 2px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  letter-spacing: 0.04em;
+}
+
+/* Incoming Ball Target Dot inside PCI Zone (Receive mode) */
+#pci-ball-target {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2.5px dashed #38bdf8;
+  background: rgba(56, 189, 248, 0.18);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.1s ease, background 0.1s ease;
+}
+
+#pci-ball-target.locked {
+  border-style: solid;
+  border-color: #34d399;
+  background: rgba(52, 211, 153, 0.28);
+  box-shadow: 0 0 24px rgba(52, 211, 153, 0.85);
+}
+
+.pci-ball-pulse {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 12px #38bdf8;
+}
+
+#reticle-mover {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+}
+
+#volleyball-reticle.receive-locked .vb-outline {
+  stroke: #34d399;
+  stroke-width: 3.4;
+}
+
+#timing-ring-svg {
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  pointer-events: none;
+  overflow: visible;
+}
+
+#timing-ring-outer {
+  fill: none;
+  stroke: rgba(224, 242, 254, 0.85);
+  stroke-width: 3;
+  opacity: 0;
+  transition: stroke 0.08s linear;
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.65));
+}
+
+#timing-ring-perfect-guide {
+  fill: none;
+  stroke: rgba(250, 204, 21, 0.45);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  opacity: 0;
+}
+
+/* Incoming Shot Type Badge above PCI Zone */
+#shot-type-badge {
+  position: absolute;
+  top: -134px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1.5px solid var(--blue);
+  color: #f8fafc;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+#shot-type-badge.badge-float {
+  border-color: #c084fc;
+  color: #f3e8ff;
+  background: rgba(88, 28, 135, 0.85);
+}
+
+#shot-type-badge.badge-spike {
+  border-color: #fb7185;
+  color: #ffe4e6;
+  background: rgba(136, 19, 55, 0.85);
+}
+
+/* 180° Semi-Circle Receive Swing Arc */
+#receive-arc-svg {
+  position: absolute;
+  width: 320px;
+  height: 200px;
+  top: -86px;
+  pointer-events: none;
+  overflow: visible;
+  filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.55));
+}
+
+#receive-arc-track {
+  fill: rgba(56, 189, 248, 0.08);
+  stroke: rgba(148, 163, 184, 0.45);
+  stroke-width: 3;
+  stroke-dasharray: 6 5;
+}
+
+#receive-arc-fill {
+  fill: none;
+  stroke: url(#arcGrad);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+#receive-arc-ray {
+  stroke: rgba(52, 211, 153, 0.85);
+  stroke-width: 2.5;
+  stroke-dasharray: 4 3;
+}
+
+.sweet-mini-label {
+  position: absolute;
+  bottom: -11px;
+  font-size: 9px;
+  font-weight: 900;
+  color: #34d399;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+/* ATTACK RETICLE: Full Ball (60×60) + Left 1/3 Ball (20px) + Right 1/3 Ball (20px) = 100×60! */
+#attack-bat-reticle {
+  position: relative;
+  width: 100px;
+  height: 60px;
+  border-radius: 30px;
+  border: 2px solid rgba(250, 204, 21, 0.85);
+  background: rgba(15, 23, 42, 0.34);
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.32);
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+#attack-bat-reticle.timing-perfect {
+  border-color: var(--gold);
+  box-shadow: 0 0 24px rgba(250, 204, 21, 0.92);
+}
+
+#attack-bat-reticle.timing-good {
+  border-color: var(--green);
+  box-shadow: 0 0 18px rgba(52, 211, 153, 0.72);
+}
+
+.arm-col {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+/* Left & Right wings: each 1/3 of a ball (20px out of 100px = 20%) */
+.arm-col-left, .arm-col-right {
+  width: 20%;
+}
+
+.arm-col-left {
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.36), rgba(56, 189, 248, 0.12));
+  border-right: 1px solid rgba(255, 255, 255, 0.42);
+}
+
+.arm-col-right {
+  background: linear-gradient(270deg, rgba(45, 212, 191, 0.36), rgba(45, 212, 191, 0.12));
+  border-left: 1px solid rgba(255, 255, 255, 0.42);
+}
+
+/* Center: 1 full ball (60px out of 100px = 60%) */
+.arm-col-center {
+  width: 60%;
+  background: rgba(250, 204, 21, 0.14);
+}
+
+.arm-sweetspot {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.arm-vball-svg {
+  width: 100%;
+  height: 100%;
+}
+
+#attack-contact-marker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin-left: -7px;
+  margin-top: -7px;
+  width: 14px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* Vertical Strike Point Height Gauge (Right of PCI Zone) */
+#strike-height-gauge {
+  position: absolute;
+  left: 210px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(250, 204, 21, 0.42);
+  border-radius: 12px;
+  padding: 6px 8px;
+  width: 48px;
+}
+
+.gauge-title {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--gold);
+}
+
+.gauge-track {
+  position: relative;
+  width: 14px;
+  height: 128px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: visible;
+}
+
+.gauge-sweet-band {
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  top: 24%;
+  height: 24%;
+  border-radius: 6px;
+  background: rgba(250, 204, 21, 0.24);
+  border: 1px dashed rgba(250, 204, 21, 0.7);
+}
+
+#gauge-ball-dot, #gauge-hand-dot {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 9px;
+  font-weight: 900;
+  width: 22px;
+  height: 18px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: top 0.04s linear;
+}
+
+#gauge-ball-dot {
+  background: #38bdf8;
+  color: #0f172a;
+  box-shadow: 0 0 10px #38bdf8;
+  z-index: 2;
+}
+
+#gauge-hand-dot {
+  background: #facc15;
+  color: #0f172a;
+  box-shadow: 0 0 10px #facc15;
+  z-index: 3;
+}
+
+#gauge-status {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+#gauge-status.aligned {
+  color: var(--gold);
+}
+
+/* TAPERED FOREARM RECEIVE RETICLE (Narrow front tip = stronger pop, wider forearm base = soft cushion!) */
+#volleyball-reticle.tapered-receive {
+  position: relative;
+  width: 78px;
+  height: 178px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: width 0.16s ease, height 0.16s ease, filter 0.12s ease;
+}
+
+.tapered-bg-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.taper-outline {
+  stroke: rgba(248, 250, 252, 0.78);
+  stroke-width: 2.2;
+  transition: stroke 0.12s ease, stroke-width 0.12s ease;
+}
+
+#volleyball-reticle.receive-locked .taper-outline {
+  stroke: var(--green);
+  stroke-width: 3;
+}
+
+#volleyball-reticle.timing-perfect .taper-outline {
+  stroke: var(--gold);
+  stroke-width: 3.4;
+}
+
+#volleyball-reticle.crouch-expand {
+  width: 92px;
+  height: 204px;
+  filter: drop-shadow(0 0 12px rgba(56, 189, 248, 0.85));
+}
+
+#volleyball-reticle.block-mode {
+  width: 136px;
+  height: 58px;
+  border-radius: 18px;
+  border: 2px solid var(--red);
+  background: rgba(225, 29, 72, 0.25);
+  filter: drop-shadow(0 0 14px rgba(251, 113, 133, 0.85));
+}
+
+#volleyball-reticle.block-mode .tapered-bg-svg {
+  display: none;
+}
+
+.bat-sweetspot {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+
+#volleyball-reticle.spike-mode {
+  border-color: rgba(250, 204, 21, 0.82);
+  filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.55));
+}
+
+#volleyball-reticle.block-mode {
+  width: 136px;
+  height: 58px;
+  border-color: var(--red);
+  filter: drop-shadow(0 0 14px rgba(251, 113, 133, 0.85));
+}
+
+#volleyball-reticle.receive-locked {
+  border-color: var(--green);
+  box-shadow: 0 0 18px rgba(52, 211, 153, 0.65);
+}
+
+#volleyball-reticle.timing-perfect {
+  border-color: var(--gold);
+  box-shadow: 0 0 20px rgba(250, 204, 21, 0.85);
+}
+
+#wrist-indicator {
+  position: absolute;
+  top: -46px;
+  background: rgba(250, 204, 21, 0.94);
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 900;
+  padding: 3px 12px;
+  border-radius: 999px;
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.85);
+  white-space: nowrap;
+}
+
+#volleyball-reticle.timing-perfect .vb-outline {
+  stroke: var(--gold);
+  stroke-width: 3.4;
+}
+
+#volleyball-reticle.timing-good .vb-outline {
+  stroke: var(--green);
+  stroke-width: 2.8;
+}
+
+#vball-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.vb-outline {
+  stroke: rgba(248, 250, 252, 0.72);
+  stroke-width: 2.2;
+}
+
+.vb-seam {
+  fill: none;
+  stroke: rgba(248, 250, 252, 0.36);
+  stroke-width: 1.6;
+}
+
+.vb-center {
+  fill: rgba(255, 255, 255, 0.35);
+}
+
+/* Contact Marker centered on Bat Reticle */
+#contact-marker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin-left: -9px;
+  margin-top: -9px;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.palm-core {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 10px var(--gold);
+}
+
+.palm-ring {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+}
+
+/* Lateral Receive Platform Reach Indicator */
+#platform-reach-bar {
+  position: absolute;
+  top: -54px;
+  width: 110px;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.18);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+#platform-reach-bar.visible {
+  opacity: 1;
+}
+
+#platform-reach-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--blue);
+  box-shadow: 0 0 8px var(--blue);
+}
+
+/* Spin Curve Label under Reticle */
+#spin-tag {
+  position: absolute;
+  top: 98px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1.5px solid rgba(56, 189, 248, 0.6);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  letter-spacing: 0.03em;
+}
+
+#spin-arrow {
+  font-size: 13px;
+}
+
+/* ==================== MENU OVERLAY ==================== */
+#menu-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, rgba(15, 23, 42, 0.7), rgba(2, 6, 23, 0.92));
+  backdrop-filter: blur(8px);
+  padding: 20px;
+}
+
+.menu-card {
+  width: 100%;
+  max-width: 820px;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 24px;
+  padding: 28px 32px;
+  box-shadow: 0 28px 65px rgba(0, 0, 0, 0.65);
+  text-align: center;
+}
+
+.menu-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--blue);
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+
+.menu-title {
+  margin: 10px 0 4px;
+  font-size: 46px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.menu-title span {
+  color: var(--gold);
+}
+
+.menu-subtitle {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.menu-result {
+  padding: 12px 18px;
+  border-radius: 12px;
+  font-size: 18px;
+  font-weight: 800;
+  margin-bottom: 16px;
+}
+
+.menu-result.win {
+  background: rgba(52, 211, 153, 0.2);
+  border: 1px solid var(--green);
+  color: #a7f3d0;
+}
+
+.menu-result.lose {
+  background: rgba(251, 113, 133, 0.2);
+  border: 1px solid var(--red);
+  color: #fecdd3;
+}
+
+.menu-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.btn-primary, .btn-secondary {
+  border: none;
+  border-radius: 12px;
+  padding: 13px 24px;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #0284c7, #38bdf8);
+  color: #ffffff;
+  box-shadow: 0 8px 24px rgba(56, 189, 248, 0.4);
+}
+
+.btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(56, 189, 248, 0.55);
+}
+
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.18);
+  transform: translateY(-2px);
+}
+
+.controls-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  text-align: left;
+  margin-bottom: 18px;
+}
+
+.ctrl-col {
+  background: rgba(30, 41, 59, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.ctrl-col h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--gold);
+}
+
+.ctrl-col ul {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #e2e8f0;
+}
+
+.ctrl-col b {
+  color: #ffffff;
+}
+
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.settings-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-row select {
+  background: #1e293b;
+  color: #fff;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+
+@media (max-width: 960px) {
+  #key-hints {
+    display: none;
+  }
+  #tactics-panel {
+    left: 10px;
+    gap: 5px;
+  }
+  .tactic-item {
+    padding: 6px 9px;
+  }
+  .tactic-sub {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .controls-grid {
+    grid-template-columns: 1fr;
+  }
+  .menu-card {
+    padding: 18px 20px;
+  }
+  .menu-title {
+    font-size: 34px;
+  }
+}
