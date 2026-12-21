@@ -225,9 +225,23 @@ export class VolleyballGame {
     this.player.onLockChange = (locked) => {
       if (!locked && this.mode !== 'menu' && this.phase !== 'MATCH_OVER') {
         this.paused = true;
+        this.player.isGameActive = false;
         if (this.onPauseMenuRequest) this.onPauseMenuRequest();
       } else if (locked) {
         this.paused = false;
+        this.player.isGameActive = this.mode !== 'menu' && this.phase !== 'MATCH_OVER';
+      }
+    };
+    this.player.onLockError = () => {
+      if (this.mode !== 'menu' && !this.paused && this.phase !== 'MATCH_OVER') {
+        this._showToast('請再點一下畫面以鎖定滑鼠視角（按鍵已可直接操作）', '#38bdf8');
+      }
+    };
+    this.player.onPauseEscape = () => {
+      if (this.mode !== 'menu' && !this.paused && this.phase !== 'MATCH_OVER') {
+        this.paused = true;
+        this.player.isGameActive = false;
+        if (this.onPauseMenuRequest) this.onPauseMenuRequest();
       }
     };
 
@@ -258,6 +272,7 @@ export class VolleyballGame {
     this.audio.setMatchPoint(false);
     this.mode = 'match';
     this.paused = false;
+    this.player.isGameActive = true;
     this.playerScore = 0;
     this.oppScore = 0;
     this.servingTeam = 'player';
@@ -277,6 +292,7 @@ export class VolleyballGame {
     this.audio.setMatchPoint(false);
     this.mode = 'practice';
     this.paused = false;
+    this.player.isGameActive = true;
     this.playerScore = 0;
     this.oppScore = 0;
     this.hud.root.classList.remove('hidden');
@@ -298,6 +314,7 @@ export class VolleyballGame {
 
   resume() {
     this.paused = false;
+    this.player.isGameActive = this.mode !== 'menu' && this.phase !== 'MATCH_OVER';
     this.player.lockPointer();
   }
 
@@ -543,8 +560,8 @@ export class VolleyballGame {
 
     if (isShortFloat) {
       // Right-Click / R Float Toss inherits player's real movement velocity (慣性拋球)
-      // and rises directly to the optimal Jump-Float striking height (~3.85m apex)!
-      const tossVy = 5.82;
+      // Raised +0.5 ball higher (~4.00m apex) directly to the optimal Jump-Float strike point!
+      const tossVy = 6.00;
       const baseFwd = 0.45;
       const inertiaScale = 0.92;
       return {
@@ -681,7 +698,8 @@ export class VolleyballGame {
     const timing = this.reticle.evaluateTiming(false);
     const spin = this.reticle.getSpinProfile('serve');
     const isJumpServe = !this.player.isGrounded;
-    const chargeBonus = 1.0 + this.lastTossCharge * 0.14;
+    // Left-Click toss charge bonus up to +18% (now unclipped by flightTime floor!)
+    const chargeBonus = 1.0 + this.lastTossCharge * 0.18;
     // Movement / approach speed adds ball speed to ALL serves (same concept as spiking!)
     const moveRatio = this._getCurrentMoveSpeedRatio();
     const moveSpeedBoost = 1.0 + moveRatio * 0.22;
@@ -719,10 +737,11 @@ export class VolleyballGame {
       ballShotType = 'tip';
       label = '🪶 短吊發球';
     } else {
-      // Tuned Left-Click toss speed bonus (+15%) + charge bonus (up to +14%) + movement speed bonus!
+      // Tuned Left-Click toss speed bonus (+15%) + charge bonus (up to +18%) + movement speed bonus!
+      // Lowered flightTime floor to 0.46s so full-charge jump serves genuinely accelerate instead of hitting clamp!
       const leftTossSpeedMult = this.lastTossWasLeftClick ? 1.15 : 0.92;
-      flightTime = (isJumpServe ? 1.08 : 1.38) / (timing.multiplier * chargeBonus * leftTossSpeedMult * moveSpeedBoost);
-      flightTime = THREE.MathUtils.clamp(flightTime, 0.62, 1.38);
+      flightTime = (isJumpServe ? 1.15 : 1.40) / (timing.multiplier * chargeBonus * leftTossSpeedMult * moveSpeedBoost);
+      flightTime = THREE.MathUtils.clamp(flightTime, 0.46, 1.42);
       const horizDir = new THREE.Vector3(targetX - this.ball.pos.x, 0, targetZ - this.ball.pos.z).normalize();
       const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
       const spinBoost = (timing.grade === 'perfect' ? 1.35 : 1.02) * chargeBonus;
@@ -731,7 +750,8 @@ export class VolleyballGame {
         -spin.topSpin * spinBoost
       );
       if (this.lastTossWasLeftClick) {
-        label = `${isJumpServe ? '⚡ 左鍵跳發超速' : '⚡ 左鍵強發'}${moveTag}`;
+        const chgTag = this.lastTossCharge >= 0.45 ? ` 蓄力${Math.round(this.lastTossCharge * 100)}%` : '';
+        label = `${isJumpServe ? '⚡ 左鍵跳發超速' : '⚡ 左鍵強發'}${chgTag}${moveTag}`;
       } else {
         label = `${spin.label}${moveTag}`;
       }
@@ -1410,6 +1430,7 @@ export class VolleyballGame {
 
     if (pWin || oWin) {
       this.phase = 'MATCH_OVER';
+      this.player.isGameActive = false;
       this.audio.playWhistle(true);
       setTimeout(() => {
         this.player.unlockPointer();
@@ -1434,9 +1455,9 @@ export class VolleyballGame {
       mode = 'block';
     } else if (this.phase === 'PLAYER_SERVE_TOSS' && ball.active) {
       mode = 'serve';
-      // For Right-Click Jump-Float toss, lock optimal strike ring directly at the ~3.68m peak hitting spot!
+      // For Right-Click Jump-Float toss, lock optimal strike ring directly at the ~3.81m peak hitting spot (+0.5 ball)!
       const optY = !this.lastTossWasLeftClick
-        ? 3.68
+        ? 3.81
         : this.player.pos.y + (this.player.isGrounded ? 2.15 : 2.85);
       const arrival = ball.predictArrivalAtHeight(optY, true);
       if (arrival) {

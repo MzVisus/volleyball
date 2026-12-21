@@ -27,6 +27,9 @@ const optVolBgmVal = document.getElementById('opt-vol-bgm-val');
 function hideMenu() {
   menuOverlay.classList.add('hidden');
   menuResult.classList.add('hidden');
+  if (document.activeElement && typeof document.activeElement.blur === 'function') {
+    document.activeElement.blur();
+  }
 }
 
 function showPauseMenu() {

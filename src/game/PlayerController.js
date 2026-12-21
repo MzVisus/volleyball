@@ -15,6 +15,7 @@ export class PlayerController {
     this.sensitivity = 1.0;
 
     this.isLocked = false;
+    this.isGameActive = false; // True while actively playing (menu hidden) so keyboard NEVER freezes if browser delays Pointer Lock!
     this.keys = new Set();
     this.mouseButtons = { left: false, right: false };
 
@@ -63,6 +64,8 @@ export class PlayerController {
     this.onTacticKey = null;       // Keys 1-5
     this.onDrillKey = null;        // F1-F4
     this.onLockChange = null;
+    this.onLockError = null;
+    this.onPauseEscape = null;
     this.onMouseMoveRaw = null;
 
     this._bindEvents();
@@ -79,6 +82,17 @@ export class PlayerController {
         this.isHoldingReceive = false;
       }
       if (this.onLockChange) this.onLockChange(this.isLocked);
+    });
+
+    document.addEventListener('pointerlockerror', () => {
+      if (this.onLockError) this.onLockError();
+    });
+
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.mouseButtons.left = false;
+      this.mouseButtons.right = false;
+      this.isHoldingReceive = false;
     });
 
     window.addEventListener('mousemove', (e) => {
@@ -139,8 +153,15 @@ export class PlayerController {
     );
 
     window.addEventListener('keydown', (e) => {
-      if (!this.isLocked) return;
       const code = e.code;
+
+      // Always let Escape open Pause Menu cleanly even if browser delayed/rejected Pointer Lock!
+      if (code === 'Escape' && this.isGameActive && !this.isLocked) {
+        if (this.onPauseEscape) this.onPauseEscape();
+        return;
+      }
+
+      if (!this.isLocked && !this.isGameActive) return;
 
       if (code === 'Space' || code === 'ControlLeft' || code === 'ControlRight') {
         e.preventDefault();
@@ -171,7 +192,17 @@ export class PlayerController {
     });
 
     window.addEventListener('mousedown', (e) => {
-      if (!this.isLocked) return;
+      // 1-click auto-recovery: if playing and Pointer Lock was delayed/rejected by browser, clicking viewport locks immediately!
+      if (!this.isLocked) {
+        const hitUI =
+          e.target instanceof Element &&
+          Boolean(e.target.closest('#menu-overlay, #practice-bar, button, input, select'));
+        if (this.isGameActive && !hitUI) {
+          this.lockPointer();
+        } else {
+          return;
+        }
+      }
       if (e.button === 0) {
         this.mouseButtons.left = true;
         if (this.onLeftClick) this.onLeftClick();
@@ -185,13 +216,13 @@ export class PlayerController {
       if (e.button === 0) {
         this.mouseButtons.left = false;
         this.isHoldingReceive = false;
-        if (this.isLocked && this.onLeftRelease) this.onLeftRelease();
+        if ((this.isLocked || this.isGameActive) && this.onLeftRelease) this.onLeftRelease();
       }
       if (e.button === 2) this.mouseButtons.right = false;
     });
 
     window.addEventListener('contextmenu', (e) => {
-      if (this.isLocked) e.preventDefault();
+      if (this.isLocked || this.isGameActive) e.preventDefault();
     });
   }
 
@@ -212,9 +243,13 @@ export class PlayerController {
     if (this.domElement.requestPointerLock) {
       try {
         const res = this.domElement.requestPointerLock();
-        if (res && typeof res.catch === 'function') res.catch(() => {});
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {
+            if (this.onLockError) this.onLockError();
+          });
+        }
       } catch {
-        // Ignore
+        if (this.onLockError) this.onLockError();
       }
     }
   }
