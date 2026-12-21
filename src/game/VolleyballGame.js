@@ -591,11 +591,16 @@ export class VolleyballGame {
     return THREE.MathUtils.clamp(horizSpd / PLAYER.SPRINT_SPEED, 0, 1);
   }
 
-  // Exact physics simulation solver ensuring Float serves / Float attacks clear the 2.43m net cleanly & stay in-bounds!
-  _ensureServeNetClearance(startPos, vel, omega, minNetY, maxInBoundsZ = -8.35) {
+  // Exact physics simulation solver ensuring serves clear the 2.43m net cleanly & stay in-bounds!
+  // For power serves (`allowTopspinDive = true`), adds downward topspin dive instead of slashing ball speed!
+  _ensureServeNetClearance(startPos, vel, omega, minNetY, maxInBoundsZ = -8.4, allowTopspinDive = false) {
     const dtSim = 0.02;
     const mag = new THREE.Vector3();
-    for (let iter = 0; iter < 10; iter++) {
+    const horizFwd = new THREE.Vector3(vel.x, 0, vel.z);
+    if (horizFwd.lengthSq() > 0.001) horizFwd.normalize();
+    const localRight = new THREE.Vector3().crossVectors(horizFwd, new THREE.Vector3(0, 1, 0)).normalize();
+
+    for (let iter = 0; iter < 12; iter++) {
       const p = startPos.clone();
       const v = vel.clone();
       const w = omega.clone();
@@ -625,12 +630,17 @@ export class VolleyballGame {
       if (clearedNet && staysIn) break;
 
       if (!clearedNet) {
-        vel.y += 0.52;
+        vel.y += 0.48;
       }
       if (!staysIn) {
-        // Slightly trim forward Z speed only if lifting the arc would sail past the baseline
-        vel.z *= 0.945;
-        vel.x *= 0.945;
+        if (allowTopspinDive && omega.length() < 46) {
+          // Snap extra topspin dive so 120–130 km/h jump serves dive steeply inside the baseline WITHOUT losing speed!
+          omega.addScaledVector(localRight, -4.5);
+          vel.y += 0.12;
+        } else {
+          vel.z *= allowTopspinDive ? 0.975 : 0.945;
+          vel.x *= allowTopspinDive ? 0.975 : 0.945;
+        }
       }
     }
   }
@@ -680,11 +690,11 @@ export class VolleyballGame {
     const targetPt = new THREE.Vector3(aimX + errX, 0.16, aimZ + errZ);
     const horizDist = Math.hypot(targetPt.x - this.ball.pos.x, targetPt.z - this.ball.pos.z);
 
-    // +5 km/h Faster Player Spikes (+ approach run bonus & stronger visible curve!)
+    // Swapped realistic Spike speed (~90-108 km/h peak, below top Jump Serve's 120-130 km/h!)
     const isBackRowSpike = this.ball.pos.z > 2.6;
     const approachSpeedBoost = 1.0 + this.player.jumpApproachRatio * 0.22;
-    const desiredSpeed = (isBackRowSpike ? 18.6 : 17.8) * timing.multiplier * spin.speedBonus * approachSpeedBoost;
-    const flightTime = THREE.MathUtils.clamp(horizDist / desiredSpeed, 0.35, isBackRowSpike ? 0.98 : 0.84);
+    const desiredSpeed = (isBackRowSpike ? 14.4 : 13.6) * timing.multiplier * spin.speedBonus * approachSpeedBoost;
+    const flightTime = THREE.MathUtils.clamp(horizDist / desiredSpeed, isBackRowSpike ? 0.50 : 0.43, isBackRowSpike ? 1.08 : 0.96);
     const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
     if (isBackRowSpike) {
       vel.y = Math.max(vel.y, 2.35);
@@ -781,17 +791,23 @@ export class VolleyballGame {
       ballShotType = 'tip';
       label = '🪶 短吊發球';
     } else {
-      // Tuned Left-Click toss speed bonus (+15%) + charge bonus (up to +18%) + movement speed bonus!
-      // Lowered flightTime floor to 0.46s so full-charge jump serves genuinely accelerate instead of hitting clamp!
+      // Swapped pro Jump-Serve rocket speed (~115-130 km/h on charged Left-Click Jump Serve!)
       const leftTossSpeedMult = this.lastTossWasLeftClick ? 1.15 : 0.92;
-      flightTime = (isJumpServe ? 1.15 : 1.40) / (timing.multiplier * chargeBonus * leftTossSpeedMult * moveSpeedBoost);
-      flightTime = THREE.MathUtils.clamp(flightTime, 0.46, 1.42);
+      const baseServeSpeed = isJumpServe ? 14.8 : 13.0;
+      const horizDist = Math.hypot(targetX - this.ball.pos.x, targetZ - this.ball.pos.z);
+      const desiredServeSpeed = THREE.MathUtils.clamp(
+        baseServeSpeed * timing.multiplier * chargeBonus * leftTossSpeedMult * moveSpeedBoost,
+        11.0,
+        25.2
+      );
+      flightTime = THREE.MathUtils.clamp(horizDist / desiredServeSpeed, 0.52, 1.38);
       const horizDir = new THREE.Vector3(targetX - this.ball.pos.x, 0, targetZ - this.ball.pos.z).normalize();
       const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
-      const spinBoost = (timing.grade === 'perfect' ? 1.35 : 1.02) * chargeBonus;
+      const spinBoost = (timing.grade === 'perfect' ? 1.32 : 1.04) * chargeBonus;
+      const baseTopSpin = Math.max(isJumpServe ? 20 : 12, spin.topSpin);
       omega = new THREE.Vector3(0, -spin.sideSpin * spinBoost, 0).addScaledVector(
         localRight,
-        -spin.topSpin * spinBoost
+        -baseTopSpin * spinBoost
       );
       if (this.lastTossWasLeftClick) {
         const chgTag = this.lastTossCharge >= 0.45 ? ` 蓄力${Math.round(this.lastTossCharge * 100)}%` : '';
@@ -808,9 +824,9 @@ export class VolleyballGame {
       const horizDir = new THREE.Vector3(vel.x, 0, vel.z).normalize();
       const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
       vel.addScaledVector(localRight, -spin.sideSpin * 0.085);
-      vel.y += Math.max(0.35, spin.topSpin * 0.09);
+      vel.y += Math.max(0.5, (isJumpServe ? 20 : 12) * 0.095);
       if (timing.grade === 'perfect' || timing.grade === 'good') {
-        this._ensureServeNetClearance(this.ball.pos, vel, omega, COURT.NET_HEIGHT + 0.18, -8.5);
+        this._ensureServeNetClearance(this.ball.pos, vel, omega, COURT.NET_HEIGHT + 0.18, -8.55, true);
       }
     } else if (shotKind === 'float') {
       // Exact net-clearance solver for Float Serves (fixes high net-clipping rate from Left-Click high/low tosses!)

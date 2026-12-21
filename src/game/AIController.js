@@ -277,8 +277,8 @@ export class AIController {
     const targetZ = isJumpServe ? 4.6 + Math.random() * 3.4 : 4.2 + Math.random() * 3.4;
 
     const flightTime = isFloatServe
-      ? THREE.MathUtils.clamp(19.7 / effectivePower, 1.10, 1.62)
-      : THREE.MathUtils.clamp(19.0 / effectivePower, 0.92, 1.42);
+      ? THREE.MathUtils.clamp(19.7 / effectivePower, 1.05, 1.62)
+      : THREE.MathUtils.clamp(19.0 / effectivePower, 0.72, 1.38);
 
     const strikePos = new THREE.Vector3(server.pos.x, isJumpServe ? 3.2 : 2.7, server.pos.z + 0.35);
     this.ball.pos.copy(strikePos);
