@@ -729,7 +729,7 @@ export class AIController {
     } else if (isQuick) {
       baseX = -1.05;
       baseZ = 0.95;
-      baseY = 3.05;
+      baseY = 3.18;
       baseT = 1.08;
       trailHex = 0xfacc15;
     } else if (isFlat) {

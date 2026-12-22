@@ -1659,8 +1659,8 @@ export class VolleyballGame {
 
         if (isSpikeBall) {
           mode = 'spike';
-          // High, athletic optimal spike point well above the 2.43m net!
-          const strikeY = this.tactic === TACTICS.QUICK ? 3.05 : 3.38;
+          // High, athletic optimal spike point well above the 2.65m net!
+          const strikeY = this.tactic === TACTICS.QUICK ? 3.18 : 3.42;
           const arrival = ball.predictArrivalAtHeight(strikeY, true);
           if (arrival) {
             timingActive = true;

@@ -627,9 +627,15 @@ export class BallPhysics {
             preSpeed >= 12.5);
 
         if (isSpikeSlam) {
-          // Exaggerated Haikyuu-style explosive hardwood spike bounce — rockets high & far across the gym!
+          // Exaggerated Haikyuu-style explosive hardwood spike bounce!
+          // Close-range / steep bounces (near net or inside 3m line) launch EVEN HIGHER into the gym rafters!
           const slamScale = THREE.MathUtils.clamp((preSpeed - 9.0) / 10.5, 0.25, 1.5);
-          this.vel.y = Math.max(preVy * (1.06 + slamScale * 0.24), 5.8 + slamScale * 4.8);
+          const netProximity = THREE.MathUtils.clamp(1 - Math.abs(impactPos.z) / 6.5, 0, 1);
+          const steepness = THREE.MathUtils.clamp(preVy / Math.max(1.0, preSpeed), 0, 1);
+          const closeHighBoost = 1.0 + netProximity * 0.48 + steepness * 0.28;
+
+          const baseBounceVy = Math.max(preVy * (1.06 + slamScale * 0.24), 5.8 + slamScale * 4.8);
+          this.vel.y = Math.min(14.2, baseBounceVy * closeHighBoost);
           const carryBoost = 1.08 + slamScale * 0.16;
           this.vel.x *= carryBoost;
           this.vel.z *= carryBoost;

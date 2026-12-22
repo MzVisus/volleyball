@@ -227,12 +227,12 @@ export class CourtBuilder {
     this.netMesh.position.set(0, COURT.NET_BOTTOM + netHeightSpan / 2, 0);
     this.scene.add(this.netMesh);
 
-    // Top white canvas tape (iconic volleyball visual landmark!)
+    // Top white canvas tape (flush & level with the 2.65m top of the side poles!)
     const topTape = new THREE.Mesh(
       new THREE.BoxGeometry(netWidth, 0.08, 0.045),
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 })
     );
-    topTape.position.set(0, COURT.NET_HEIGHT, 0);
+    topTape.position.set(0, COURT.NET_HEIGHT - 0.04, 0);
     this.scene.add(topTape);
 
     // Bottom tape
