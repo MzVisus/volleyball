@@ -143,10 +143,14 @@ export class ReticleSystem {
       };
     }
 
-    // 100px total width = 20px Left 1/3 ([-1..-0.60]) + 60px Full Ball ([-0.60..+0.60]) + 20px Right 1/3 ([+0.60..+1])
+    // Rectangular Attack Reticle:
+    // Horizontal: Left 1/3 (sx < -0.60) | Center Ball (-0.60..+0.60) | Right 1/3 (sx > +0.60)
+    // Vertical: Top (+sy) = Deep Ball (深遠球) | Center = Sweet Spot | Bottom (-sy) = Steep Downward Spike (急墜下打)!
     const inLeftThird = sx < -0.6;
     const inRightThird = sx > 0.6;
-    const inSweetSpot = !inLeftThird && !inRightThird && Math.abs(sx) <= 0.34 && Math.abs(sy) <= 0.42;
+    const inSweetSpot = !inLeftThird && !inRightThird && Math.abs(sx) <= 0.34 && Math.abs(sy) <= 0.34;
+    const downDrive = Math.max(0, -sy); // Lower on reticle -> stronger downward steep topspin!
+    const deepLift = Math.max(0, sy);   // Higher on reticle -> flatter deep court drive!
 
     if (inSweetSpot) {
       return {
@@ -154,7 +158,7 @@ export class ReticleSystem {
         armZone: 'sweet',
         speedBonus: 1.26,
         sideSpin: -sx * 6,
-        topSpin: mode === 'spike' ? 11 + Math.max(0, sy) * 14 : 4,
+        topSpin: mode === 'spike' ? 11 + downDrive * 16 : 4,
         arrow: '⚡',
         label: '甜蜜區',
         colorHex: 0xfacc15,
@@ -167,9 +171,9 @@ export class ReticleSystem {
         armZone: 'left',
         speedBonus: 0.98,
         sideSpin: 26,
-        topSpin: mode === 'spike' ? Math.max(5, 10 + sy * 20) : 5,
+        topSpin: mode === 'spike' ? Math.max(4, 10 + downDrive * 22 - deepLift * 5) : 5,
         arrow: '↗',
-        label: '左 1/3',
+        label: downDrive > 0.4 ? '左切下打' : deepLift > 0.4 ? '左切深遠' : '左 1/3',
         colorHex: 0x38bdf8,
       };
     }
@@ -180,23 +184,52 @@ export class ReticleSystem {
         armZone: 'right',
         speedBonus: 0.98,
         sideSpin: -26,
-        topSpin: mode === 'spike' ? Math.max(5, 10 + sy * 20) : 5,
+        topSpin: mode === 'spike' ? Math.max(4, 10 + downDrive * 22 - deepLift * 5) : 5,
         arrow: '↖',
-        label: '右 1/3',
+        label: downDrive > 0.4 ? '右切下打' : deepLift > 0.4 ? '右切深遠' : '右 1/3',
         colorHex: 0x2dd4bf,
       };
     }
 
-    const topSpin = mode === 'spike' ? Math.max(5, 11 + sy * 26) : Math.max(0, 4 + sy * 15);
+    if (sy < -0.36) {
+      // Bottom of rectangle -> Steep downward spike (越下面越往下打!)
+      const topSpin = mode === 'spike' ? 16 + downDrive * 28 : 8 + downDrive * 14;
+      return {
+        type: 'topspin',
+        armZone: 'center',
+        speedBonus: 1.12,
+        sideSpin: -sx * 12,
+        topSpin,
+        arrow: '⬇',
+        label: '急墜下打',
+        colorHex: 0xf43f5e,
+      };
+    }
+
+    if (sy > 0.36) {
+      // Top of rectangle -> Deep backcourt drive (上面打深遠球!)
+      const topSpin = mode === 'spike' ? Math.max(3, 8 - deepLift * 5) : 3;
+      return {
+        type: 'deep',
+        armZone: 'center',
+        speedBonus: 1.10,
+        sideSpin: -sx * 10,
+        topSpin,
+        arrow: '⬆',
+        label: '深遠球',
+        colorHex: 0x38bdf8,
+      };
+    }
+
     return {
-      type: sy > 0.45 ? 'topspin' : 'center',
+      type: 'center',
       armZone: 'center',
-      speedBonus: 1.08,
+      speedBonus: 1.12,
       sideSpin: -sx * 12,
-      topSpin: sy > 0.45 ? topSpin + 9 : topSpin,
-      arrow: sy > 0.45 ? '⬇' : '●',
-      label: sy > 0.45 ? '急墜' : '球心',
-      colorHex: sy > 0.45 ? 0xf43f5e : 0xfde047,
+      topSpin: mode === 'spike' ? 11 + downDrive * 14 : 5,
+      arrow: '●',
+      label: '球心',
+      colorHex: 0xfde047,
     };
   }
 
@@ -341,10 +374,10 @@ export class ReticleSystem {
     // Tapered receive platform power: further forward (higher contactY toward narrow tip) -> stronger rebound!
     this.receivePowerFactor = THREE.MathUtils.clamp(1.0 + this.contactY * 0.28, 0.82, 1.3);
 
-    // Contact dot inside tapered receive platform (narrower near top, wider near bottom!)
+    // Contact dot inside tapered receive platform & tall rectangular attack zone!
     const taperWidth = THREE.MathUtils.lerp(24, 9, (this.contactY + 1) * 0.5);
     this.contactMarker.style.transform = `translate(${(this.contactX * taperWidth).toFixed(1)}px, ${(-this.contactY * 68).toFixed(1)}px)`;
-    this.attackContactMarker.style.transform = `translate(${(this.contactX * 42).toFixed(1)}px, ${(-this.contactY * 20).toFixed(1)}px)`;
+    this.attackContactMarker.style.transform = `translate(${(this.contactX * 44).toFixed(1)}px, ${(-this.contactY * 48).toFixed(1)}px)`;
 
     const spin = this.getSpinProfile(isHoldingReceive && !isAttackView ? 'receive' : mode);
     if (isBlocking) {
@@ -357,8 +390,8 @@ export class ReticleSystem {
       this.spinTag.style.borderColor = '#' + spin.colorHex.toString(16).padStart(6, '0');
     }
 
-    // Place minimal pill cleanly below taller vertical receive bat (174px) or shorter attack reticle (60px)
-    this.spinTag.style.top = isAttackView ? '44px' : isBlocking ? '44px' : '98px';
+    // Place minimal pill cleanly BELOW taller vertical receive bat (178px) or rectangular attack reticle (124px)
+    this.spinTag.style.top = isAttackView ? '132px' : isBlocking ? '132px' : '186px';
 
     // Subtle border highlight on the reticle itself when inside perfect/good window (no outer helper ring!)
     const activeReticle = isAttackView ? this.attackReticle : this.vballReticle;

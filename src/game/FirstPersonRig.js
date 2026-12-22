@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createCelMaterial, addInvertedHullOutline } from './ToonShader.js';
 
 export class FirstPersonRig {
   constructor(camera) {
@@ -6,19 +7,26 @@ export class FirstPersonRig {
     this.root = new THREE.Group();
     camera.add(this.root);
 
-    const skinMat = new THREE.MeshStandardMaterial({
-      color: 0xf1c29b,
-      roughness: 0.55,
-      metalness: 0.02,
+    const skinMat = createCelMaterial({
+      color: 0xf7c9a2,
+      bands: 3,
+      shadowTint: 0x6b4d68,
+      rimStrength: 0.42,
+      specStrength: 0.05,
     });
-    const sleeveMat = new THREE.MeshStandardMaterial({
-      color: 0x0284c7,
-      roughness: 0.5,
+    const sleeveMat = createCelMaterial({
+      color: 0x0ea5e9,
+      bands: 3,
+      shadowTint: 0x26386b,
+      rimStrength: 0.4,
     });
-    const wristBandMat = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      roughness: 0.4,
+    const wristBandMat = createCelMaterial({
+      color: 0xffffff,
+      bands: 2,
+      shadowTint: 0x47557a,
+      rimStrength: 0.25,
     });
+    const fpOutline = { color: 0x090d16, thickness: 0.0055, distanceScale: 0 };
 
     const createArm = (side) => {
       const group = new THREE.Group();
@@ -26,23 +34,27 @@ export class FirstPersonRig {
       const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.052, 0.42, 12), skinMat);
       arm.rotation.x = Math.PI / 2;
       arm.position.set(0, 0, -0.18);
+      addInvertedHullOutline(arm, fpOutline);
       group.add(arm);
 
       // Jersey sleeve edge
       const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.058, 0.14, 12), sleeveMat);
       sleeve.rotation.x = Math.PI / 2;
       sleeve.position.set(0, 0, 0.05);
+      addInvertedHullOutline(sleeve, fpOutline);
       group.add(sleeve);
 
       // Wrist tape
       const band = new THREE.Mesh(new THREE.CylinderGeometry(0.047, 0.047, 0.045, 12), wristBandMat);
       band.rotation.x = Math.PI / 2;
       band.position.set(0, 0, -0.35);
+      addInvertedHullOutline(band, fpOutline);
       group.add(band);
 
       // Palm / Hand
       const palm = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.032, 0.13), skinMat);
       palm.position.set(0, 0, -0.45);
+      addInvertedHullOutline(palm, fpOutline);
       group.add(palm);
 
       group.position.set(side * 0.28, -0.34, -0.18);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { COURT, PHYSICS } from './constants.js';
+import { createCelMaterial, addInvertedHullOutline } from './ToonShader.js';
 
 function createVolleyballTexture() {
   const canvas = document.createElement('canvas');
@@ -11,12 +12,12 @@ function createVolleyballTexture() {
   ctx.fillRect(0, 0, 512, 256);
 
   const bands = [
-    { color: '#0284c7', offset: 0 },
+    { color: '#0369a1', offset: 0 },
     { color: '#facc15', offset: 85 },
-    { color: '#f8fafc', offset: 170 },
-    { color: '#0284c7', offset: 256 },
+    { color: '#ffffff', offset: 170 },
+    { color: '#0369a1', offset: 256 },
     { color: '#facc15', offset: 341 },
-    { color: '#f8fafc', offset: 426 },
+    { color: '#ffffff', offset: 426 },
   ];
 
   bands.forEach((b) => {
@@ -30,8 +31,9 @@ function createVolleyballTexture() {
     ctx.fill();
   });
 
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.38)';
-  ctx.lineWidth = 3;
+  // Crisp anime ink panel seams on the volleyball
+  ctx.strokeStyle = 'rgba(11, 15, 25, 0.72)';
+  ctx.lineWidth = 5;
   for (let x = 0; x <= 512; x += 85.33) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -73,18 +75,25 @@ export class BallPhysics {
     this.floorBounced = false;
     this.trailColor = new THREE.Color(0x38bdf8);
 
-    // 3D Ball Mesh + subtle luminous outer rim glow so ball always pops against background
+    // 3D Cel-Shaded Anime Volleyball + Crisp Black Inverted-Hull Ink Outline!
     const geo = new THREE.SphereGeometry(PHYSICS.BALL_RADIUS, 28, 20);
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = createCelMaterial({
       map: createVolleyballTexture(),
-      roughness: 0.36,
-      metalness: 0.05,
-      emissive: new THREE.Color(0x1e293b),
-      emissiveIntensity: 0.25,
+      bands: 3,
+      shadowTint: 0x384375,
+      highlightBoost: 1.18,
+      rimStrength: 0.65,
+      rimColor: 0xfff3c4,
+      rimThreshold: 0.52,
+      specStrength: 0.32,
+      specThreshold: 0.90,
+      emissive: 0x1e293b,
+      emissiveIntensity: 0.14,
     });
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
+    addInvertedHullOutline(this.mesh, { color: 0x090d16, thickness: 0.015, distanceScale: 0.0028 });
     scene.add(this.mesh);
 
     // Outer Aura Halo around the ball (color shifts with spin/power!)
@@ -199,16 +208,51 @@ export class BallPhysics {
     scene.add(this.shockRing);
     this.shockTimer = 0;
 
-    // === 4. 3D Floating Strike-Point Halo (shows exact optimal spike hit point in 3D!) ===
-    const spGeo = new THREE.TorusGeometry(0.28, 0.024, 12, 32);
-    const spMat = new THREE.MeshBasicMaterial({
-      color: 0xfacc15,
+    // === 4. 3D Floating Rectangular Strike-Point Frame (Top = Deep ⬆, Bottom = Steep Down ⬇!) ===
+    this.strikePointHalo = new THREE.Group();
+    const frameW = 0.54;
+    const frameH = 0.64;
+    const barThick = 0.026;
+    const topBarMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    this.strikePointHalo = new THREE.Mesh(spGeo, spMat);
+    const botBarMat = new THREE.MeshBasicMaterial({
+      color: 0xf43f5e,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const sideBarMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(frameW + barThick, barThick, barThick), topBarMat);
+    topBar.position.y = frameH / 2;
+    const botBar = new THREE.Mesh(new THREE.BoxGeometry(frameW + barThick, barThick, barThick), botBarMat);
+    botBar.position.y = -frameH / 2;
+    const leftBar = new THREE.Mesh(new THREE.BoxGeometry(barThick, frameH, barThick), sideBarMat);
+    leftBar.position.x = -frameW / 2;
+    const rightBar = new THREE.Mesh(new THREE.BoxGeometry(barThick, frameH, barThick), sideBarMat);
+    rightBar.position.x = frameW / 2;
+    const midBar = new THREE.Mesh(
+      new THREE.BoxGeometry(frameW * 0.85, barThick * 0.45, barThick * 0.45),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    this.strikePointHalo.add(topBar, botBar, leftBar, rightBar, midBar);
     this.strikePointHalo.visible = false;
     scene.add(this.strikePointHalo);
 
@@ -380,9 +424,8 @@ export class BallPhysics {
     }
     this.strikePointHalo.visible = true;
     this.strikePointHalo.position.copy(pos);
-    this.strikePointHalo.rotation.y += 0.04;
-    this.strikePointHalo.rotation.x = Math.sin(performance.now() * 0.005) * 0.35;
-    const pulse = 1 + Math.sin(performance.now() * 0.012) * 0.14;
+    this.strikePointHalo.rotation.set(0, Math.sin(performance.now() * 0.0025) * 0.12, 0);
+    const pulse = 1 + Math.sin(performance.now() * 0.01) * 0.08;
     this.strikePointHalo.scale.setScalar(pulse);
   }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createCelMaterial, addInvertedHullOutline } from './ToonShader.js';
 
 function createJerseyTexture(jerseyHex, numberText) {
   const canvas = document.createElement('canvas');
@@ -78,31 +79,62 @@ export class CharacterMesh {
       team === 'player'
         ? isLibero
           ? '#06b6d4'
-          : '#0284c7'
+          : '#0ea5e9'
         : isLibero
-        ? '#f97316'
-        : '#e11d48';
+        ? '#fb923c'
+        : '#f43f5e';
 
     const shortsColor = team === 'player' ? 0x0f172a : 0x1e1b4b;
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.6 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
-    const jerseyMat = new THREE.MeshStandardMaterial({
-      map: createJerseyTexture(jerseyHex, number),
-      roughness: 0.5,
+    const outlineOpt = { color: 0x090d16, thickness: 0.016, distanceScale: 0.0022 };
+
+    const skinMat = createCelMaterial({
+      color: 0xf7c9a2,
+      bands: 3,
+      shadowTint: 0x6b4d68,
+      rimStrength: 0.48,
+      specStrength: 0.06,
     });
-    const shortsMat = new THREE.MeshStandardMaterial({ color: shortsColor, roughness: 0.6 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+    const hairMat = createCelMaterial({
+      color: 0x182235,
+      bands: 2,
+      shadowTint: 0x0f172a,
+      rimStrength: 0.52,
+      specStrength: 0.25,
+      specThreshold: 0.86,
+    });
+    const jerseyMat = createCelMaterial({
+      map: createJerseyTexture(jerseyHex, number),
+      bands: 3,
+      shadowTint: 0x353d70,
+      highlightBoost: 1.15,
+      rimStrength: 0.45,
+      specStrength: 0.08,
+    });
+    const shortsMat = createCelMaterial({
+      color: shortsColor,
+      bands: 2,
+      shadowTint: 0x131a30,
+      rimStrength: 0.35,
+    });
+    const shoeMat = createCelMaterial({
+      color: 0xffffff,
+      bands: 2,
+      shadowTint: 0x47557a,
+      rimStrength: 0.3,
+    });
 
     // Torso
     this.torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 0.26), jerseyMat);
     this.torso.position.y = 1.18;
     this.torso.castShadow = true;
+    addInvertedHullOutline(this.torso, { ...outlineOpt, thickness: 0.02 });
     this.root.add(this.torso);
 
     // Shorts / Pelvis
     const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.26, 0.25), shortsMat);
     pelvis.position.y = 0.78;
     pelvis.castShadow = true;
+    addInvertedHullOutline(pelvis, { ...outlineOpt, thickness: 0.018 });
     this.root.add(pelvis);
 
     // Head + Hair
@@ -110,11 +142,13 @@ export class CharacterMesh {
     this.head.position.y = 1.64;
     const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.155, 16, 14), skinMat);
     headMesh.castShadow = true;
+    addInvertedHullOutline(headMesh, { ...outlineOpt, thickness: 0.015 });
     const hair = new THREE.Mesh(
-      new THREE.SphereGeometry(0.162, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      new THREE.SphereGeometry(0.164, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
       hairMat
     );
     hair.position.y = 0.02;
+    addInvertedHullOutline(hair, { ...outlineOpt, thickness: 0.015 });
     this.head.add(headMesh, hair);
     this.root.add(this.head);
 
@@ -125,6 +159,7 @@ export class CharacterMesh {
       const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.58, 10), skinMat);
       mesh.position.y = -0.26;
       mesh.castShadow = true;
+      addInvertedHullOutline(mesh, { ...outlineOpt, thickness: 0.014 });
       pivot.add(mesh);
       return pivot;
     };
@@ -139,8 +174,10 @@ export class CharacterMesh {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.055, 0.64, 10), skinMat);
       leg.position.y = -0.32;
       leg.castShadow = true;
+      addInvertedHullOutline(leg, { ...outlineOpt, thickness: 0.015 });
       const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, 0.22), shoeMat);
       shoe.position.set(0, -0.63, 0.04);
+      addInvertedHullOutline(shoe, { ...outlineOpt, thickness: 0.014 });
       pivot.add(leg, shoe);
       return pivot;
     };

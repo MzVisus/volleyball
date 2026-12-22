@@ -1,5 +1,11 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { COURT, PHYSICS, PLAYER, SHANK_RATES, TACTICS } from './constants.js';
+import { AnimeColorGradeShader } from './ToonShader.js';
 import { AudioEngine } from './AudioEngine.js';
 import { BallPhysics } from './BallPhysics.js';
 import { CourtBuilder } from './CourtBuilder.js';
@@ -26,8 +32,22 @@ export class VolleyballGame {
     this.scene = new THREE.Scene();
     this.baseFov = 90;
     this.fovPunch = 0;
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.08, 85);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.08, 95);
     this.scene.add(this.camera);
+
+    // Anime Post-Processing Pipeline: Render -> Subtle Sunlit Bloom -> High-Contrast Anime Color Grade -> Output
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.28, // Subtle crisp anime highlight bloom
+      0.42, // Soft warm glow radius
+      0.86  // Only sunlit highlights, white court lines, high windows, trails & sparks bloom!
+    );
+    this.composer.addPass(this.bloomPass);
+    this.colorGradePass = new ShaderPass(AnimeColorGradeShader);
+    this.composer.addPass(this.colorGradePass);
+    this.composer.addPass(new OutputPass());
 
     // Subsystems
     this.audio = new AudioEngine();
@@ -725,9 +745,10 @@ export class VolleyballGame {
       -COURT.HALF_WIDTH + 0.3,
       COURT.HALF_WIDTH - 0.3
     );
+    // Vertical Rectangle Aiming: Top (+stickY) = Deep Backcourt (深遠球), Bottom (-stickY) = Steep Short Downward (下打)!
     const aimZ = THREE.MathUtils.clamp(
-      -5.0 + this.reticle.stickY * 2.4 + (wristDown ? 1.4 : 0),
-      -COURT.HALF_LENGTH + 0.45,
+      -5.2 - this.reticle.stickY * 3.35 + (wristDown ? 1.5 : 0),
+      -COURT.HALF_LENGTH + 0.4,
       -1.65
     );
 
@@ -813,8 +834,8 @@ export class VolleyballGame {
       COURT.HALF_WIDTH - 0.35
     );
     let targetZ = THREE.MathUtils.clamp(
-      -5.6 + this.reticle.stickY * 2.4,
-      -COURT.HALF_LENGTH + 0.5,
+      -5.6 - this.reticle.stickY * 2.9,
+      -COURT.HALF_LENGTH + 0.45,
       -2.2
     );
 
@@ -840,7 +861,7 @@ export class VolleyballGame {
       ballShotType = 'float';
       label = `🌀 飄球發球${moveTag}`;
     } else if (shotKind === 'tip') {
-      targetZ = -2.45 + this.reticle.stickY * 0.8;
+      targetZ = -2.45 - this.reticle.stickY * 0.8;
       flightTime = 1.72;
       trailHex = 0x34d399;
       ballShotType = 'tip';
@@ -958,7 +979,7 @@ export class VolleyballGame {
       const moveTag = moveRatio > 0.4 ? ' +助跑' : '';
 
       const aimX = THREE.MathUtils.clamp(this.reticle.stickX * 4.0, -COURT.HALF_WIDTH + 0.4, COURT.HALF_WIDTH - 0.4);
-      const aimZ = THREE.MathUtils.clamp(-5.6 + this.reticle.stickY * 2.0, -COURT.HALF_LENGTH + 0.5, -2.5);
+      const aimZ = THREE.MathUtils.clamp(-5.6 - this.reticle.stickY * 2.6, -COURT.HALF_LENGTH + 0.45, -2.5);
       const targetPt = new THREE.Vector3(aimX, 0.25, aimZ);
       const horizDist = Math.hypot(targetPt.x - this.ball.pos.x, targetPt.z - this.ball.pos.z);
       const floatTimingMult = timing.grade === 'perfect' ? 1.06 : timing.grade === 'good' ? 1.0 : 0.93;
@@ -1058,8 +1079,8 @@ export class VolleyballGame {
 
     this.rig.triggerSet();
     const aimX = THREE.MathUtils.clamp(this.reticle.stickX * 3.8, -COURT.HALF_WIDTH + 0.5, COURT.HALF_WIDTH - 0.5);
-    // Drop softly right behind enemy blocker into the 2.2m–4.5m donut zone!
-    const aimZ = THREE.MathUtils.clamp(-2.9 + this.reticle.stickY * 1.8, -6.5, -1.7);
+    // Drop softly right behind enemy blocker into the 2.2m–4.5m donut zone! (Top = deeper, Bottom = shorter)
+    const aimZ = THREE.MathUtils.clamp(-3.0 - this.reticle.stickY * 1.8, -6.5, -1.65);
     const targetPt = new THREE.Vector3(aimX, 0.25, aimZ);
     const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, 1.38);
 
@@ -1721,7 +1742,7 @@ export class VolleyballGame {
       this._update(dt);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
   }
 
   _update(dt) {
@@ -1901,9 +1922,9 @@ export class VolleyballGame {
           COURT.HALF_WIDTH - 0.35
         );
         const aimZ = THREE.MathUtils.clamp(
-          (this.phase === 'PLAYER_SERVE_TOSS' ? -5.6 : -5.0) + this.reticle.stickY * 2.4,
-          -COURT.HALF_LENGTH + 0.45,
-          -1.7
+          (this.phase === 'PLAYER_SERVE_TOSS' ? -5.6 : -5.2) - this.reticle.stickY * 3.1,
+          -COURT.HALF_LENGTH + 0.4,
+          -1.65
         );
         this.aimBeacon.visible = true;
         this.aimBeacon.position.set(aimX, 0.025, aimZ);
@@ -2071,8 +2092,12 @@ export class VolleyballGame {
   }
 
   _onResize() {
-    this.camera.aspect = window.innerWidth / window.innerHeight;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setSize(w, h);
+    this.composer.setSize(w, h);
+    this.bloomPass.setSize(w, h);
   }
 }
