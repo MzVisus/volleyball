@@ -312,7 +312,7 @@ export class VolleyballGame {
     this.player.onShortTossKey = () => this._executeShortFloatToss();
     this.player.onOverhandReceive = () => this._handleOverhandReceive();
     this.player.onDiveKey = () => this._handleDiveKey();
-    this.player.onWheelTip = () => this._handleWheelTip();
+    this.player.onWheelTip = (dir) => this._handleWheelTip(dir);
     this.player.onMouseMoveRaw = (dx, dy) => {
       if (this.wristPending) {
         this.wristPending.accumDx += dx;
@@ -970,12 +970,19 @@ export class VolleyballGame {
       trailHex = 0xc084fc;
       ballShotType = 'float';
       label = `🌀 飄球發球${moveTag}`;
-    } else if (shotKind === 'tip') {
-      targetZ = -2.45 - this.reticle.stickY * 0.8;
-      flightTime = 1.72;
-      trailHex = 0x34d399;
+    } else if (shotKind === 'tip' || shotKind === 'tip_up' || shotKind === 'tip_down') {
+      const isDownRoll = shotKind === 'tip_down';
+      targetZ = isDownRoll
+        ? THREE.MathUtils.clamp(-2.25 - this.reticle.stickY * 0.9, -4.2, -1.55)
+        : THREE.MathUtils.clamp(-4.6 - this.reticle.stickY * 1.4, -7.8, -2.5);
+      flightTime = isDownRoll ? 1.24 : 1.92;
+      trailHex = isDownRoll ? 0xf59e0b : 0x34d399;
       ballShotType = 'tip';
-      label = '🪶 短吊發球';
+      const horizDir = new THREE.Vector3(targetX - this.ball.pos.x, 0, targetZ - this.ball.pos.z).normalize();
+      const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
+      // Down-roll: sharp topspin short drop | Up-roll: lofty backspin lob!
+      omega = localRight.clone().multiplyScalar(isDownRoll ? -24 : 12);
+      label = isDownRoll ? '⬇ 往下搓短發球' : '⬆ 往上搓高吊發球';
     } else {
       // Swapped pro Jump-Serve rocket speed (~115-130 km/h on charged Left-Click Jump Serve!)
       const leftTossSpeedMult = this.lastTossWasLeftClick ? 1.15 : 0.92;
@@ -1014,6 +1021,15 @@ export class VolleyballGame {
       if (timing.grade === 'perfect' || timing.grade === 'good') {
         this._ensureServeNetClearance(this.ball.pos, vel, omega, COURT.NET_HEIGHT + 0.20, -8.55, true);
       }
+    } else if (shotKind === 'tip' || shotKind === 'tip_up' || shotKind === 'tip_down') {
+      this._ensureServeNetClearance(
+        this.ball.pos,
+        vel,
+        omega,
+        COURT.NET_HEIGHT + (shotKind === 'tip_down' ? 0.16 : 0.45),
+        -8.3,
+        shotKind === 'tip_down'
+      );
     } else if (shotKind === 'float') {
       // Exact net-clearance solver for Float Serves + strict 60–80 km/h (11.5–15.32 m/s) speed band!
       const desiredNetY =
@@ -1051,7 +1067,7 @@ export class VolleyballGame {
     const serveSfx =
       shotKind === 'float'
         ? 'float'
-        : shotKind === 'tip'
+        : shotKind === 'tip' || shotKind === 'tip_up' || shotKind === 'tip_down'
         ? 'tip'
         : this.lastTossWasLeftClick && isJumpServe
         ? 'spike_sweet'
@@ -1177,12 +1193,14 @@ export class VolleyballGame {
     this._executePlayerReceive('overhand');
   }
 
-  // === MOUSE WHEEL: Dink / Tip / Lob (滾輪吊球!) ===
-  _handleWheelTip() {
+  // === MOUSE WHEEL: Wheel Up (dir < 0) = 往上搓球 (High Lob Tip) | Wheel Down (dir > 0) = 往下搓球 (Sharp Tight-Net Downward Roll!) ===
+  _handleWheelTip(dir = -1) {
     if (this.paused || this.phase === 'POINT_PAUSE' || this.phase === 'MATCH_OVER') return;
 
+    const isDownRoll = dir > 0; // Wheel Down = 往下搓球 | Wheel Up = 往上搓球
+
     if (this.phase === 'PLAYER_SERVE_TOSS') {
-      this._executePlayerServe('tip');
+      this._executePlayerServe(isDownRoll ? 'tip_down' : 'tip_up');
       return;
     }
 
@@ -1192,22 +1210,55 @@ export class VolleyballGame {
     const handPos = this.player.getHandWorldPosition();
     if (handPos.distanceTo(this.ball.pos) > PLAYER.SERVE_REACH) return;
 
-    this.rig.triggerSet();
-    const aimX = THREE.MathUtils.clamp(this.reticle.stickX * 3.8, -COURT.HALF_WIDTH + 0.5, COURT.HALF_WIDTH - 0.5);
-    // Drop softly right behind enemy blocker into the 2.2m–4.5m donut zone! (Top = deeper, Bottom = shorter)
-    const aimZ = THREE.MathUtils.clamp(-3.0 - this.reticle.stickY * 1.8, -6.5, -1.65);
+    const aimX = THREE.MathUtils.clamp(this.reticle.stickX * 3.8, -COURT.HALF_WIDTH + 0.45, COURT.HALF_WIDTH - 0.45);
+    let aimZ, flightTime, trailHex, spinVal, title, detail, statusText;
+
+    if (isDownRoll) {
+      // 往下搓球：快速壓腕下搓，貼網急墜進前排三米線空檔（帶強烈正旋下墜！）
+      this.rig.triggerSpike(0);
+      aimZ = THREE.MathUtils.clamp(-2.05 - this.reticle.stickY * 1.15, -4.2, -1.25);
+      flightTime = 0.86;
+      trailHex = 0xf59e0b;
+      spinVal = -28; // Strong topspin for tight downward drop!
+      title = '⬇ 往下搓球！';
+      detail = '貼網急墜短搓・偷襲網前空檔';
+      statusText = '漂亮往下搓球！貼網急墜網前！';
+    } else {
+      // 往上搓球：輕巧上挑高搓，高弧度越過攔網手掌落向中後場空檔（帶微幅後旋緩衝！）
+      this.rig.triggerSet();
+      aimZ = THREE.MathUtils.clamp(-4.6 - this.reticle.stickY * 2.1, -8.1, -2.2);
+      flightTime = 1.56;
+      trailHex = 0x34d399;
+      spinVal = 14; // Soft backspin lob!
+      title = '⬆ 往上搓球！';
+      detail = '高挑越過攔網・輕柔落向空檔';
+      statusText = '漂亮往上搓球高挑越過攔網！';
+    }
+
     const targetPt = new THREE.Vector3(aimX, 0.25, aimZ);
-    const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, 1.38);
+    const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
+    const horizDir = new THREE.Vector3(vel.x, 0, vel.z).normalize();
+    const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
+    const omega = localRight.clone().multiplyScalar(spinVal);
+
+    // Ensure clean net clearance (higher loft for Up-Roll, razor-tight skim for Down-Roll!)
+    if (isDownRoll) {
+      vel.y += 0.45;
+      this._ensureServeNetClearance(this.ball.pos, vel, omega, COURT.NET_HEIGHT + 0.14, -7.8, true);
+    } else {
+      vel.y += 0.65;
+      this._ensureServeNetClearance(this.ball.pos, vel, omega, COURT.NET_HEIGHT + 0.72, -8.35, false);
+    }
 
     this.playerTouchCooldown = 0.45;
     this.ball.lastTouchTeam = 'player';
     this.ball.lastTouchRole = 'tip';
     this._registerTouch('player', 'tip');
-    this.ball.launch(vel, new THREE.Vector3(0, 0, 0), 0x34d399, 'tip');
-    this.audio.playHit('tip', 'perfect', 0);
-    this._spawnSparks(this.ball.pos, 0x34d399, 10);
-    this._showGrade('TIP / 滾輪吊球！', '輕巧越過攔網・吊入空檔', '#34d399');
-    this._setStatus('漂亮滾輪吊球越過攔網！');
+    this.ball.launch(vel, omega, trailHex, 'tip');
+    this.audio.playHit('tip', 'perfect', Math.abs(spinVal));
+    this._spawnSparks(this.ball.pos, trailHex, 12);
+    this._showGrade(title, detail, isDownRoll ? '#f59e0b' : '#34d399');
+    this._setStatus(statusText);
 
     if (this.mode === 'practice' && this.practiceDrill === 'spike') {
       this.playerScore++;

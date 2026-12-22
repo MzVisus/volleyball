@@ -156,9 +156,10 @@ export class PlayerController {
     window.addEventListener(
       'wheel',
       (e) => {
-        if (!this.isLocked) return;
+        if (!this.isLocked && !this.isGameActive) return;
         e.preventDefault();
         if (Math.abs(e.deltaY) > 4 && this.onWheelTip) {
+          // dir < 0 = Wheel Up (往上搓球) | dir > 0 = Wheel Down (往下搓球)
           this.onWheelTip(Math.sign(e.deltaY));
         }
       },
