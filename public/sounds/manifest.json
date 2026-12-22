@@ -2,6 +2,7 @@
   "_comment": "Optional custom sound overrides. Drop .mp3/.wav/.ogg files into public/sounds/ and set their filename here. Empty strings automatically use the built-in gymnasium synth engine.",
   "spike_sweet": "",
   "spike": "",
+  "perfect_flash": "",
   "float": "",
   "tip": "",
   "receive": "",
@@ -16,5 +17,6 @@
   "whistle_long": "",
   "crowd_cheer": "",
   "crowd_gasp": "",
-  "bgm": ""
+  "bgm": "",
+  "bgm_climax": ""
 }

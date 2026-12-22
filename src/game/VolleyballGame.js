@@ -6,7 +6,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { COURT, PHYSICS, PLAYER, SHANK_RATES, TACTICS } from './constants.js';
 import { AnimeColorGradeShader } from './ToonShader.js';
-import { AudioEngine } from './AudioEngine.js';
+import { audioManager } from './AudioEngine.js';
 import { BallPhysics } from './BallPhysics.js';
 import { CourtBuilder } from './CourtBuilder.js';
 import { FirstPersonRig } from './FirstPersonRig.js';
@@ -49,8 +49,8 @@ export class VolleyballGame {
     this.composer.addPass(this.colorGradePass);
     this.composer.addPass(new OutputPass());
 
-    // Subsystems
-    this.audio = new AudioEngine();
+    // Subsystems (Global Singleton AudioManager!)
+    this.audio = audioManager;
     this.court = new CourtBuilder(this.scene);
     this.ball = new BallPhysics(this.scene, this.audio);
     this.reticle = new ReticleSystem();
@@ -77,6 +77,8 @@ export class VolleyballGame {
     this.servingTeam = 'player';
     this.activeTeamSide = 'player';
     this.teamTouches = 0;
+    this.rallyCount = 0; // Counts back-and-forth possession exchanges across the net (Rally >= 3 triggers Climax BGM!)
+    this.climaxNotified = false;
     this.playerTouchCooldown = 0;
     this.blockTouchCooldown = 0;
     this.tactic = TACTICS.HIGH;
@@ -480,9 +482,13 @@ export class VolleyballGame {
   _setupNextRally() {
     this.ai.resetAll();
     this.teamTouches = 0;
+    this.rallyCount = 0;
+    this.climaxNotified = false;
     this.mineTimer = 0;
     this.wristPending = null;
     this._updateTouchDots();
+    this.audio.setRallyCount(0);
+    this.audio.setBgmPhase('intro');
 
     if (this.servingTeam === 'player') {
       this.phase = 'PLAYER_SERVE_HOLD';
@@ -894,9 +900,11 @@ export class VolleyballGame {
     this._registerTouch('player', 'spike');
     this.ball.launch(vel, omega, trailColor, 'spike', isPerfectSpike);
 
-    // 0.04s Anime Impact Hitstop + 0.25s Black-and-White Manga Speed Lines on Perfect Spike!
+    // 0.04s Anime Impact Hitstop + 0.25s Manga Speed Lines + Perfect Metallic Chime + BGM Audio Ducking!
     if (isPerfectSpike) {
       this.hitstopTimer = 0.04;
+      this.audio.playPerfectFlash();
+      this.audio.duckBGM(0.30, 0.20);
       this._triggerMangaSpeedLines();
       this._spawnSparks(this.ball.pos, 0xff5200, 18);
       this._spawnSparks(this.ball.pos, 0xffffff, 10);
@@ -1050,8 +1058,13 @@ export class VolleyballGame {
     this.ball.lastTouchTeam = 'player';
     this.ball.lastTouchRole = 'serve';
     this.ball.launch(vel, omega, isPerfectPowerServe ? 0xff5200 : trailHex, ballShotType, isPerfectPowerServe);
+    this.audio.setBgmPhase('rally');
+    if (timing.grade === 'perfect') {
+      this.audio.playPerfectFlash();
+    }
     if (isPerfectPowerServe) {
       this.hitstopTimer = 0.04;
+      this.audio.duckBGM(0.30, 0.20);
       this._triggerMangaSpeedLines();
     }
     if (shotKind === 'float') {
@@ -1478,6 +1491,7 @@ export class VolleyballGame {
     }
     if (finalGrade === 'perfect' || kind === 'dive') {
       this._spawnSparks(this.ball.pos, kind === 'dive' ? 0x34d399 : 0xfacc15, 14);
+      if (finalGrade === 'perfect') this.audio.playPerfectFlash();
     }
 
     this._showGrade(title, detail, kind === 'dive' ? '#34d399' : '#facc15');
@@ -1592,6 +1606,8 @@ export class VolleyballGame {
       this.audio.playHit('block', res.audioQuality, 0);
       if (res.isCleanStuff) {
         this.audio.playCheer(true, true);
+        this.audio.playPerfectFlash();
+        this.audio.duckBGM(0.28, 0.22);
         this.hitstopTimer = 0.04;
         this._triggerMangaSpeedLines();
       } else if (res.kind === 'head' || res.kind === 'outside_hand') {
@@ -1689,9 +1705,17 @@ export class VolleyballGame {
     if (role === 'serve') {
       this.activeTeamSide = team;
       this.teamTouches = 3;
+      this.audio.setBgmPhase('rally');
     } else if (this.activeTeamSide !== team) {
       this.activeTeamSide = team;
       this.teamTouches = 1;
+      // Possession crossed the net -> increment Rally Exchange Count!
+      this.rallyCount++;
+      this.audio.setRallyCount(this.rallyCount);
+      if (this.rallyCount >= 3 && !this.climaxNotified && this.mode === 'match') {
+        this.climaxNotified = true;
+        this._showToast(`🔥 激烈拉鋸 ${this.rallyCount} 回合！熱血副歌全開！`, '#facc15');
+      }
     } else {
       this.teamTouches += 1;
     }

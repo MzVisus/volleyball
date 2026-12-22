@@ -10,6 +10,15 @@
  * - Optional Custom Audio Overrides via `public/sounds/manifest.json` (zero 404s when empty)
  */
 export class AudioEngine {
+  static _instance = null;
+
+  static getInstance() {
+    if (!AudioEngine._instance) {
+      AudioEngine._instance = new AudioEngine();
+    }
+    return AudioEngine._instance;
+  }
+
   constructor() {
     this.ctx = null;
     this.enabled = true;
@@ -25,28 +34,39 @@ export class AudioEngine {
     this.sfxGain = null;
     this.ambienceGain = null;
     this.bgmGain = null;
+    this.bgmDuckGain = null;
     this.reverbNode = null;
     this.reverbSend = null;
 
     this.noiseBuffer = null;
     this.pinkBuffer = null;
 
-    // Optional external AudioBuffers loaded from public/sounds/
+    // Optional external AudioBuffers loaded from public/sounds/manifest.json
     this.customBuffers = new Map();
     this.manifestLoaded = false;
 
     // Continuous Arena Ambience Bed
     this.ambienceSrc = null;
     this.ambienceRunning = false;
-    this.matchPointMode = false;
 
-    // Procedural Match BGM Scheduler
+    // 3-Phase Dynamic Anime BGM State: 'intro' (pre-serve) | 'rally' (active) | 'climax' (rally >= 3 or match point!)
+    this.bgmPhase = 'intro';
+    this.rallyCount = 0;
+    this.matchPointMode = false;
     this.bgmRunning = false;
     this.bgmTimer = null;
     this.bgmStep = 0;
     this.bgmCustomSrc = null;
+    this.bgmClimaxSrc = null;
+    this.bgmBaseTrackGain = null;
+    this.bgmClimaxTrackGain = null;
 
     this._lastSqueakAt = 0;
+  }
+
+  // Randomize pitch smoothly within ±0.08 (0.92x ~ 1.08x) to prevent repetitive hits sounding robotic!
+  _randPitch(range = 0.08) {
+    return 1.0 + (Math.random() * 2 - 1) * range;
   }
 
   init() {
@@ -96,7 +116,11 @@ export class AudioEngine {
 
     this.bgmGain = this.ctx.createGain();
     this.bgmGain.gain.value = this.volumes.bgm;
-    this.bgmGain.connect(this.compressor);
+    // Dedicated Ducking node so Hitstop Audio Ducking never conflicts with user's BGM volume slider!
+    this.bgmDuckGain = this.ctx.createGain();
+    this.bgmDuckGain.gain.value = 1.0;
+    this.bgmGain.connect(this.bgmDuckGain);
+    this.bgmDuckGain.connect(this.compressor);
 
     // Stereo Indoor Gymnasium Hall Convolution Reverb
     this.reverbNode = this.ctx.createConvolver();
@@ -203,7 +227,7 @@ export class AudioEngine {
     }
   }
 
-  _playCustomSlot(slot, volume = 1.0, reverbAmt = 0.28, pitchJitter = 0.04) {
+  _playCustomSlot(slot, volume = 1.0, reverbAmt = 0.28, pitchJitter = 0.08) {
     const buf = this.customBuffers.get(slot);
     if (!buf || !this._ready()) return false;
     const src = this.ctx.createBufferSource();
@@ -245,6 +269,77 @@ export class AudioEngine {
 
   setMatchPoint(isMatchPoint) {
     this.matchPointMode = isMatchPoint;
+    this._syncCustomBgmMix();
+  }
+
+  setBgmPhase(phase = 'intro') {
+    this.bgmPhase = phase; // 'intro' | 'rally' | 'climax'
+    this._syncCustomBgmMix();
+  }
+
+  setRallyCount(count = 0) {
+    this.rallyCount = count;
+    if (count >= 3 && this.bgmPhase !== 'climax') {
+      this.bgmPhase = 'climax';
+    }
+    this._syncCustomBgmMix();
+  }
+
+  _isClimaxActive() {
+    return this.bgmPhase === 'climax' || this.rallyCount >= 3 || this.matchPointMode;
+  }
+
+  _syncCustomBgmMix() {
+    if (!this.ctx || !this.bgmBaseTrackGain || !this.bgmClimaxTrackGain) return;
+    const now = this.ctx.currentTime;
+    const climax = this._isClimaxActive();
+    this.bgmBaseTrackGain.gain.setTargetAtTime(climax ? 0.15 : 1.0, now, 0.35);
+    this.bgmClimaxTrackGain.gain.setTargetAtTime(climax ? 1.0 : 0.0, now, 0.35);
+  }
+
+  /**
+   * Momentarily ducks BGM during Hitstop / Perfect Spike so the explosive spike crack cuts through cleanly!
+   */
+  duckBGM(recoverSec = 0.28, duckLevel = 0.22) {
+    if (!this.ctx || !this.bgmDuckGain) return;
+    const now = this.ctx.currentTime;
+    this.bgmDuckGain.gain.cancelScheduledValues(now);
+    this.bgmDuckGain.gain.setValueAtTime(this.bgmDuckGain.gain.value, now);
+    this.bgmDuckGain.gain.linearRampToValueAtTime(duckLevel, now + 0.012);
+    this.bgmDuckGain.gain.setValueAtTime(duckLevel, now + 0.055);
+    this.bgmDuckGain.gain.linearRampToValueAtTime(1.0, now + 0.055 + recoverSec);
+  }
+
+  /**
+   * High-frequency crisp anime metallic flash chime ("叮！") on Perfect Timing Ring hits!
+   */
+  playPerfectFlash() {
+    if (!this._ready()) return;
+    if (this._playCustomSlot('perfect_flash', 0.9, 0.42, 0.04)) return;
+
+    const now = this.ctx.currentTime;
+    const p = this._randPitch(0.04);
+    const partials = [
+      { freq: 1760 * p, gain: 0.24, dur: 0.28 }, // A6 bell fundamental
+      { freq: 2637 * p, gain: 0.19, dur: 0.24 }, // E7 bright fifth
+      { freq: 3520 * p, gain: 0.15, dur: 0.20 }, // A7 octave shimmer
+      { freq: 5274 * p, gain: 0.09, dur: 0.14 }, // E8 crisp metallic sparkle
+    ];
+
+    partials.forEach((pt, idx) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(pt.freq, now);
+      osc.frequency.exponentialRampToValueAtTime(pt.freq * 1.015, now + 0.03);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(pt.gain, now + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + pt.dur);
+      osc.connect(g);
+      this._connectSfx(g, 0.45);
+      osc.start(now);
+      osc.stop(now + pt.dur + 0.02);
+    });
   }
 
   _ready() {
@@ -275,6 +370,7 @@ export class AudioEngine {
     if (this._playCustomSlot(type, quality === 'perfect' ? 1.0 : 0.85, 0.3)) return;
 
     const now = this.ctx.currentTime;
+    const p = this._randPitch(0.08); // ±0.08 Pitch Randomization on every procedural strike!
     const gainScale = quality === 'perfect' ? 1.05 : quality === 'good' ? 0.82 : 0.58;
 
     // --- 1. SHANK (接噴 — scattered, hollow off-axis slap) ---
@@ -406,8 +502,8 @@ export class AudioEngine {
       const sub = this.ctx.createOscillator();
       const sg = this.ctx.createGain();
       sub.type = 'sine';
-      sub.frequency.setValueAtTime(isSweetSpike ? 225 : 175, now);
-      sub.frequency.exponentialRampToValueAtTime(42, now + (isSweetSpike ? 0.26 : 0.18));
+      sub.frequency.setValueAtTime((isSweetSpike ? 225 : 175) * p, now);
+      sub.frequency.exponentialRampToValueAtTime(42 * p, now + (isSweetSpike ? 0.26 : 0.18));
       sg.gain.setValueAtTime((isSweetSpike ? 1.85 : 1.18) * gainScale, now);
       sg.gain.exponentialRampToValueAtTime(0.001, now + (isSweetSpike ? 0.29 : 0.2));
       sub.connect(sg);
@@ -420,8 +516,8 @@ export class AudioEngine {
     const body = this.ctx.createOscillator();
     const bg = this.ctx.createGain();
     body.type = isPower ? 'triangle' : 'sine';
-    const fStart = isSweetSpike ? 510 : isPower ? 360 : type === 'set' ? 350 : 215;
-    const fEnd = isPower ? 90 : type === 'set' ? 140 : 82;
+    const fStart = (isSweetSpike ? 510 : isPower ? 360 : type === 'set' ? 350 : 215) * p;
+    const fEnd = (isPower ? 90 : type === 'set' ? 140 : 82) * p;
     const dur = isPower ? 0.175 : type === 'set' ? 0.085 : 0.115;
 
     body.frequency.setValueAtTime(fStart, now);
@@ -436,22 +532,22 @@ export class AudioEngine {
     // ICONIC VOLLEYBALL "啪！！！" FULL-PALM WRAP CRACK TRANSIENT (thunderous arena crack!)
     if (isSweetSpike) {
       // Layer 1: Explosive broadband palm-on-leather smack (1950Hz wide Q)
-      this._playFilteredNoise(now, 0.052, 1950, 0.62, 2.35, 0.85);
+      this._playFilteredNoise(now, 0.052, 1950 * p, 0.62, 2.35, 0.85);
       // Layer 2: Razor-sharp high-frequency skin-snap crack (4450Hz)
-      this._playFilteredNoise(now, 0.036, 4450, 1.1, 1.85, 0.72);
+      this._playFilteredNoise(now, 0.036, 4450 * p, 1.1, 1.85, 0.72);
       // Layer 3: Upper-mid hollow slap body punch (1020Hz)
-      this._playFilteredNoise(now, 0.06, 1020, 0.85, 1.65, 0.78);
+      this._playFilteredNoise(now, 0.06, 1020 * p, 0.85, 1.65, 0.78);
       // Layer 4: 11ms fingertip wrap follow-through snap echoing through the entire gym!
-      this._playFilteredNoise(now + 0.011, 0.078, 2350, 0.9, 1.55, 0.82);
+      this._playFilteredNoise(now + 0.011, 0.078, 2350 * p, 0.9, 1.55, 0.82);
     } else if (isPower) {
-      this._playFilteredNoise(now, 0.058, 2100, 0.82, 1.65 * gainScale, 0.68);
-      this._playFilteredNoise(now, 0.038, 4050, 1.25, 1.15 * gainScale, 0.54);
-      this._playFilteredNoise(now + 0.013, 0.064, 1600, 0.95, 0.95 * gainScale, 0.6);
+      this._playFilteredNoise(now, 0.058, 2100 * p, 0.82, 1.65 * gainScale, 0.68);
+      this._playFilteredNoise(now, 0.038, 4050 * p, 1.25, 1.15 * gainScale, 0.54);
+      this._playFilteredNoise(now + 0.013, 0.064, 1600 * p, 0.95, 0.95 * gainScale, 0.6);
     } else if (type === 'set') {
-      this._playFilteredNoise(now, 0.045, 1100, 2.2, 0.16 * gainScale, 0.2);
+      this._playFilteredNoise(now, 0.045, 1100 * p, 2.2, 0.16 * gainScale, 0.2);
     } else {
-      // Forearm receive thump
-      this._playFilteredNoise(now, 0.065, 980, 1.7, 0.34 * gainScale, 0.25);
+      // Forearm receive thump ("砰" leather bump!)
+      this._playFilteredNoise(now, 0.065, 980 * p, 1.7, 0.34 * gainScale, 0.25);
     }
 
     // Crisp subtle sweet-spot harmonic ring
@@ -515,14 +611,15 @@ export class AudioEngine {
     if (this._playCustomSlot('bounce', Math.min(1.6, 0.45 + power * 0.75), 0.55)) return;
 
     const now = this.ctx.currentTime;
+    const p = this._randPitch(0.08);
     const dur = 0.14 + Math.min(0.18, power * 0.09);
 
     // 1. Deep resonant gym floor sub-boom ("咚！！")
     const sub = this.ctx.createOscillator();
     const sg = this.ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(165 + power * 38, now);
-    sub.frequency.exponentialRampToValueAtTime(34, now + dur);
+    sub.frequency.setValueAtTime((165 + power * 38) * p, now);
+    sub.frequency.exponentialRampToValueAtTime(34 * p, now + dur);
     sg.gain.setValueAtTime(Math.min(2.1, 0.48 + power * 0.98), now);
     sg.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.03);
     sub.connect(sg);
@@ -853,20 +950,42 @@ export class AudioEngine {
     }
   }
 
-  // ==================== ENERGETIC 128 BPM MATCH BGM LOOP ====================
+  // ==================== DYNAMIC 3-PHASE ANIME BGM CONTROLLER ====================
+  // Phase 1 ('intro'): Steady rhythmic pre-serve bass & groove
+  // Phase 2 ('rally'): Energetic 128 BPM sports-anime drive
+  // Phase 3 ('climax'): Rally >= 3 OR Match Point -> soaring anime chorus lead + double-time hats + snare punch!
   startBGM() {
     if (!this._ready() || this.bgmRunning) return;
     this.bgmRunning = true;
 
-    // If user dropped a custom `bgm` track in public/sounds/, loop that instead!
+    // If user dropped custom `bgm` (and optional `bgm_climax`) in public/sounds/, crossfade between them!
     const customBgm = this.customBuffers.get('bgm');
     if (customBgm) {
+      const baseGain = this.ctx.createGain();
+      baseGain.gain.value = 1.0;
+      baseGain.connect(this.bgmGain);
       const src = this.ctx.createBufferSource();
       src.buffer = customBgm;
       src.loop = true;
-      src.connect(this.bgmGain);
+      src.connect(baseGain);
       src.start();
       this.bgmCustomSrc = src;
+      this.bgmBaseTrackGain = baseGain;
+
+      const customClimax = this.customBuffers.get('bgm_climax');
+      if (customClimax) {
+        const climaxGain = this.ctx.createGain();
+        climaxGain.gain.value = 0.0;
+        climaxGain.connect(this.bgmGain);
+        const cSrc = this.ctx.createBufferSource();
+        cSrc.buffer = customClimax;
+        cSrc.loop = true;
+        cSrc.connect(climaxGain);
+        cSrc.start();
+        this.bgmClimaxSrc = cSrc;
+        this.bgmClimaxTrackGain = climaxGain;
+        this._syncCustomBgmMix();
+      }
       return;
     }
 
@@ -884,10 +1003,14 @@ export class AudioEngine {
     }
     try {
       if (this.bgmCustomSrc) this.bgmCustomSrc.stop();
+      if (this.bgmClimaxSrc) this.bgmClimaxSrc.stop();
     } catch {
       // ignore
     }
     this.bgmCustomSrc = null;
+    this.bgmClimaxSrc = null;
+    this.bgmBaseTrackGain = null;
+    this.bgmClimaxTrackGain = null;
   }
 
   _tickBGM() {
@@ -897,6 +1020,9 @@ export class AudioEngine {
     const now = this.ctx.currentTime;
     const step = this.bgmStep % 32;
     this.bgmStep++;
+
+    const isClimax = this._isClimaxActive();
+    const isIntro = this.bgmPhase === 'intro' && !isClimax;
 
     // Energetic anime-sports chord progression: Bm -> G -> D -> A
     const bassNotes = [
@@ -911,15 +1037,22 @@ export class AudioEngine {
       587.33, 0, 739.99, 0, 659.25, 0, 587.33, 0,
       440.0, 0, 554.37, 0, 659.25, 0, 587.33, 0,
     ];
+    // High-energy Climax Chorus soaring octave melody!
+    const climaxNotes = [
+      987.77, 0, 880.0, 987.77, 1174.66, 0, 1108.73, 0,
+      987.77, 0, 783.99, 880.0, 987.77, 0, 880.0, 739.99,
+      1174.66, 0, 1318.51, 0, 1479.98, 0, 1318.51, 1174.66,
+      1108.73, 0, 987.77, 1108.73, 1318.51, 1174.66, 987.77, 0,
+    ];
 
-    // Kick drum on 4-on-the-floor beats
-    if (step % 4 === 0) {
+    // 1. Kick drum (half-time pulse in Intro, 4-on-the-floor in Rally/Climax)
+    if (isIntro ? step % 8 === 0 : step % 4 === 0) {
       const k = this.ctx.createOscillator();
       const kg = this.ctx.createGain();
       k.type = 'sine';
-      k.frequency.setValueAtTime(118, now);
+      k.frequency.setValueAtTime(isClimax ? 132 : 118, now);
       k.frequency.exponentialRampToValueAtTime(42, now + 0.09);
-      kg.gain.setValueAtTime(0.32, now);
+      kg.gain.setValueAtTime(isIntro ? 0.22 : isClimax ? 0.40 : 0.32, now);
       kg.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
       k.connect(kg);
       kg.connect(this.bgmGain);
@@ -927,16 +1060,35 @@ export class AudioEngine {
       k.stop(now + 0.12);
     }
 
-    // Crisp offbeat hi-hat
-    if (step % 2 === 1 && this.noiseBuffer) {
+    // 2. Punchy anime backbeat snare on beats 2 & 4 (Rally & Climax!)
+    if (!isIntro && step % 8 === 4 && this.noiseBuffer) {
+      const sn = this.ctx.createBufferSource();
+      sn.buffer = this.noiseBuffer;
+      const sf = this.ctx.createBiquadFilter();
+      sf.type = 'bandpass';
+      sf.frequency.value = isClimax ? 2200 : 1800;
+      sf.Q.value = 0.9;
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(isClimax ? 0.18 : 0.11, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      sn.connect(sf);
+      sf.connect(sg);
+      sg.connect(this.bgmGain);
+      sn.start(now);
+      sn.stop(now + 0.11);
+    }
+
+    // 3. Hi-hat groove (light in Intro, crisp offbeat in Rally, driving 16ths in Climax!)
+    if (this.noiseBuffer && (isClimax || step % 2 === 1)) {
       const h = this.ctx.createBufferSource();
       h.buffer = this.noiseBuffer;
       const hf = this.ctx.createBiquadFilter();
       hf.type = 'highpass';
-      hf.frequency.value = 6800;
+      hf.frequency.value = isClimax ? 7600 : 6800;
       const hg = this.ctx.createGain();
-      hg.gain.setValueAtTime(step % 4 === 2 ? 0.08 : 0.045, now);
-      hg.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      const hatGain = isIntro ? 0.028 : isClimax ? (step % 2 === 1 ? 0.095 : 0.048) : step % 4 === 2 ? 0.08 : 0.045;
+      hg.gain.setValueAtTime(hatGain, now);
+      hg.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
       h.connect(hf);
       hf.connect(hg);
       hg.connect(this.bgmGain);
@@ -944,17 +1096,17 @@ export class AudioEngine {
       h.stop(now + 0.05);
     }
 
-    // Driving synth bass
+    // 4. Driving synth bass (mellow low-pass in Intro -> bright high-energy sawtooth in Climax!)
     const bf = bassNotes[step];
-    if (bf > 0) {
+    if (bf > 0 && (!isIntro || step % 4 === 0)) {
       const b = this.ctx.createOscillator();
       const flt = this.ctx.createBiquadFilter();
       const bg = this.ctx.createGain();
       b.type = 'sawtooth';
       b.frequency.setValueAtTime(bf, now);
       flt.type = 'lowpass';
-      flt.frequency.value = this.matchPointMode ? 720 : 480;
-      bg.gain.setValueAtTime(0.16, now);
+      flt.frequency.value = isIntro ? 320 : isClimax ? 960 : 520;
+      bg.gain.setValueAtTime(isIntro ? 0.12 : isClimax ? 0.21 : 0.16, now);
       bg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
       b.connect(flt);
       flt.connect(bg);
@@ -963,19 +1115,42 @@ export class AudioEngine {
       b.stop(now + 0.2);
     }
 
-    // Uplifting bright arpeggio melody (plays louder & brighter at Match Point!)
+    // 5. Uplifting bright arpeggio melody (active in Rally & Climax)
     const lf = leadNotes[step];
-    if (lf > 0) {
+    if (lf > 0 && !isIntro) {
       const l = this.ctx.createOscillator();
       const lg = this.ctx.createGain();
       l.type = 'triangle';
       l.frequency.setValueAtTime(lf, now);
-      lg.gain.setValueAtTime(this.matchPointMode ? 0.11 : 0.075, now);
+      lg.gain.setValueAtTime(isClimax ? 0.11 : 0.078, now);
       lg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
       l.connect(lg);
       lg.connect(this.bgmGain);
       l.start(now);
       l.stop(now + 0.22);
     }
+
+    // 6. Soaring High-Energy Anime Climax Lead Chorus (triggers at Rally >= 3 or Match Point!)
+    const cf = climaxNotes[step];
+    if (cf > 0 && isClimax) {
+      const c = this.ctx.createOscillator();
+      const cFlt = this.ctx.createBiquadFilter();
+      const cg = this.ctx.createGain();
+      c.type = 'sawtooth';
+      c.frequency.setValueAtTime(cf, now);
+      cFlt.type = 'lowpass';
+      cFlt.frequency.value = 3200;
+      cg.gain.setValueAtTime(0.001, now);
+      cg.gain.linearRampToValueAtTime(0.088, now + 0.014);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+      c.connect(cFlt);
+      cFlt.connect(cg);
+      cg.connect(this.bgmGain);
+      c.start(now);
+      c.stop(now + 0.23);
+    }
   }
 }
+
+// Global Singleton AudioManager instance
+export const audioManager = AudioEngine.getInstance();
