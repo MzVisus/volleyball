@@ -59,25 +59,36 @@ export class AudioEngine {
 
     this.ctx = new AudioCtx();
 
-    // Master Chain: Buses -> Compressor -> MasterGain -> Destination
-    // 12ms attack lets razor-sharp "啪！" palm-wrap transients punch through unsquashed!
+    // Master Chain: Buses -> Soft Punch Saturator -> High-Headroom Limiter -> MasterGain -> Destination
+    // Warm soft-clip shaper lets ultra-loud "啪！！" spikes & hardwood floor slams ROAR without harsh digital clipping!
+    this.punchShaper = this.ctx.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) {
+      const x = (i * 2) / 1024 - 1;
+      curve[i] = Math.tanh(x * 1.55);
+    }
+    this.punchShaper.curve = curve;
+    this.punchShaper.oversample = '2x';
+
+    // 14ms attack lets razor-sharp palm-wrap & hardwood-slam transients punch through at full loudness!
     this.compressor = this.ctx.createDynamicsCompressor();
-    this.compressor.threshold.value = -5;
-    this.compressor.knee.value = 10;
-    this.compressor.ratio.value = 4.0;
-    this.compressor.attack.value = 0.012;
-    this.compressor.release.value = 0.14;
+    this.compressor.threshold.value = -2.5;
+    this.compressor.knee.value = 8;
+    this.compressor.ratio.value = 3.5;
+    this.compressor.attack.value = 0.014;
+    this.compressor.release.value = 0.12;
 
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.enabled ? 1.0 : 0.0;
 
+    this.punchShaper.connect(this.compressor);
     this.compressor.connect(this.masterGain);
     this.masterGain.connect(this.ctx.destination);
 
     // 3 Independent Buses
     this.sfxGain = this.ctx.createGain();
     this.sfxGain.gain.value = this.volumes.sfx;
-    this.sfxGain.connect(this.compressor);
+    this.sfxGain.connect(this.punchShaper);
 
     this.ambienceGain = this.ctx.createGain();
     this.ambienceGain.gain.value = this.volumes.ambience;
@@ -386,7 +397,7 @@ export class AudioEngine {
       return;
     }
 
-    // --- 5. SWEET-SPOT SPIKE / POWER SPIKE ("啪！！" loud full-palm wrap!) / SERVE / RECEIVE / SET ---
+    // --- 5. SWEET-SPOT SPIKE / POWER SPIKE ("啪！！！" extra-loud full-palm wrap!) / SERVE / RECEIVE / SET ---
     const isSweetSpike = type === 'spike_sweet' || (type === 'spike' && quality === 'perfect');
     const isPower = isSweetSpike || type === 'spike' || type === 'serve';
 
@@ -395,47 +406,47 @@ export class AudioEngine {
       const sub = this.ctx.createOscillator();
       const sg = this.ctx.createGain();
       sub.type = 'sine';
-      sub.frequency.setValueAtTime(isSweetSpike ? 215 : 165, now);
-      sub.frequency.exponentialRampToValueAtTime(44, now + (isSweetSpike ? 0.24 : 0.17));
-      sg.gain.setValueAtTime((isSweetSpike ? 1.28 : 0.82) * gainScale, now);
-      sg.gain.exponentialRampToValueAtTime(0.001, now + (isSweetSpike ? 0.27 : 0.19));
+      sub.frequency.setValueAtTime(isSweetSpike ? 225 : 175, now);
+      sub.frequency.exponentialRampToValueAtTime(42, now + (isSweetSpike ? 0.26 : 0.18));
+      sg.gain.setValueAtTime((isSweetSpike ? 1.85 : 1.18) * gainScale, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + (isSweetSpike ? 0.29 : 0.2));
       sub.connect(sg);
-      this._connectSfx(sg, isSweetSpike ? 0.72 : 0.48);
+      this._connectSfx(sg, isSweetSpike ? 0.85 : 0.56);
       sub.start(now);
-      sub.stop(now + 0.29);
+      sub.stop(now + 0.31);
     }
 
     // Hollow pressurized-leather volleyball "PAAK / 啪！" resonance
     const body = this.ctx.createOscillator();
     const bg = this.ctx.createGain();
     body.type = isPower ? 'triangle' : 'sine';
-    const fStart = isSweetSpike ? 470 : isPower ? 340 : type === 'set' ? 350 : 215;
-    const fEnd = isPower ? 88 : type === 'set' ? 140 : 82;
-    const dur = isPower ? 0.165 : type === 'set' ? 0.085 : 0.115;
+    const fStart = isSweetSpike ? 510 : isPower ? 360 : type === 'set' ? 350 : 215;
+    const fEnd = isPower ? 90 : type === 'set' ? 140 : 82;
+    const dur = isPower ? 0.175 : type === 'set' ? 0.085 : 0.115;
 
     body.frequency.setValueAtTime(fStart, now);
     body.frequency.exponentialRampToValueAtTime(fEnd, now + dur);
-    bg.gain.setValueAtTime((isSweetSpike ? 1.08 : isPower ? 0.76 : type === 'set' ? 0.28 : 0.52) * gainScale, now);
+    bg.gain.setValueAtTime((isSweetSpike ? 1.55 : isPower ? 1.05 : type === 'set' ? 0.28 : 0.52) * gainScale, now);
     bg.gain.exponentialRampToValueAtTime(0.001, now + dur);
     body.connect(bg);
-    this._connectSfx(bg, isPower ? 0.66 : 0.28);
+    this._connectSfx(bg, isPower ? 0.78 : 0.28);
     body.start(now);
     body.stop(now + dur + 0.02);
 
-    // ICONIC VOLLEYBALL "啪！！！" FULL-PALM WRAP CRACK TRANSIENT (extra loud & resonant!)
+    // ICONIC VOLLEYBALL "啪！！！" FULL-PALM WRAP CRACK TRANSIENT (thunderous arena crack!)
     if (isSweetSpike) {
-      // Layer 1: Explosive broadband palm-on-leather smack (1850Hz wide Q)
-      this._playFilteredNoise(now, 0.048, 1850, 0.65, 1.65, 0.75);
-      // Layer 2: Razor-sharp high-frequency skin-snap crack (4300Hz)
-      this._playFilteredNoise(now, 0.032, 4300, 1.15, 1.25, 0.62);
-      // Layer 3: Upper-mid hollow slap body punch (980Hz)
-      this._playFilteredNoise(now, 0.055, 980, 0.9, 1.15, 0.68);
-      // Layer 4: 12ms fingertip wrap follow-through snap echoing through the gym!
-      this._playFilteredNoise(now + 0.012, 0.072, 2250, 0.95, 1.05, 0.72);
+      // Layer 1: Explosive broadband palm-on-leather smack (1950Hz wide Q)
+      this._playFilteredNoise(now, 0.052, 1950, 0.62, 2.35, 0.85);
+      // Layer 2: Razor-sharp high-frequency skin-snap crack (4450Hz)
+      this._playFilteredNoise(now, 0.036, 4450, 1.1, 1.85, 0.72);
+      // Layer 3: Upper-mid hollow slap body punch (1020Hz)
+      this._playFilteredNoise(now, 0.06, 1020, 0.85, 1.65, 0.78);
+      // Layer 4: 11ms fingertip wrap follow-through snap echoing through the entire gym!
+      this._playFilteredNoise(now + 0.011, 0.078, 2350, 0.9, 1.55, 0.82);
     } else if (isPower) {
-      this._playFilteredNoise(now, 0.055, 2050, 0.85, 1.18 * gainScale, 0.58);
-      this._playFilteredNoise(now, 0.036, 3950, 1.3, 0.78 * gainScale, 0.45);
-      this._playFilteredNoise(now + 0.014, 0.06, 1550, 1.0, 0.65 * gainScale, 0.5);
+      this._playFilteredNoise(now, 0.058, 2100, 0.82, 1.65 * gainScale, 0.68);
+      this._playFilteredNoise(now, 0.038, 4050, 1.25, 1.15 * gainScale, 0.54);
+      this._playFilteredNoise(now + 0.013, 0.064, 1600, 0.95, 0.95 * gainScale, 0.6);
     } else if (type === 'set') {
       this._playFilteredNoise(now, 0.045, 1100, 2.2, 0.16 * gainScale, 0.2);
     } else {
@@ -497,21 +508,50 @@ export class AudioEngine {
   }
 
   // ==================== COURT & FOOTWORK SOUNDS ====================
-  playBounce(intensity = 1.0) {
+  // Speed-scaled Hardwood Floor Bounce / Thunderous Spike Floor-Slam ("咚啪！！！")
+  playBounce(impactSpeed = 8.0, isHeavySlam = false) {
     if (!this._ready()) return;
-    if (this._playCustomSlot('bounce', Math.min(1, intensity), 0.35)) return;
+    const power = Math.max(0.2, Math.min(1.9, (impactSpeed - 1.5) / 11.5)) * (isHeavySlam ? 1.25 : 1.0);
+    if (this._playCustomSlot('bounce', Math.min(1.6, 0.45 + power * 0.75), 0.55)) return;
+
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(175, now);
-    osc.frequency.exponentialRampToValueAtTime(50, now + 0.11);
-    g.gain.setValueAtTime(0.32 * Math.min(1.2, intensity), now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-    osc.connect(g);
-    this._connectSfx(g, 0.38);
-    osc.start(now);
-    osc.stop(now + 0.14);
+    const dur = 0.14 + Math.min(0.18, power * 0.09);
+
+    // 1. Deep resonant gym floor sub-boom ("咚！！")
+    const sub = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(165 + power * 38, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + dur);
+    sg.gain.setValueAtTime(Math.min(2.1, 0.48 + power * 0.98), now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.03);
+    sub.connect(sg);
+    this._connectSfx(sg, Math.min(0.85, 0.42 + power * 0.28));
+    sub.start(now);
+    sub.stop(now + dur + 0.05);
+
+    // 2. Hollow maple-hardwood board knock body
+    const wood = this.ctx.createOscillator();
+    const wg = this.ctx.createGain();
+    wood.type = 'triangle';
+    wood.frequency.setValueAtTime(320 + power * 65, now);
+    wood.frequency.exponentialRampToValueAtTime(92, now + 0.11);
+    wg.gain.setValueAtTime(Math.min(1.45, 0.26 + power * 0.68), now);
+    wg.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    wood.connect(wg);
+    this._connectSfx(wg, Math.min(0.75, 0.35 + power * 0.25));
+    wood.start(now);
+    wood.stop(now + 0.14);
+
+    // 3. Sharp leather-on-hardwood "啪！" surface slam crack (gets huge on heavy spikes!)
+    if (power > 0.32) {
+      this._playFilteredNoise(now, 0.048, 1550, 0.75, Math.min(1.95, power * 1.15), 0.72);
+      this._playFilteredNoise(now, 0.03, 3300, 1.2, Math.min(1.35, power * 0.78), 0.58);
+      if (isHeavySlam || power > 0.95) {
+        // Secondary reverberant floor rattle for nailed spikes!
+        this._playFilteredNoise(now + 0.015, 0.085, 720, 0.9, Math.min(1.25, power * 0.72), 0.78);
+      }
+    }
   }
 
   playNetHit() {

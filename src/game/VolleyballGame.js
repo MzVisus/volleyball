@@ -254,6 +254,22 @@ export class VolleyballGame {
       if (this.phase === 'RALLY') this.audio.playCrowdGasp();
     };
     this.ball.onFloorHit = (impactPos) => this._handleBallFloorHit(impactPos);
+    // Speed-scaled floor-slam camera vibration & explosive floor sparks!
+    this.ball.onFloorBounce = (impactPos, impactSpeed, isSpikeSlam, isFirstBounce) => {
+      if (this.mode === 'menu' || impactSpeed < 3.2) return;
+      const dist = impactPos.distanceTo(this.player.pos);
+      const distAtten = THREE.MathUtils.clamp(1.22 - dist * 0.032, 0.55, 1.22);
+      const spdFactor = THREE.MathUtils.clamp((impactSpeed - 3.5) / 13.5, 0.12, 1.85);
+      const slamMult = isSpikeSlam ? 1.45 : isFirstBounce ? 1.0 : 0.65;
+      const amp = (0.018 + spdFactor * 0.068) * slamMult * distAtten;
+      const dur = 0.10 + spdFactor * 0.10 + (isSpikeSlam ? 0.07 : 0);
+      const pitchKick = isSpikeSlam ? -(0.025 + spdFactor * 0.03) * distAtten : 0;
+      this.player.triggerShake(amp, dur, pitchKick);
+      if (isSpikeSlam || spdFactor > 0.85) {
+        this.fovPunch = Math.max(this.fovPunch, (1.2 + spdFactor * 1.6) * distAtten);
+        this._spawnSparks(impactPos, isSpikeSlam ? 0xfacc15 : 0x38bdf8, isSpikeSlam ? 26 : 12);
+      }
+    };
 
     this.ai.onAITouch = (team, role, label) => {
       if (role === 'block') {

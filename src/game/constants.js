@@ -10,7 +10,7 @@ export const COURT = {
   PLAYABLE_X: 8.4,
   PLAYABLE_Z_MIN: 0.38,
   PLAYABLE_Z_MAX: 14.6, // Extra deep service run-up room behind the 9m baseline!
-  CEILING_Y: 12.0,
+  CEILING_Y: 14.5,
 };
 
 export const PHYSICS = {
@@ -20,7 +20,7 @@ export const PHYSICS = {
   // Stronger Magnus effect for dramatic visible banana side-curves & steep topspin dip!
   MAGNUS_COEFF: 0.0225,
   SPIN_DECAY: 0.997,
-  FLOOR_RESTITUTION: 0.62,
+  FLOOR_RESTITUTION: 0.74,
   NET_RESTITUTION: 0.34,
   SUBSTEPS: 3,
   FLOAT_FLUTTER_ACCEL: 3.85,

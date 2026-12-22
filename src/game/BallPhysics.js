@@ -220,6 +220,7 @@ export class BallPhysics {
     };
 
     this.onFloorHit = null;
+    this.onFloorBounce = null;
     this.onNetHit = null;
   }
 
@@ -601,31 +602,57 @@ export class BallPhysics {
 
       if (this.pos.y > COURT.CEILING_Y - r) {
         this.pos.y = COURT.CEILING_Y - r;
-        this.vel.y = -Math.abs(this.vel.y) * 0.5;
+        this.vel.y = -Math.abs(this.vel.y) * 0.55;
       }
-      if (Math.abs(this.pos.x) > 12.0) {
-        this.pos.x = Math.sign(this.pos.x) * 12.0;
-        this.vel.x *= -0.5;
+      if (Math.abs(this.pos.x) > 15.5) {
+        this.pos.x = Math.sign(this.pos.x) * 15.5;
+        this.vel.x *= -0.55;
       }
-      if (Math.abs(this.pos.z) > 17.5) {
-        this.pos.z = Math.sign(this.pos.z) * 17.5;
-        this.vel.z *= -0.5;
+      if (Math.abs(this.pos.z) > 21.5) {
+        this.pos.z = Math.sign(this.pos.z) * 21.5;
+        this.vel.z *= -0.55;
       }
 
       if (this.pos.y <= r) {
         this.pos.y = r;
         const impactPos = this.pos.clone();
-        this.vel.y = Math.abs(this.vel.y) * PHYSICS.FLOOR_RESTITUTION;
-        this.vel.x *= 0.78;
-        this.vel.z *= 0.78;
-        this.omega.multiplyScalar(0.6);
+        const preSpeed = this.vel.length();
+        const preVy = Math.abs(this.vel.y);
+        const wasFirstBounce = !this.floorBounced;
+        const isSpikeSlam =
+          wasFirstBounce &&
+          (this.shotType === 'spike' ||
+            this.lastTouchRole === 'spike' ||
+            this.lastTouchRole === 'block' ||
+            preSpeed >= 12.5);
 
-        if (Math.abs(this.vel.y) > 0.6) {
-          this.audio.playBounce();
+        if (isSpikeSlam) {
+          // Exaggerated Haikyuu-style explosive hardwood spike bounce — rockets high & far across the gym!
+          const slamScale = THREE.MathUtils.clamp((preSpeed - 9.0) / 10.5, 0.25, 1.5);
+          this.vel.y = Math.max(preVy * (1.06 + slamScale * 0.24), 5.8 + slamScale * 4.8);
+          const carryBoost = 1.08 + slamScale * 0.16;
+          this.vel.x *= carryBoost;
+          this.vel.z *= carryBoost;
+          this.omega.multiplyScalar(0.8);
+          this.triggerImpactWave(this.trailColor.getHex(), new THREE.Vector3(0, 1, 0));
+        } else {
+          // Lively rebound on normal balls & subsequent bounces
+          const speedRest = THREE.MathUtils.clamp(PHYSICS.FLOOR_RESTITUTION + preSpeed * 0.012, 0.72, 0.94);
+          this.vel.y = preVy * speedRest;
+          this.vel.x *= 0.90;
+          this.vel.z *= 0.90;
+          this.omega.multiplyScalar(0.7);
         }
-        if (!this.floorBounced) {
+
+        if (preVy > 0.65 || preSpeed > 2.4) {
+          this.audio.playBounce(preSpeed, isSpikeSlam);
+          if (this.onFloorBounce) {
+            this.onFloorBounce(impactPos, preSpeed, isSpikeSlam, wasFirstBounce);
+          }
+        }
+        if (wasFirstBounce) {
           this.floorBounced = true;
-          if (this.onFloorHit) this.onFloorHit(impactPos);
+          if (this.onFloorHit) this.onFloorHit(impactPos, preSpeed, isSpikeSlam);
         }
       }
     }
