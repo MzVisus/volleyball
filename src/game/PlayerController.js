@@ -184,8 +184,10 @@ export class PlayerController {
         this.keys.add(code);
         if (code === 'Space') this._tryJump();
         if (code === 'KeyE') this._tryBlockAction();
-        // Dedicated 1-button Dive key (F or V): lunges forward along body/WASD direction!
-        if ((code === 'KeyF' || code === 'KeyV') && this.onDiveKey) this.onDiveKey();
+        // Dedicated Dive keys: F, V, or Shift (auto-accelerating WASD frees Shift for instant dive!)
+        if ((code === 'KeyF' || code === 'KeyV' || code === 'ShiftLeft' || code === 'ShiftRight') && this.onDiveKey) {
+          this.onDiveKey();
+        }
         if (code === 'KeyR' && this.onShortTossKey) this.onShortTossKey();
         if (code === 'KeyQ' && this.onOverhandReceive) this.onOverhandReceive();
         if (code === 'Digit1' && this.onTacticKey) this.onTacticKey(1);

@@ -1,0 +1,4 @@
+{
+  "_comment": "Drop your custom 3D anime character (.glb / .gltf / .fbx) into public/models/ and set characterModel below. The game will automatically clone it under the Main Camera, hide head/torso/legs (keeping only upper arms, forearms & hands), apply the Anime Cel-Shaded Toon Shader + black outlines, and drive its arm bones with the Volleyball Animation State Machine!",
+  "characterModel": ""
+}

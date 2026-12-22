@@ -148,24 +148,36 @@ export class ReticleSystem {
       };
     }
 
-    // Rectangular Attack Reticle:
-    // Horizontal: Left 1/3 (sx < -0.60) | Center Ball (-0.60..+0.60) | Right 1/3 (sx > +0.60)
-    // Vertical: Top (+sy) = Deep Ball (深遠球) | Center = Sweet Spot | Bottom (-sy) = Steep Downward Spike (急墜下打)!
-    const inLeftThird = sx < -0.6;
-    const inRightThird = sx > 0.6;
+    // Decoupled (X = Side-Spin, Y = Topspin) Rectangular Attack Reticle:
+    // - Horizontal (sx): Side-Spin (側旋) -> boosts sweeping lateral banana curve!
+    // - Vertical (-sy): Topspin (正旋) -> boosts BALL SPEED MORE (+up to 16%) AND steep late-phase drop!
+    // - Both X and Y spin combine freely on every single strike!
+    const inLeftThird = sx < -0.58;
+    const inRightThird = sx > 0.58;
     const inSweetSpot = !inLeftThird && !inRightThird && Math.abs(sx) <= 0.34 && Math.abs(sy) <= 0.34;
-    const downDrive = Math.max(0, -sy); // Lower on reticle -> stronger downward steep topspin!
+    const downDrive = Math.max(0, -sy); // Lower on reticle -> stronger Topspin (正旋: faster + steeper late drop!)
     const deepLift = Math.max(0, sy);   // Higher on reticle -> flatter deep court drive!
+
+    // Continuous 2-axis spin decomposition (x = sideSpin, y = topSpin)
+    const rawSideSpin = -sx * (inLeftThird || inRightThird ? 38 : 20);
+    const rawTopSpin =
+      mode === 'spike'
+        ? THREE.MathUtils.clamp(12 + downDrive * 32 - deepLift * 8, 3, 44)
+        : THREE.MathUtils.clamp(8 + downDrive * 20 - deepLift * 5, 2, 30);
+
+    // Topspin grants stronger ball-speed boost; extreme Side-Spin trades raw speed for wicked lateral curve!
+    const topSpeedBoost = (rawTopSpin / 44) * 0.16;
+    const sideSpeedTrade = (Math.abs(rawSideSpin) / 38) * 0.07;
 
     if (inSweetSpot) {
       return {
         type: 'sweet',
         armZone: 'sweet',
-        speedBonus: 1.26,
-        sideSpin: -sx * 6,
-        topSpin: mode === 'spike' ? 11 + downDrive * 16 : 4,
+        speedBonus: 1.24 + topSpeedBoost * 0.55,
+        sideSpin: rawSideSpin * 0.55,
+        topSpin: rawTopSpin + 4,
         arrow: '⚡',
-        label: '甜蜜區',
+        label: '甜蜜正旋',
         colorHex: 0xfacc15,
       };
     }
@@ -174,12 +186,12 @@ export class ReticleSystem {
       return {
         type: 'spin',
         armZone: 'left',
-        speedBonus: 0.98,
-        sideSpin: 26,
-        topSpin: mode === 'spike' ? Math.max(4, 10 + downDrive * 22 - deepLift * 5) : 5,
+        speedBonus: 0.98 + topSpeedBoost - sideSpeedTrade,
+        sideSpin: Math.max(28, rawSideSpin),
+        topSpin: rawTopSpin,
         arrow: '↗',
-        label: downDrive > 0.4 ? '左切下打' : deepLift > 0.4 ? '左切深遠' : '左 1/3',
-        colorHex: 0x38bdf8,
+        label: downDrive > 0.38 ? '左旋+正旋' : deepLift > 0.38 ? '左旋深遠' : '強左側旋',
+        colorHex: 0x00d4ff,
       };
     }
 
@@ -187,41 +199,39 @@ export class ReticleSystem {
       return {
         type: 'spin',
         armZone: 'right',
-        speedBonus: 0.98,
-        sideSpin: -26,
-        topSpin: mode === 'spike' ? Math.max(4, 10 + downDrive * 22 - deepLift * 5) : 5,
+        speedBonus: 0.98 + topSpeedBoost - sideSpeedTrade,
+        sideSpin: Math.min(-28, rawSideSpin),
+        topSpin: rawTopSpin,
         arrow: '↖',
-        label: downDrive > 0.4 ? '右切下打' : deepLift > 0.4 ? '右切深遠' : '右 1/3',
+        label: downDrive > 0.38 ? '右旋+正旋' : deepLift > 0.38 ? '右旋深遠' : '強右側旋',
         colorHex: 0x2dd4bf,
       };
     }
 
-    if (sy < -0.36) {
-      // Bottom of rectangle -> Steep downward spike (越下面越往下打!)
-      const topSpin = mode === 'spike' ? 16 + downDrive * 28 : 8 + downDrive * 14;
+    if (sy < -0.34) {
+      // Bottom of rectangle -> Max Topspin (高正旋: fastest ball speed + steepest late drop!)
       return {
         type: 'topspin',
         armZone: 'center',
-        speedBonus: 1.12,
-        sideSpin: -sx * 12,
-        topSpin,
+        speedBonus: 1.14 + topSpeedBoost,
+        sideSpin: rawSideSpin,
+        topSpin: rawTopSpin + 6,
         arrow: '⬇',
-        label: '急墜下打',
+        label: Math.abs(sx) > 0.25 ? '強正旋+側旋' : '超強正旋急墜',
         colorHex: 0xf43f5e,
       };
     }
 
-    if (sy > 0.36) {
-      // Top of rectangle -> Deep backcourt drive (上面打深遠球!)
-      const topSpin = mode === 'spike' ? Math.max(3, 8 - deepLift * 5) : 3;
+    if (sy > 0.34) {
+      // Top of rectangle -> Deep backcourt drive
       return {
         type: 'deep',
         armZone: 'center',
-        speedBonus: 1.10,
-        sideSpin: -sx * 10,
-        topSpin,
+        speedBonus: 1.08 + topSpeedBoost * 0.4,
+        sideSpin: rawSideSpin,
+        topSpin: rawTopSpin,
         arrow: '⬆',
-        label: '深遠球',
+        label: '深遠推進',
         colorHex: 0x38bdf8,
       };
     }
@@ -229,11 +239,11 @@ export class ReticleSystem {
     return {
       type: 'center',
       armZone: 'center',
-      speedBonus: 1.12,
-      sideSpin: -sx * 12,
-      topSpin: mode === 'spike' ? 11 + downDrive * 14 : 5,
+      speedBonus: 1.12 + topSpeedBoost * 0.7,
+      sideSpin: rawSideSpin,
+      topSpin: rawTopSpin,
       arrow: '●',
-      label: '球心',
+      label: '正側混合旋',
       colorHex: 0xfde047,
     };
   }

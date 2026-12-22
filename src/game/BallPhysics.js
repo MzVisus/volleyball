@@ -135,6 +135,7 @@ export class BallPhysics {
     this.isFloat = false;
     this.floatPhase = 0;
     this.floatElapsed = 0;
+    this.flightElapsed = 0; // Tracks elapsed flight time for late-breaking Topspin drop!
     this.floatVertBias = 0; // Random upward rise (+) or sudden post-net drop (-)
     this.floatTrait = 'sway'; // 'rise' | 'drop' | 'sway'
     this.floatLaunchZ = 0;
@@ -463,6 +464,7 @@ export class BallPhysics {
     this.netTouchedThisFlight = false;
     this.isFloat = false;
     this.floatElapsed = 0;
+    this.flightElapsed = 0;
     this.floatVertBias = 0;
     this.floatTrait = 'sway';
     this.shotType = 'normal';
@@ -534,6 +536,7 @@ export class BallPhysics {
     this.isFloat = shotType === 'float';
     this.floatPhase = Math.random() * Math.PI * 2;
     this.floatElapsed = 0;
+    this.flightElapsed = 0;
     this.floatLaunchZ = this.pos.z;
     if (this.isFloat) {
       // Randomize float vertical trajectory: 36% sudden Drop, 34% upward Rise/Lift, 30% pure Knuckle Sway!
@@ -610,6 +613,29 @@ export class BallPhysics {
     const vz = (target.z - from.z) / t;
     const vy = (target.y - from.y - 0.5 * PHYSICS.GRAVITY * t * t) / t;
     return new THREE.Vector3(vx, vy, vz);
+  }
+
+  /**
+   * Decoupled 2-Axis Spin Aerodynamics (X = Side-Spin / Y = Topspin):
+   * - Side-Spin (omega.y): amplifies horizontal banana curve arc (`SIDESPIN_CURVE_MULT`)
+   * - Topspin (omega.x, omega.z): ramps up steeply in the FINAL phase of flight (`lateDropMult`) for dramatic late drop!
+   */
+  static applySpinAerodynamics(vel, omega, flightElapsed, dt, tmpVec) {
+    if (omega.lengthSq() <= 0.001) return;
+    // 1. Side-Spin (lateral curve arc)
+    if (Math.abs(omega.y) > 0.01) {
+      tmpVec.set(0, omega.y, 0).cross(vel).multiplyScalar(PHYSICS.MAGNUS_COEFF * PHYSICS.SIDESPIN_CURVE_MULT);
+      vel.addScaledVector(tmpVec, dt);
+    }
+    // 2. Topspin (progressive late-breaking downward drop!)
+    if (omega.x * omega.x + omega.z * omega.z > 0.0001) {
+      const lateDropMult = 0.66 + THREE.MathUtils.clamp(flightElapsed / 0.46, 0, 1.55) * 0.92;
+      tmpVec
+        .set(omega.x, 0, omega.z)
+        .cross(vel)
+        .multiplyScalar(PHYSICS.MAGNUS_COEFF * PHYSICS.TOPSPIN_DROP_MULT * lateDropMult);
+      vel.addScaledVector(tmpVec, dt);
+    }
   }
 
   /**
@@ -766,6 +792,7 @@ export class BallPhysics {
 
     for (let i = 0; i < PHYSICS.SUBSTEPS; i++) {
       const prevZ = this.pos.z;
+      this.flightElapsed += subDt;
 
       this.vel.y += PHYSICS.GRAVITY * subDt;
 
@@ -776,8 +803,7 @@ export class BallPhysics {
       }
 
       if (this.omega.lengthSq() > 0.001) {
-        magnus.crossVectors(this.omega, this.vel).multiplyScalar(PHYSICS.MAGNUS_COEFF);
-        this.vel.addScaledVector(magnus, subDt);
+        BallPhysics.applySpinAerodynamics(this.vel, this.omega, this.flightElapsed, subDt, magnus);
         this.omega.multiplyScalar(Math.pow(PHYSICS.SPIN_DECAY, subDt * 60));
       }
 
@@ -951,8 +977,7 @@ export class BallPhysics {
         v.multiplyScalar(1 - Math.min(0.4, PHYSICS.AIR_DRAG * spd * stepDt));
       }
       if (w.lengthSq() > 0.001) {
-        mag.crossVectors(w, v).multiplyScalar(PHYSICS.MAGNUS_COEFF);
-        v.addScaledVector(mag, stepDt);
+        BallPhysics.applySpinAerodynamics(v, w, this.flightElapsed + t, stepDt, mag);
         w.multiplyScalar(Math.pow(PHYSICS.SPIN_DECAY, stepDt * 60));
       }
       p.addScaledVector(v, stepDt);
@@ -1020,8 +1045,7 @@ export class BallPhysics {
         v.multiplyScalar(1 - Math.min(0.4, PHYSICS.AIR_DRAG * spd * stepDt));
       }
       if (w.lengthSq() > 0.001) {
-        mag.crossVectors(w, v).multiplyScalar(PHYSICS.MAGNUS_COEFF);
-        v.addScaledVector(mag, stepDt);
+        BallPhysics.applySpinAerodynamics(v, w, this.flightElapsed + t, stepDt, mag);
       }
       p.addScaledVector(v, stepDt);
 

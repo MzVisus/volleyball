@@ -17,8 +17,12 @@ export const PHYSICS = {
   GRAVITY: -6.5,
   BALL_RADIUS: 0.125,
   AIR_DRAG: 0.011,
-  // Stronger Magnus effect for dramatic visible banana side-curves & steep topspin dip!
-  MAGNUS_COEFF: 0.0225,
+  // Decoupled 2-axis Spin Physics:
+  // - Side-Spin (X-axis lateral cut): higher sweeping banana curve arc!
+  // - Topspin (Y-axis forward roll): higher speed bonus + steeper LATE-PHASE downward drop!
+  MAGNUS_COEFF: 0.029,
+  SIDESPIN_CURVE_MULT: 1.42,
+  TOPSPIN_DROP_MULT: 1.38,
   SPIN_DECAY: 0.997,
   FLOOR_RESTITUTION: 0.74,
   NET_RESTITUTION: 0.34,

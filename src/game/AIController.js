@@ -310,8 +310,7 @@ export class AIController {
         const spd = v.length();
         if (spd > 0.01) v.multiplyScalar(1 - Math.min(0.4, PHYSICS.AIR_DRAG * spd * dtSim));
         if (w.lengthSq() > 0.001) {
-          mag.crossVectors(w, v).multiplyScalar(PHYSICS.MAGNUS_COEFF);
-          v.addScaledVector(mag, dtSim);
+          BallPhysics.applySpinAerodynamics(v, w, t, dtSim, mag);
         }
         p.addScaledVector(v, dtSim);
         if (p.z >= 0) {

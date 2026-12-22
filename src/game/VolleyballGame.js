@@ -747,8 +747,7 @@ export class VolleyballGame {
         const spd = v.length();
         if (spd > 0.01) v.multiplyScalar(1 - Math.min(0.4, PHYSICS.AIR_DRAG * spd * dtSim));
         if (w.lengthSq() > 0.001) {
-          mag.crossVectors(w, v).multiplyScalar(PHYSICS.MAGNUS_COEFF);
-          v.addScaledVector(mag, dtSim);
+          BallPhysics.applySpinAerodynamics(v, w, t, dtSim, mag);
         }
         const prevZ = p.z;
         p.addScaledVector(v, dtSim);
@@ -868,12 +867,12 @@ export class VolleyballGame {
     const localRight = new THREE.Vector3().crossVectors(horizFwd, new THREE.Vector3(0, 1, 0)).normalize();
     const spinBoost = timing.grade === 'perfect' ? 1.38 : timing.grade === 'good' ? 1.05 : 0.6;
 
-    const totalSideSpin = spin.sideSpin + wristDir * 18;
-    const totalTopSpin = spin.topSpin + (wristDown ? 18 : 0);
+    const totalSideSpin = spin.sideSpin + wristDir * 22;
+    const totalTopSpin = spin.topSpin + (wristDown ? 22 : 0);
 
-    // Pre-aim opposite to side-curve & compensate upward for strong topspin dip so curved lasers stay IN bounds!
-    vel.addScaledVector(localRight, -totalSideSpin * 0.085);
-    vel.y += Math.max(0, totalTopSpin * 0.042);
+    // Pre-aim opposite to dramatic side-curve & lift slightly for steep late-breaking topspin drop so lasers land IN!
+    vel.addScaledVector(localRight, -totalSideSpin * 0.125);
+    vel.y += Math.max(0, totalTopSpin * 0.068);
 
     const omega = new THREE.Vector3(0, -totalSideSpin * spinBoost, 0).addScaledVector(
       localRight,
@@ -1010,10 +1009,10 @@ export class VolleyballGame {
     if (shotKind === 'power') {
       const horizDir = new THREE.Vector3(vel.x, 0, vel.z).normalize();
       const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
-      vel.addScaledVector(localRight, -spin.sideSpin * 0.085);
-      vel.y += Math.max(0.5, (isJumpServe ? 20 : 12) * 0.095);
+      vel.addScaledVector(localRight, -spin.sideSpin * 0.12);
+      vel.y += Math.max(0.65, (isJumpServe ? 22 : 14) * 0.11);
       if (timing.grade === 'perfect' || timing.grade === 'good') {
-        this._ensureServeNetClearance(this.ball.pos, vel, omega, COURT.NET_HEIGHT + 0.18, -8.55, true);
+        this._ensureServeNetClearance(this.ball.pos, vel, omega, COURT.NET_HEIGHT + 0.20, -8.55, true);
       }
     } else if (shotKind === 'float') {
       // Exact net-clearance solver for Float Serves + strict 60–80 km/h (11.5–15.32 m/s) speed band!
