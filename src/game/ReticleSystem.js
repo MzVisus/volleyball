@@ -25,6 +25,11 @@ export class ReticleSystem {
     this.attackReticle = document.getElementById('attack-bat-reticle');
     this.attackContactMarker = document.getElementById('attack-contact-marker');
 
+    this.timingSvg = document.getElementById('timing-ring-svg');
+    this.timingOuter = document.getElementById('timing-ring-outer');
+    this.timingInner = document.getElementById('timing-ring-inner');
+    this.timingGuide = document.getElementById('timing-ring-guide');
+
     this.spinArrow = document.getElementById('spin-arrow');
     this.spinLabel = document.getElementById('spin-label');
     this.spinTag = document.getElementById('spin-tag');
@@ -270,6 +275,7 @@ export class ReticleSystem {
       this.stickY = THREE.MathUtils.lerp(this.stickY, 0, Math.min(1, dt * 8.0));
       this.shotTypeBadge.classList.add('hidden');
       this.arcSvg.classList.add('hidden');
+      if (this.timingSvg) this.timingSvg.classList.add('hidden');
       return;
     }
 
@@ -393,16 +399,33 @@ export class ReticleSystem {
     // Place minimal pill cleanly BELOW taller vertical receive bat (178px) or rectangular attack reticle (124px)
     this.spinTag.style.top = isAttackView ? '132px' : isBlocking ? '132px' : '186px';
 
-    // Subtle border highlight on the reticle itself when inside perfect/good window (no outer helper ring!)
+    // Dual-Layer Glowing Timing Ring: shrinks from White -> Dazzling Golden Pulse inside Perfect window!
     const activeReticle = isAttackView ? this.attackReticle : this.vballReticle;
-    if (timingActive && Math.abs(timeToOptimal) <= this.perfectWindow) {
-      activeReticle.classList.add('timing-perfect');
-      activeReticle.classList.remove('timing-good');
-    } else if (timingActive && Math.abs(timeToOptimal) <= this.goodWindow) {
-      activeReticle.classList.add('timing-good');
-      activeReticle.classList.remove('timing-perfect');
-    } else {
-      activeReticle.classList.remove('timing-perfect', 'timing-good');
+    const absErr = Math.abs(timeToOptimal);
+    const inPerfect = timingActive && absErr <= this.perfectWindow;
+    const inGood = timingActive && !inPerfect && absErr <= this.goodWindow;
+
+    activeReticle.classList.toggle('timing-perfect', inPerfect);
+    activeReticle.classList.toggle('timing-good', inGood);
+
+    if (this.timingSvg) {
+      const showRing =
+        timingActive &&
+        !isBlocking &&
+        timeToOptimal <= TIMING.RING_ACTIVATION_TIME &&
+        timeToOptimal >= -0.32;
+      this.timingSvg.classList.toggle('hidden', !showRing);
+      if (showRing) {
+        const tNorm = THREE.MathUtils.clamp(timeToOptimal / TIMING.RING_ACTIVATION_TIME, 0, 1);
+        const guideR = isAttackView ? 62 : 52;
+        const outerR = guideR + tNorm * 58;
+        const innerR = Math.max(guideR - 8, outerR - 10);
+        this.timingGuide.setAttribute('r', guideR.toFixed(1));
+        this.timingOuter.setAttribute('r', outerR.toFixed(1));
+        this.timingInner.setAttribute('r', innerR.toFixed(1));
+        this.timingSvg.classList.toggle('timing-perfect', inPerfect);
+        this.timingSvg.classList.toggle('timing-good', inGood);
+      }
     }
   }
 }

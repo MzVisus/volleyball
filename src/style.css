@@ -663,29 +663,79 @@ html, body {
   stroke-width: 3.4;
 }
 
+/* DUAL-LAYER GLOWING TIMING RING (White shrinking -> Dazzling Gold Pulse on Perfect!) */
 #timing-ring-svg {
   position: absolute;
-  width: 220px;
-  height: 220px;
+  width: 260px;
+  height: 260px;
   pointer-events: none;
   overflow: visible;
+  z-index: 1;
+}
+
+#timing-ring-guide {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.32);
+  stroke-width: 1.8;
+  stroke-dasharray: 5 5;
 }
 
 #timing-ring-outer {
   fill: none;
-  stroke: rgba(224, 242, 254, 0.85);
-  stroke-width: 3;
-  opacity: 0;
-  transition: stroke 0.08s linear;
-  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.65));
+  stroke: #ffffff;
+  stroke-width: 4.4;
+  filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.92)) drop-shadow(0 0 2px #090d16);
+  transition: stroke 0.06s linear;
 }
 
-#timing-ring-perfect-guide {
+#timing-ring-inner {
   fill: none;
-  stroke: rgba(250, 204, 21, 0.45);
-  stroke-width: 1.5;
-  stroke-dasharray: 5 4;
-  opacity: 0;
+  stroke: rgba(224, 242, 254, 0.88);
+  stroke-width: 2.2;
+  stroke-dasharray: 14 6;
+  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.8));
+  transition: stroke 0.06s linear;
+}
+
+#timing-ring-svg.timing-good #timing-ring-outer {
+  stroke: #34d399;
+  filter: drop-shadow(0 0 10px rgba(52, 211, 153, 0.95));
+}
+
+#timing-ring-svg.timing-good #timing-ring-inner {
+  stroke: #a7f3d0;
+}
+
+#timing-ring-svg.timing-perfect {
+  animation: timingPerfectPulse 0.16s ease-in-out infinite alternate;
+}
+
+#timing-ring-svg.timing-perfect #timing-ring-outer {
+  stroke: #facc15;
+  stroke-width: 5.6;
+  filter: drop-shadow(0 0 16px rgba(250, 204, 21, 1)) drop-shadow(0 0 6px #ffffff);
+}
+
+#timing-ring-svg.timing-perfect #timing-ring-inner {
+  stroke: #fef08a;
+  stroke-width: 3.0;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 12px rgba(254, 240, 138, 1));
+}
+
+#timing-ring-svg.timing-perfect #timing-ring-guide {
+  stroke: rgba(250, 204, 21, 0.85);
+}
+
+@keyframes timingPerfectPulse {
+  0% {
+    transform: scale(0.97);
+    filter: brightness(1.05);
+  }
+  100% {
+    transform: scale(1.06);
+    filter: brightness(1.42);
+  }
 }
 
 /* Incoming Shot Type Badge above PCI Zone */
@@ -863,14 +913,15 @@ html, body {
   position: absolute;
   left: 50%;
   top: 50%;
-  margin-left: -7px;
-  margin-top: -7px;
-  width: 14px;
-  height: 14px;
+  margin-left: -17px;
+  margin-top: -17px;
+  width: 34px;
+  height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
+  z-index: 6;
 }
 
 /* Vertical Strike Point Height Gauge (Right of PCI Zone) */
@@ -1076,33 +1127,67 @@ html, body {
 }
 
 .vb-outline {
-  stroke: rgba(248, 250, 252, 0.72);
-  stroke-width: 2.2;
+  stroke: #090d16;
+  stroke-width: 6.2;
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.45));
 }
 
 .vb-seam {
   fill: none;
-  stroke: rgba(248, 250, 252, 0.36);
-  stroke-width: 1.6;
+  stroke: #090d16;
+  stroke-width: 3.4;
+  stroke-linecap: round;
 }
 
 .vb-center {
-  fill: rgba(255, 255, 255, 0.35);
+  fill: #facc15;
+  stroke: #090d16;
+  stroke-width: 2.4;
 }
 
-/* Contact Marker centered on Bat Reticle */
+/* Glowing Cross-Starburst Contact Point (發光十字星芒) */
 #contact-marker {
   position: absolute;
   left: 50%;
   top: 50%;
-  margin-left: -9px;
-  margin-top: -9px;
-  width: 18px;
-  height: 18px;
+  margin-left: -17px;
+  margin-top: -17px;
+  width: 34px;
+  height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
+  z-index: 6;
+}
+
+.starburst-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0 6px #ffffff) drop-shadow(0 0 12px #facc15);
+  animation: starCrossPulse 0.7s ease-in-out infinite alternate;
+}
+
+.star-cross-outer {
+  fill: #ffffff;
+  stroke: #090d16;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.star-cross-diag {
+  fill: #facc15;
+  opacity: 0.92;
+}
+
+.star-cross-core {
+  fill: #ffffff;
+}
+
+@keyframes starCrossPulse {
+  0% { transform: scale(0.92); }
+  100% { transform: scale(1.12); }
 }
 
 .palm-core {

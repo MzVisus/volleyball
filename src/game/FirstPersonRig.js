@@ -26,35 +26,38 @@ export class FirstPersonRig {
       shadowTint: 0x47557a,
       rimStrength: 0.25,
     });
-    const fpOutline = { color: 0x090d16, thickness: 0.0055, distanceScale: 0 };
+    const fpOutline = { color: 0x090d16, thickness: 0.0085, distanceScale: 0 };
 
-    const createArm = (side) => {
+    const createArm = (side, withOutline = true, customMat = null) => {
       const group = new THREE.Group();
+      const mSkin = customMat || skinMat;
+      const mSleeve = customMat || sleeveMat;
+      const mBand = customMat || wristBandMat;
       // Forearm
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.052, 0.42, 12), skinMat);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.052, 0.42, 12), mSkin);
       arm.rotation.x = Math.PI / 2;
       arm.position.set(0, 0, -0.18);
-      addInvertedHullOutline(arm, fpOutline);
+      if (withOutline) addInvertedHullOutline(arm, fpOutline);
       group.add(arm);
 
       // Jersey sleeve edge
-      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.058, 0.14, 12), sleeveMat);
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.058, 0.14, 12), mSleeve);
       sleeve.rotation.x = Math.PI / 2;
       sleeve.position.set(0, 0, 0.05);
-      addInvertedHullOutline(sleeve, fpOutline);
+      if (withOutline) addInvertedHullOutline(sleeve, fpOutline);
       group.add(sleeve);
 
       // Wrist tape
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.047, 0.047, 0.045, 12), wristBandMat);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.047, 0.047, 0.045, 12), mBand);
       band.rotation.x = Math.PI / 2;
       band.position.set(0, 0, -0.35);
-      addInvertedHullOutline(band, fpOutline);
+      if (withOutline) addInvertedHullOutline(band, fpOutline);
       group.add(band);
 
       // Palm / Hand
-      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.032, 0.13), skinMat);
+      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.032, 0.13), mSkin);
       palm.position.set(0, 0, -0.45);
-      addInvertedHullOutline(palm, fpOutline);
+      if (withOutline) addInvertedHullOutline(palm, fpOutline);
       group.add(palm);
 
       group.position.set(side * 0.28, -0.34, -0.18);
@@ -65,13 +68,96 @@ export class FirstPersonRig {
     this.rightArm = createArm(1);
     this.root.add(this.leftArm, this.rightArm);
 
+    // === 1. Semi-Transparent Arm Afterimage Pool (Spike & Dive Motion Ghosts!) ===
+    this.afterimages = [];
+    this._afterimageSpawnTimer = 0;
+    for (let i = 0; i < 6; i++) {
+      const ghostMat = new THREE.MeshBasicMaterial({
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const ghostArm = createArm(1, false, ghostMat);
+      ghostArm.visible = false;
+      this.root.add(ghostArm);
+      this.afterimages.push({ group: ghostArm, mat: ghostMat, life: 0, maxLife: 0.19 });
+    }
+
+    // === 2. Anime White Wind-Pressure Slash Arc (白色風壓弧線 — Spike & Dive!) ===
+    this.slashGroup = new THREE.Group();
+    this.slashMainMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.slashSubMat = new THREE.MeshBasicMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.slashMainMesh = new THREE.Mesh(this._createCrescentGeo(0.58, 0.13, Math.PI * 0.78), this.slashMainMat);
+    this.slashSubMesh = new THREE.Mesh(this._createCrescentGeo(0.46, 0.06, Math.PI * 0.72), this.slashSubMat);
+    this.slashSubMesh.position.z = -0.02;
+    this.slashGroup.add(this.slashMainMesh, this.slashSubMesh);
+    this.slashGroup.visible = false;
+    this.root.add(this.slashGroup);
+
     // Animation timers
     this.bumpAnim = 0;
     this.spikeAnim = 0;
     this.tossAnim = 0;
     this.setAnim = 0;
+    this.slashAnim = 0;
+    this.slashMode = 'spike'; // 'spike' | 'dive'
+    this.wasDiving = false;
     this.recoilJolt = 0; // Tactile backward arm shock vibration on fast receives & blocks!
     this.wristSnapDir = 0; // -1 left, +1 right
+  }
+
+  // Tapered anime wind-slash crescent mesh (thick bright center tapering to razor needles at both ends!)
+  _createCrescentGeo(radius = 0.56, maxWidth = 0.12, arcSpan = Math.PI * 0.76) {
+    const segs = 24;
+    const positions = [];
+    const indices = [];
+    for (let i = 0; i <= segs; i++) {
+      const f = i / segs;
+      const ang = (f - 0.5) * arcSpan;
+      const w = maxWidth * Math.sin(f * Math.PI);
+      const rIn = radius - w * 0.45;
+      const rOut = radius + w * 0.55;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      positions.push(ca * rIn, sa * rIn, 0);
+      positions.push(ca * rOut, sa * rOut, 0);
+      if (i < segs) {
+        const a = i * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    return geo;
+  }
+
+  _spawnAfterimage(sourceArm, colorHex = 0xfef08a, maxLife = 0.18) {
+    const slot = this.afterimages.find((g) => g.life <= 0) || this.afterimages[0];
+    slot.group.position.copy(sourceArm.position);
+    slot.group.rotation.copy(sourceArm.rotation);
+    slot.group.scale.setScalar(1.03);
+    slot.mat.color.setHex(colorHex);
+    slot.mat.opacity = 0.48;
+    slot.group.visible = true;
+    slot.maxLife = maxLife;
+    slot.life = maxLife;
   }
 
   triggerRecoilJolt(intensity = 1.0) {
@@ -85,6 +171,8 @@ export class FirstPersonRig {
   triggerSpike(wristDir = 0) {
     this.spikeAnim = 1.0;
     this.wristSnapDir = wristDir;
+    this.slashAnim = 1.0;
+    this.slashMode = 'spike';
   }
 
   triggerToss() {
@@ -272,5 +360,71 @@ export class FirstPersonRig {
     this.rightArm.rotation.x = THREE.MathUtils.lerp(this.rightArm.rotation.x, rRotX, lerpAmt);
     this.rightArm.rotation.y = THREE.MathUtils.lerp(this.rightArm.rotation.y, rRotY, lerpAmt);
     this.rightArm.rotation.z = THREE.MathUtils.lerp(this.rightArm.rotation.z, rRotZ, lerpAmt);
+
+    // Trigger white dive wind-slash on dive initiation!
+    if (isDiving && !this.wasDiving) {
+      this.slashAnim = 1.0;
+      this.slashMode = 'dive';
+    }
+    this.wasDiving = isDiving;
+
+    // Spawn Semi-Transparent Arm Afterimages during Spike Swing & Dive Save!
+    this._afterimageSpawnTimer -= dt;
+    if (this.spikeAnim > 0.14 && this._afterimageSpawnTimer <= 0) {
+      this._afterimageSpawnTimer = 0.022;
+      this._spawnAfterimage(this.rightArm, this.wristSnapDir !== 0 ? 0xfacc15 : 0xfffbeb, 0.18);
+    } else if (isDiving && this._afterimageSpawnTimer <= 0) {
+      this._afterimageSpawnTimer = 0.036;
+      this._spawnAfterimage(this.leftArm, 0xbae6fd, 0.20);
+      this._spawnAfterimage(this.rightArm, 0xbae6fd, 0.20);
+    }
+
+    // Fade & slightly trail existing afterimages
+    for (const g of this.afterimages) {
+      if (g.life > 0) {
+        g.life = Math.max(0, g.life - dt);
+        if (g.life <= 0) {
+          g.group.visible = false;
+        } else {
+          const frac = g.life / g.maxLife;
+          g.mat.opacity = frac * 0.46;
+          g.group.position.z += dt * 0.25;
+        }
+      }
+    }
+
+    // Animate White Wind-Pressure Slash Arc (白色風壓弧線!)
+    if (this.slashAnim > 0) {
+      this.slashAnim = Math.max(0, this.slashAnim - dt * (this.slashMode === 'dive' ? 4.4 : 5.6));
+      if (this.slashAnim <= 0) {
+        this.slashGroup.visible = false;
+      } else {
+        this.slashGroup.visible = true;
+        const p = 1 - this.slashAnim;
+        const fade = Math.sin(this.slashAnim * Math.PI * 0.85);
+        this.slashMainMat.opacity = Math.min(0.95, fade * 1.15);
+        this.slashSubMat.opacity = Math.min(0.75, fade * 0.85);
+
+        if (this.slashMode === 'spike') {
+          // Sweeps sharply downward/diagonally across the right-hand spike plane!
+          this.slashGroup.position.set(
+            0.10 + this.wristSnapDir * 0.12 - p * 0.14,
+            0.08 - p * 0.28,
+            -0.68 - p * 0.12
+          );
+          this.slashGroup.rotation.set(
+            0.35 + p * 0.65,
+            -0.38 + this.wristSnapDir * 0.45,
+            -0.55 - p * 1.15 + this.wristSnapDir * 0.4
+          );
+          this.slashGroup.scale.setScalar(0.82 + p * 0.48);
+        } else {
+          // Wide horizontal twin wind-pressure rush arc across outstretched diving arms!
+          this.slashGroup.position.set(0, -0.22 + p * 0.06, -0.62 - p * 0.26);
+          this.slashGroup.rotation.set(1.22, 0, Math.PI * 0.5);
+          this.slashGroup.scale.set(1.15 + p * 0.45, 0.9 + p * 0.3, 1.0);
+        }
+      }
+    }
   }
 }

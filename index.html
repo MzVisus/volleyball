@@ -140,47 +140,58 @@
 
       <!-- Movable Reticle Assembly -->
       <div id="reticle-mover">
-        <!-- 1) TAPERED FOREARM RECEIVE RETICLE (Narrow front tip = stronger pop power, wider base = softer cushion!) -->
+        <!-- DUAL-LAYER GLOWING TIMING RING (White shrinking -> Dazzling Gold Pulse on Perfect!) -->
+        <svg id="timing-ring-svg" class="hidden" viewBox="0 0 260 260">
+          <circle id="timing-ring-guide" cx="130" cy="130" r="54" />
+          <circle id="timing-ring-outer" cx="130" cy="130" r="108" />
+          <circle id="timing-ring-inner" cx="130" cy="130" r="98" />
+        </svg>
+
+        <!-- 1) TAPERED FOREARM RECEIVE RETICLE (Bold Black-Outlined Anime Volleyball + Cross-Starburst Contact Point!) -->
         <div id="volleyball-reticle" class="bat-reticle tapered-receive">
           <svg class="tapered-bg-svg" viewBox="0 0 80 180" preserveAspectRatio="none">
             <defs>
               <linearGradient id="taperGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stop-color="rgba(250,204,21,0.42)" />
-                <stop offset="48%" stop-color="rgba(52,211,153,0.34)" />
-                <stop offset="100%" stop-color="rgba(56,189,248,0.20)" />
+                <stop offset="0%" stop-color="rgba(250,204,21,0.46)" />
+                <stop offset="48%" stop-color="rgba(52,211,153,0.36)" />
+                <stop offset="100%" stop-color="rgba(56,189,248,0.22)" />
               </linearGradient>
             </defs>
-            <!-- Tapered forearm platform: narrow front tip (top) widening to forearm base (bottom) -->
             <path class="taper-outline" d="M 27 8 Q 40 2 53 8 L 73 162 Q 40 176 7 162 Z" fill="url(#taperGrad)" />
-            <!-- Power zone divider lines -->
-            <line x1="21" y1="54" x2="59" y2="54" stroke="rgba(255,255,255,0.32)" stroke-dasharray="3 3" />
-            <line x1="14" y1="118" x2="66" y2="118" stroke="rgba(255,255,255,0.28)" stroke-dasharray="3 3" />
+            <line x1="21" y1="54" x2="59" y2="54" stroke="rgba(9,13,22,0.55)" stroke-width="2" stroke-dasharray="4 3" />
+            <line x1="14" y1="118" x2="66" y2="118" stroke="rgba(9,13,22,0.55)" stroke-width="2" stroke-dasharray="4 3" />
           </svg>
           <div class="bat-sweetspot">
             <svg viewBox="0 0 100 100" id="vball-svg">
               <defs>
-                <radialGradient id="vballGlow" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="rgba(255,255,255,0.28)" />
-                  <stop offset="75%" stop-color="rgba(255,255,255,0.1)" />
-                  <stop offset="100%" stop-color="rgba(52,211,153,0.45)" />
-                </radialGradient>
+                <clipPath id="vbClipRecv">
+                  <circle cx="50" cy="50" r="42" />
+                </clipPath>
               </defs>
-              <circle class="vb-outline" cx="50" cy="50" r="44" fill="url(#vballGlow)" />
-              <path class="vb-seam" d="M 14 26 Q 50 42 86 26" />
-              <path class="vb-seam" d="M 14 74 Q 50 58 86 74" />
-              <path class="vb-seam" d="M 50 6 Q 34 50 50 94" />
-              <path class="vb-seam" d="M 50 6 Q 66 50 50 94" />
-              <circle class="vb-center" cx="50" cy="50" r="4.5" />
+              <g clip-path="url(#vbClipRecv)" opacity="0.86">
+                <circle cx="50" cy="50" r="42" fill="#ffffff" />
+                <path d="M 4 12 Q 50 38 96 12 L 96 46 Q 50 66 4 46 Z" fill="#facc15" />
+                <path d="M 4 64 Q 50 48 96 64 L 96 96 L 4 96 Z" fill="#0284c7" />
+              </g>
+              <path class="vb-seam" d="M 12 24 Q 50 44 88 24" />
+              <path class="vb-seam" d="M 12 72 Q 50 54 88 72" />
+              <path class="vb-seam" d="M 50 8 Q 33 50 50 92" />
+              <path class="vb-seam" d="M 50 8 Q 67 50 50 92" />
+              <circle class="vb-outline" cx="50" cy="50" r="42" fill="none" />
+              <circle class="vb-center" cx="50" cy="50" r="5" />
             </svg>
           </div>
 
           <div id="contact-marker">
-            <div class="palm-core"></div>
-            <div class="palm-ring"></div>
+            <svg class="starburst-svg" viewBox="0 0 48 48">
+              <path class="star-cross-outer" d="M 24 1 L 27.5 20.5 L 47 24 L 27.5 27.5 L 24 47 L 20.5 27.5 L 1 24 L 20.5 20.5 Z" />
+              <path class="star-cross-diag" d="M 24 12 L 26.2 21.8 L 36 24 L 26.2 26.2 L 24 36 L 21.8 26.2 L 12 24 L 21.8 21.8 Z" transform="rotate(45 24 24)" />
+              <circle class="star-cross-core" cx="24" cy="24" r="3.6" />
+            </svg>
           </div>
         </div>
 
-        <!-- 2) RECTANGULAR DEPTH + SIDE-SPIN ATTACK RETICLE (Top = Deep ⬆ | Center = Sweet Spot ⚡ | Bottom = Steep Down ⬇) -->
+        <!-- 2) RECTANGULAR DEPTH + SIDE-SPIN ATTACK RETICLE (Anime Cel Volleyball + Cross-Starburst Cut Point!) -->
         <div id="attack-bat-reticle" class="hidden">
           <div class="attack-depth-band attack-depth-top">⬆ 深遠</div>
           <div class="attack-depth-band attack-depth-bot">⬇ 下打</div>
@@ -188,20 +199,33 @@
           <div class="arm-col arm-col-center">
             <div class="arm-sweetspot">
               <svg viewBox="0 0 100 100" class="arm-vball-svg">
-                <circle class="vb-outline" cx="50" cy="50" r="44" fill="rgba(250,204,21,0.24)" />
-                <path class="vb-seam" d="M 14 26 Q 50 42 86 26" />
-                <path class="vb-seam" d="M 14 74 Q 50 58 86 74" />
-                <path class="vb-seam" d="M 50 6 Q 34 50 50 94" />
-                <path class="vb-seam" d="M 50 6 Q 66 50 50 94" />
-                <circle class="vb-center" cx="50" cy="50" r="9" fill="rgba(250,204,21,0.55)" />
+                <defs>
+                  <clipPath id="vbClipAtk">
+                    <circle cx="50" cy="50" r="42" />
+                  </clipPath>
+                </defs>
+                <g clip-path="url(#vbClipAtk)" opacity="0.88">
+                  <circle cx="50" cy="50" r="42" fill="#ffffff" />
+                  <path d="M 4 10 Q 50 38 96 10 L 96 46 Q 50 66 4 46 Z" fill="#facc15" />
+                  <path d="M 4 64 Q 50 48 96 64 L 96 96 L 4 96 Z" fill="#0284c7" />
+                </g>
+                <path class="vb-seam" d="M 12 24 Q 50 44 88 24" />
+                <path class="vb-seam" d="M 12 72 Q 50 54 88 72" />
+                <path class="vb-seam" d="M 50 8 Q 33 50 50 92" />
+                <path class="vb-seam" d="M 50 8 Q 67 50 50 92" />
+                <circle class="vb-outline" cx="50" cy="50" r="42" fill="none" />
+                <circle class="vb-center" cx="50" cy="50" r="7" />
               </svg>
             </div>
           </div>
           <div class="arm-col arm-col-right"></div>
 
           <div id="attack-contact-marker">
-            <div class="palm-core"></div>
-            <div class="palm-ring"></div>
+            <svg class="starburst-svg" viewBox="0 0 48 48">
+              <path class="star-cross-outer" d="M 24 1 L 27.5 20.5 L 47 24 L 27.5 27.5 L 24 47 L 20.5 27.5 L 1 24 L 20.5 20.5 Z" />
+              <path class="star-cross-diag" d="M 24 12 L 26.2 21.8 L 36 24 L 26.2 26.2 L 24 36 L 21.8 26.2 L 12 24 L 21.8 21.8 Z" transform="rotate(45 24 24)" />
+              <circle class="star-cross-core" cx="24" cy="24" r="3.6" />
+            </svg>
           </div>
         </div>
 
