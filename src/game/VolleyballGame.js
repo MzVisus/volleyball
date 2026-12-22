@@ -61,7 +61,9 @@ export class VolleyballGame {
     this.aimBeacon = this._createAimBeacon();
 
     this.sparks = [];
+    this.floorDebris = [];
     this._initSparks();
+    this._initMangaSpeedLines();
 
     // Game State
     this.mode = 'menu';
@@ -88,8 +90,9 @@ export class VolleyballGame {
     this.lastTossCharge = 0.4;
     this.lastTossWasLeftClick = true; // +10 km/h faster-than-spike serve bonus applies ONLY to Left-Click toss!
 
-    // 75ms Impact Hitstop Wrist-Flick State (轉手腕變線!)
+    // 75ms Impact Hitstop Wrist-Flick State (轉手腕變線!) + 0.04s Perfect Spike Freeze Hitstop!
     this.wristPending = null; // { timer, accumDx, accumDy, timing, spin, contactPos }
+    this.hitstopTimer = 0;
 
     // HUD Element References
     this.hud = {
@@ -123,6 +126,8 @@ export class VolleyballGame {
       hitGrade: document.getElementById('hit-grade'),
       gradeText: document.getElementById('grade-text'),
       gradeDetail: document.getElementById('grade-detail'),
+      mangaLines: document.getElementById('manga-speed-lines'),
+      mangaSvg: document.getElementById('manga-speed-svg'),
     };
 
     this.toastTimer = 0;
@@ -175,19 +180,89 @@ export class VolleyballGame {
   }
 
   _initSparks() {
-    const geo = new THREE.SphereGeometry(0.04, 6, 6);
-    for (let i = 0; i < 32; i++) {
+    // 1. Sharp 4-Point Anime Starburst Sparks!
+    const starGeo = new THREE.OctahedronGeometry(0.062, 0);
+    for (let i = 0; i < 42; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: 0xfacc15,
         transparent: true,
         opacity: 0,
         blending: THREE.AdditiveBlending,
       });
-      const m = new THREE.Mesh(geo, mat);
+      const m = new THREE.Mesh(starGeo, mat);
       m.visible = false;
       this.scene.add(m);
-      this.sparks.push({ mesh: m, vel: new THREE.Vector3(), life: 0, maxLife: 0.42 });
+      this.sparks.push({ mesh: m, vel: new THREE.Vector3(), life: 0, maxLife: 0.42, isStar: i % 2 === 0 });
     }
+
+    // 2. Hardwood Floor Splinter / Debris Shards for Nail-the-Floor (釘地板) impacts!
+    const shardGeo = new THREE.BoxGeometry(0.14, 0.036, 0.052);
+    for (let i = 0; i < 28; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 3 === 0 ? 0x0b0f19 : i % 2 === 0 ? 0xf59e0b : 0xffedd5,
+        transparent: true,
+        opacity: 0,
+      });
+      const m = new THREE.Mesh(shardGeo, mat);
+      m.visible = false;
+      this.scene.add(m);
+      this.floorDebris.push({
+        mesh: m,
+        vel: new THREE.Vector3(),
+        rotVel: new THREE.Vector3(),
+        life: 0,
+        maxLife: 0.65,
+      });
+    }
+  }
+
+  // Generate crisp alternating Black-and-White Manga Speed-Line Spikes around screen edges!
+  _initMangaSpeedLines() {
+    const svg = this.hud?.mangaSvg || document.getElementById('manga-speed-svg');
+    if (!svg) return;
+    const ns = 'http://www.w3.org/2000/svg';
+    const cx = 800;
+    const cy = 450;
+    const outerR = 1120;
+    const spikeCount = 68;
+
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    for (let i = 0; i < spikeCount; i++) {
+      const ang = (i / spikeCount) * Math.PI * 2 + (i % 3) * 0.012;
+      const isBlack = i % 2 === 0;
+      const innerR = (isBlack ? 470 : 510) + ((i * 53) % 155);
+      const halfSpread = isBlack ? 0.022 : 0.015;
+
+      const xTip = cx + Math.cos(ang) * innerR;
+      const yTip = cy + Math.sin(ang) * innerR;
+      const xA = cx + Math.cos(ang - halfSpread) * outerR;
+      const yA = cy + Math.sin(ang - halfSpread) * outerR;
+      const xB = cx + Math.cos(ang + halfSpread) * outerR;
+      const yB = cy + Math.sin(ang + halfSpread) * outerR;
+
+      const poly = document.createElementNS(ns, 'polygon');
+      poly.setAttribute(
+        'points',
+        `${xTip.toFixed(1)},${yTip.toFixed(1)} ${xA.toFixed(1)},${yA.toFixed(1)} ${xB.toFixed(1)},${yB.toFixed(1)}`
+      );
+      poly.setAttribute('fill', isBlack ? 'rgba(8, 11, 18, 0.92)' : 'rgba(255, 255, 255, 0.88)');
+      svg.appendChild(poly);
+    }
+  }
+
+  _triggerMangaSpeedLines() {
+    const el = this.hud.mangaLines;
+    if (!el) return;
+    el.classList.remove('hidden', 'active');
+    // Force reflow so rapid consecutive flashes replay cleanly for full 0.25s!
+    void el.offsetWidth;
+    el.classList.add('active');
+    clearTimeout(this._mangaLineTimeout);
+    this._mangaLineTimeout = setTimeout(() => {
+      el.classList.add('hidden');
+      el.classList.remove('active');
+    }, 260);
   }
 
   _spawnSparks(pos, colorHex = 0xfacc15, count = 16) {
@@ -199,12 +274,31 @@ export class VolleyballGame {
         s.mesh.material.opacity = 1;
         s.mesh.visible = true;
         s.vel.set(
-          (Math.random() - 0.5) * 6.5,
-          (Math.random() - 0.15) * 5.8,
-          (Math.random() - 0.5) * 6.5
+          (Math.random() - 0.5) * 7.2,
+          (Math.random() - 0.05) * 6.8,
+          (Math.random() - 0.5) * 7.2
         );
-        s.maxLife = 0.32 + Math.random() * 0.24;
+        s.maxLife = 0.34 + Math.random() * 0.26;
         s.life = s.maxLife;
+        spawned++;
+        if (spawned >= count) break;
+      }
+    }
+  }
+
+  _spawnFloorSlamDebris(pos, count = 20) {
+    let spawned = 0;
+    for (const d of this.floorDebris) {
+      if (d.life <= 0) {
+        const ang = Math.random() * Math.PI * 2;
+        const horiz = 2.6 + Math.random() * 5.6;
+        d.mesh.position.set(pos.x + (Math.random() - 0.5) * 0.25, 0.08, pos.z + (Math.random() - 0.5) * 0.25);
+        d.vel.set(Math.cos(ang) * horiz, 3.8 + Math.random() * 5.2, Math.sin(ang) * horiz);
+        d.rotVel.set((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18);
+        d.mesh.material.opacity = 1;
+        d.mesh.visible = true;
+        d.maxLife = 0.52 + Math.random() * 0.34;
+        d.life = d.maxLife;
         spawned++;
         if (spawned >= count) break;
       }
@@ -287,7 +381,9 @@ export class VolleyballGame {
       this.player.triggerShake(amp, dur, pitchKick);
       if (isSpikeSlam || spdFactor > 0.85) {
         this.fovPunch = Math.max(this.fovPunch, (1.2 + spdFactor * 1.6) * distAtten);
-        this._spawnSparks(impactPos, isSpikeSlam ? 0xfacc15 : 0x38bdf8, isSpikeSlam ? 26 : 12);
+        this._spawnSparks(impactPos, isSpikeSlam ? 0xff6b00 : 0x38bdf8, isSpikeSlam ? 26 : 12);
+        this._spawnSparks(impactPos, 0xffffff, isSpikeSlam ? 12 : 4);
+        this._spawnFloorSlamDebris(impactPos, isSpikeSlam ? 22 : 8);
       }
     };
 
@@ -784,13 +880,28 @@ export class VolleyballGame {
       -totalTopSpin * spinBoost
     );
 
-    const trailColor = wristDir !== 0 ? 0xfacc15 : wristDown ? 0xf43f5e : spin.colorHex;
+    const isPerfectSpike = timing.grade === 'perfect';
+    const trailColor = isPerfectSpike
+      ? 0xff5200
+      : wristDir !== 0
+      ? 0xfacc15
+      : wristDown
+      ? 0xf43f5e
+      : spin.colorHex;
 
     this.playerTouchCooldown = 0.45;
     this.ball.lastTouchTeam = 'player';
     this.ball.lastTouchRole = 'spike';
     this._registerTouch('player', 'spike');
-    this.ball.launch(vel, omega, trailColor, 'spike');
+    this.ball.launch(vel, omega, trailColor, 'spike', isPerfectSpike);
+
+    // 0.04s Anime Impact Hitstop + 0.25s Black-and-White Manga Speed Lines on Perfect Spike!
+    if (isPerfectSpike) {
+      this.hitstopTimer = 0.04;
+      this._triggerMangaSpeedLines();
+      this._spawnSparks(this.ball.pos, 0xff5200, 18);
+      this._spawnSparks(this.ball.pos, 0xffffff, 10);
+    }
 
     const approachTag = this.player.jumpApproachRatio > 0.45 ? ' +助跑' : '';
     const finalSpinInfo = {
@@ -916,13 +1027,18 @@ export class VolleyballGame {
       this._clampFloatVelocity(vel, 11.5, 15.32);
     }
 
+    const isPerfectPowerServe = shotKind === 'power' && timing.grade === 'perfect' && isJumpServe;
     this.phase = 'RALLY';
     this.activeTeamSide = 'player';
     this.teamTouches = 3;
     this.playerTouchCooldown = 0.45;
     this.ball.lastTouchTeam = 'player';
     this.ball.lastTouchRole = 'serve';
-    this.ball.launch(vel, omega, trailHex, ballShotType);
+    this.ball.launch(vel, omega, isPerfectPowerServe ? 0xff5200 : trailHex, ballShotType, isPerfectPowerServe);
+    if (isPerfectPowerServe) {
+      this.hitstopTimer = 0.04;
+      this._triggerMangaSpeedLines();
+    }
     if (shotKind === 'float') {
       const traitTag =
         this.ball.floatTrait === 'rise'
@@ -1426,6 +1542,8 @@ export class VolleyballGame {
       this.audio.playHit('block', res.audioQuality, 0);
       if (res.isCleanStuff) {
         this.audio.playCheer(true, true);
+        this.hitstopTimer = 0.04;
+        this._triggerMangaSpeedLines();
       } else if (res.kind === 'head' || res.kind === 'outside_hand') {
         this.audio.playCrowdGasp();
       }
@@ -1753,6 +1871,14 @@ export class VolleyballGame {
       if (this.mineTimer === 0) this.hud.tactic5.classList.remove('active');
     }
 
+    // 0.04s Perfect Impact Hitstop (ball & AI freeze dramatically while camera shakes & sparks burst!)
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      this.player._syncCamera(dt);
+      this._updateSparks(dt);
+      return;
+    }
+
     // 65ms Impact Hitstop for Last-Millisecond Wrist Flick (Camera STILL syncs smoothly so it NEVER freezes!)
     if (this.wristPending) {
       this.wristPending.timer -= dt;
@@ -1978,7 +2104,36 @@ export class VolleyballGame {
           s.mesh.position.addScaledVector(s.vel, dt);
           const frac = s.life / s.maxLife;
           s.mesh.material.opacity = frac;
-          s.mesh.scale.setScalar(0.5 + frac * 0.9);
+          if (s.isStar) {
+            // Elongated manga starburst flash!
+            s.mesh.scale.set(0.45 + frac * 0.65, 1.1 + frac * 2.1, 0.45 + frac * 0.65);
+            s.mesh.rotation.y += dt * 9;
+          } else {
+            s.mesh.scale.setScalar(0.5 + frac * 0.95);
+          }
+        }
+      }
+    }
+
+    for (const d of this.floorDebris) {
+      if (d.life > 0) {
+        d.life -= dt;
+        if (d.life <= 0) {
+          d.mesh.visible = false;
+        } else {
+          d.vel.y -= 13.5 * dt;
+          d.mesh.position.addScaledVector(d.vel, dt);
+          if (d.mesh.position.y < 0.03) {
+            d.mesh.position.y = 0.03;
+            d.vel.y = Math.abs(d.vel.y) * 0.42;
+            d.vel.x *= 0.72;
+            d.vel.z *= 0.72;
+          }
+          d.mesh.rotation.x += d.rotVel.x * dt;
+          d.mesh.rotation.y += d.rotVel.y * dt;
+          d.mesh.rotation.z += d.rotVel.z * dt;
+          const frac = d.life / d.maxLife;
+          d.mesh.material.opacity = Math.min(1, frac * 1.4);
         }
       }
     }

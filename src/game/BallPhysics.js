@@ -52,6 +52,73 @@ function createVolleyballTexture() {
   return tex;
 }
 
+// Procedural Anime Floor Crack + Manga Impact Starburst Decal Texture!
+function createFloorCrackTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 512, 512);
+  const cx = 256;
+  const cy = 256;
+
+  // Bright warm anime starburst flash core
+  const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, 175);
+  grad.addColorStop(0, 'rgba(255, 250, 210, 0.95)');
+  grad.addColorStop(0.28, 'rgba(255, 138, 0, 0.68)');
+  grad.addColorStop(0.65, 'rgba(255, 59, 0, 0.22)');
+  grad.addColorStop(1, 'rgba(255, 59, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 175, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Sharp jagged black anime floor cracks radiating from impact center
+  ctx.strokeStyle = 'rgba(10, 14, 24, 0.94)';
+  ctx.lineCap = 'round';
+  const crackCount = 11;
+  for (let i = 0; i < crackCount; i++) {
+    const baseAng = (i / crackCount) * Math.PI * 2 + (i % 2) * 0.14;
+    const len = 135 + ((i * 47) % 95);
+    ctx.lineWidth = i % 2 === 0 ? 7 : 4.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    let px = cx;
+    let py = cy;
+    const segs = 4;
+    for (let s = 1; s <= segs; s++) {
+      const r = (len * s) / segs;
+      const jitter = (s % 2 === 0 ? 1 : -1) * 0.16;
+      px = cx + Math.cos(baseAng + jitter) * r;
+      py = cy + Math.sin(baseAng + jitter) * r;
+      ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // Fine white highlight edge along major cracks for comic pop
+    if (i % 2 === 0) {
+      ctx.strokeStyle = 'rgba(255, 248, 220, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + 2, cy + 2);
+      ctx.lineTo(cx + Math.cos(baseAng) * (len * 0.62), cy + Math.sin(baseAng) * (len * 0.62));
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(10, 14, 24, 0.94)';
+    }
+  }
+
+  // Impact crater core ring
+  ctx.strokeStyle = 'rgba(10, 14, 24, 0.9)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 38, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class BallPhysics {
   constructor(scene, audio) {
     this.scene = scene;
@@ -73,7 +140,11 @@ export class BallPhysics {
     this.floatLaunchZ = 0;
     this.netTouchedThisFlight = false;
     this.floorBounced = false;
-    this.trailColor = new THREE.Color(0x38bdf8);
+    this.trailColor = new THREE.Color(0xffffff);
+    this.trailStyle = 'pass'; // 'pass' | 'spin' | 'float' | 'perfect_fire'
+    this.trailSpinHex = 0x38bdf8;
+    this.trailPower = 1.0;
+    this.trailAnimTime = 0;
 
     // 3D Cel-Shaded Anime Volleyball + Crisp Black Inverted-Hull Ink Outline!
     const geo = new THREE.SphereGeometry(PHYSICS.BALL_RADIUS, 28, 20);
@@ -150,12 +221,24 @@ export class BallPhysics {
     this.landingDot.visible = false;
     scene.add(this.landingDot);
 
-    // === 1. Volumetric Glowing Tapered 3D Ribbon Trail (extra vivid for receives & spikes!) ===
-    this.trailCount = 42;
+    // === 1. Multi-Layer Anime Dynamic Trail Renderer ===
+    // - ribbonH / ribbonV: Core glowing trail (white airflow -> electric/gold spin -> blazing orange-red flame!)
+    // - helixRibbon: 3D spiral vortex ribbon for cut-shots (side-spin / topspin) & fiery spikes!
+    // - mangaInkA / mangaInkB: Pure jet-black NormalBlending comic speed-lines interwoven with Perfect Spike flames!
+    this.trailCount = 44;
     this.trailHistory = [];
-    this.ribbonH = this._createRibbonMesh();
-    this.ribbonV = this._createRibbonMesh();
-    scene.add(this.ribbonH.mesh, this.ribbonV.mesh);
+    this.ribbonH = this._createRibbonMesh(THREE.AdditiveBlending, 0.92);
+    this.ribbonV = this._createRibbonMesh(THREE.AdditiveBlending, 0.92);
+    this.helixRibbon = this._createRibbonMesh(THREE.AdditiveBlending, 0.95);
+    this.mangaInkA = this._createRibbonMesh(THREE.NormalBlending, 0.94);
+    this.mangaInkB = this._createRibbonMesh(THREE.NormalBlending, 0.94);
+    scene.add(
+      this.ribbonH.mesh,
+      this.ribbonV.mesh,
+      this.helixRibbon.mesh,
+      this.mangaInkA.mesh,
+      this.mangaInkB.mesh
+    );
 
     // === 2. Glowing Predicted Trajectory Arc Beads (larger & brighter for receive readability!) ===
     this.arcBeadCount = 22;
@@ -207,6 +290,49 @@ export class BallPhysics {
     this.shockRing.visible = false;
     scene.add(this.shockRing);
     this.shockTimer = 0;
+
+    // === 3b. Horizontal Floor-Slam Shockwave Rings + Anime Floor Crack Decal (釘地板衝擊波＋裂紋!) ===
+    this.floorShockGroup = new THREE.Group();
+    const fOuterMat = new THREE.MeshBasicMaterial({
+      color: 0xff6b00,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.floorShockOuter = new THREE.Mesh(new THREE.RingGeometry(0.24, 0.42, 36), fOuterMat);
+    this.floorShockOuter.rotation.x = -Math.PI / 2;
+    this.floorShockOuter.position.y = 0.025;
+
+    const fInnerMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.floorShockInner = new THREE.Mesh(new THREE.RingGeometry(0.10, 0.22, 32), fInnerMat);
+    this.floorShockInner.rotation.x = -Math.PI / 2;
+    this.floorShockInner.position.y = 0.028;
+
+    const crackMat = new THREE.MeshBasicMaterial({
+      map: createFloorCrackTexture(),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.floorCrackMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.95, 1.95), crackMat);
+    this.floorCrackMesh.rotation.x = -Math.PI / 2;
+    this.floorCrackMesh.position.y = 0.021;
+
+    this.floorShockGroup.add(this.floorCrackMesh, this.floorShockOuter, this.floorShockInner);
+    this.floorShockGroup.visible = false;
+    scene.add(this.floorShockGroup);
+    this.floorShockTimer = 0;
+    this.floorCrackTimer = 0;
+    this.floorSlamScale = 1.0;
 
     // === 4. 3D Floating Rectangular Strike-Point Frame (Top = Deep ⬆, Bottom = Steep Down ⬇!) ===
     this.strikePointHalo = new THREE.Group();
@@ -268,7 +394,7 @@ export class BallPhysics {
     this.onNetHit = null;
   }
 
-  _createRibbonMesh() {
+  _createRibbonMesh(blending = THREE.AdditiveBlending, opacity = 0.92) {
     const vertCount = this.trailCount * 2;
     const positions = new Float32Array(vertCount * 3);
     const colors = new Float32Array(vertCount * 3);
@@ -288,14 +414,30 @@ export class BallPhysics {
     const mat = new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.92,
+      opacity,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      blending,
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
     return { mesh, positions, colors };
+  }
+
+  triggerFloorSlamVFX(impactPos, impactSpeed = 14, isSpikeSlam = true) {
+    this.floorShockGroup.position.set(impactPos.x, 0, impactPos.z);
+    this.floorShockGroup.visible = true;
+    this.floorSlamScale = THREE.MathUtils.clamp((impactSpeed - 6.0) / 11.0, 0.55, 1.75) * (isSpikeSlam ? 1.25 : 0.78);
+    this.floorShockTimer = 0.52;
+    this.floorCrackTimer = isSpikeSlam ? 1.45 : 0.75;
+    this.floorCrackMesh.rotation.z = Math.random() * Math.PI * 2;
+    this.floorCrackMesh.scale.setScalar(0.85 * this.floorSlamScale);
+    this.floorShockOuter.material.color.setHex(isSpikeSlam ? 0xff5a00 : 0x38bdf8);
+    this.floorShockOuter.scale.setScalar(0.8);
+    this.floorShockInner.scale.setScalar(0.8);
+    this.floorShockOuter.material.opacity = 0.98;
+    this.floorShockInner.material.opacity = 1.0;
+    this.floorCrackMesh.material.opacity = isSpikeSlam ? 0.96 : 0.55;
   }
 
   triggerImpactWave(colorHex = 0xfacc15, dir = null) {
@@ -324,7 +466,12 @@ export class BallPhysics {
     this.floatVertBias = 0;
     this.floatTrait = 'sway';
     this.shotType = 'normal';
+    this.trailStyle = 'pass';
+    this.trailColor.setHex(0xffffff);
     this.trailHistory = [];
+    this.floorShockGroup.visible = false;
+    this.floorShockTimer = 0;
+    this.floorCrackTimer = 0;
     this.arcBeads.forEach((b) => (b.visible = false));
     this.serveArcBeads.forEach((b) => (b.visible = false));
     this.strikePointHalo.visible = false;
@@ -379,7 +526,7 @@ export class BallPhysics {
     return { apexPos, landPos, totalT };
   }
 
-  launch(vel, omega = null, colorHex = 0x38bdf8, shotType = 'normal') {
+  launch(vel, omega = null, colorHex = 0x38bdf8, shotType = 'normal', isPerfectPower = false) {
     this.heldBy = null;
     this.active = true;
     this.vel.copy(vel);
@@ -411,9 +558,37 @@ export class BallPhysics {
       this.omega.set(0, 0, 0);
     }
     this.netTouchedThisFlight = false;
-    this.trailColor.setHex(colorHex);
+
+    // Classify Dynamic Anime Trail Style from spin speed & strike power!
+    const spinMag = this.omega.length();
+    const launchSpd = this.vel.length();
+    this.trailPower = THREE.MathUtils.clamp((launchSpd - 6.0) / 14.0, 0.35, 1.65);
+
+    if (isPerfectPower || (shotType === 'spike' && launchSpd >= 19.8)) {
+      // PERFECT POWER SPIKE: Blazing orange-red flame + interwoven black manga speed lines!
+      this.trailStyle = 'perfect_fire';
+      this.trailColor.setHex(0xff5200);
+      this.trailSpinHex = 0xfacc15;
+    } else if (shotType === 'float') {
+      this.trailStyle = 'float';
+      this.trailColor.setHex(0xc084fc);
+      this.trailSpinHex = 0xe9d5ff;
+    } else if (spinMag >= 7.5 || shotType === 'spike') {
+      // SPIN / CUT SHOT: Electric Blue (side-spin) or Golden-Yellow (topspin/wrist cut) spiral airflow!
+      this.trailStyle = 'spin';
+      const isSideCut = Math.abs(this.omega.y) > Math.abs(this.omega.x) * 0.95;
+      const spinCol = isSideCut ? 0x00d4ff : 0xfacc15;
+      this.trailColor.setHex(spinCol);
+      this.trailSpinHex = isSideCut ? 0x38bdf8 : 0xfef08a;
+    } else {
+      // ORDINARY PASS / SET / RECEIVE: Crisp white translucent airflow lines!
+      this.trailStyle = 'pass';
+      this.trailColor.setHex(0xf8fafc);
+      this.trailSpinHex = 0xffffff;
+    }
+
     this.auraMesh.material.color.copy(this.trailColor);
-    this.triggerImpactWave(colorHex, vel);
+    this.triggerImpactWave(this.trailColor.getHex(), vel);
     this.updateLandingPrediction();
   }
 
@@ -552,13 +727,33 @@ export class BallPhysics {
   }
 
   step(dt) {
-    // Animate shockwave ring even when ball is paused
+    this.trailAnimTime += dt;
+
+    // Animate impact shockwave ring & horizontal floor-slam shockwave/crack even when ball is paused!
     if (this.shockTimer > 0) {
       this.shockTimer = Math.max(0, this.shockTimer - dt);
       const p = 1 - this.shockTimer / 0.32;
       this.shockRing.scale.setScalar(1 + p * 4.2);
       this.shockRing.material.opacity = (1 - p) * 0.9;
       if (this.shockTimer <= 0) this.shockRing.visible = false;
+    }
+    if (this.floorShockTimer > 0) {
+      this.floorShockTimer = Math.max(0, this.floorShockTimer - dt);
+      const p = 1 - this.floorShockTimer / 0.52;
+      const easeOut = 1 - Math.pow(1 - p, 3);
+      this.floorShockOuter.scale.setScalar((0.8 + easeOut * 5.8) * this.floorSlamScale);
+      this.floorShockInner.scale.setScalar((0.7 + easeOut * 4.2) * this.floorSlamScale);
+      this.floorShockOuter.material.opacity = (1 - p) * 0.96;
+      this.floorShockInner.material.opacity = Math.max(0, (1 - p * 1.35)) * 1.0;
+    }
+    if (this.floorCrackTimer > 0) {
+      this.floorCrackTimer = Math.max(0, this.floorCrackTimer - dt);
+      const fadeStart = 0.55;
+      const frac = this.floorCrackTimer < fadeStart ? this.floorCrackTimer / fadeStart : 1.0;
+      this.floorCrackMesh.material.opacity = frac * 0.94;
+      if (this.floorCrackTimer <= 0 && this.floorShockTimer <= 0) {
+        this.floorShockGroup.visible = false;
+      }
     }
 
     if (!this.active || this.heldBy) {
@@ -684,6 +879,7 @@ export class BallPhysics {
           this.vel.z *= carryBoost;
           this.omega.multiplyScalar(0.8);
           this.triggerImpactWave(this.trailColor.getHex(), new THREE.Vector3(0, 1, 0));
+          this.triggerFloorSlamVFX(impactPos, preSpeed, true);
         } else {
           // Lively rebound on normal balls & subsequent bounces
           const speedRest = THREE.MathUtils.clamp(PHYSICS.FLOOR_RESTITUTION + preSpeed * 0.012, 0.72, 0.94);
@@ -691,6 +887,9 @@ export class BallPhysics {
           this.vel.x *= 0.90;
           this.vel.z *= 0.90;
           this.omega.multiplyScalar(0.7);
+          if (wasFirstBounce && preSpeed > 5.5) {
+            this.triggerFloorSlamVFX(impactPos, preSpeed, false);
+          }
         }
 
         if (preVy > 0.65 || preSpeed > 2.4) {
@@ -839,7 +1038,8 @@ export class BallPhysics {
 
   _updateRibbon(ribbon, widthAxis) {
     const hist = this.trailHistory;
-    const show = this.active && hist.length > 2 && this.vel.length() > 2.2;
+    const spd = this.vel.length();
+    const show = this.active && hist.length > 2 && spd > 2.0;
     ribbon.mesh.visible = show;
     if (!show) return;
 
@@ -847,18 +1047,40 @@ export class BallPhysics {
     const colAttr = ribbon.mesh.geometry.attributes.color;
     const pArr = ribbon.positions;
     const cArr = ribbon.colors;
+
+    const spinMag = this.omega.length();
+    const style = this.trailStyle;
+    const powerScale = THREE.MathUtils.clamp(spd / 12.0 + spinMag * 0.014, 0.75, 1.95);
+
+    // Width & Opacity strictly reflect shot style, strike power, and spin speed!
+    let maxHalfW = 0.072 * Math.min(1.2, powerScale);
+    if (style === 'perfect_fire') {
+      maxHalfW = 0.23 * Math.min(1.45, powerScale);
+      ribbon.mesh.material.opacity = 0.96;
+    } else if (style === 'spin') {
+      maxHalfW = 0.145 * Math.min(1.45, powerScale);
+      ribbon.mesh.material.opacity = 0.90;
+    } else if (style === 'float') {
+      maxHalfW = 0.115 * Math.min(1.25, powerScale);
+      ribbon.mesh.material.opacity = 0.80;
+    } else {
+      // Ordinary pass: sleek white translucent airflow!
+      ribbon.mesh.material.opacity = 0.56;
+    }
+
     const r = this.trailColor.r;
     const g = this.trailColor.g;
     const b = this.trailColor.b;
 
-    // Extra vivid volumetric ribbon even on slower receive/pass arcs!
-    const speedBoost = THREE.MathUtils.clamp(this.vel.length() / 10.5, 1.0, 1.7);
-    const maxHalfW = 0.16 * speedBoost;
-
     for (let i = 0; i < this.trailCount; i++) {
       const pt = hist[i] || hist[hist.length - 1];
       const frac = 1 - i / (this.trailCount - 1);
-      const halfW = maxHalfW * Math.pow(frac, 1.0);
+      // Fiery jagged flame flicker on Perfect Power Spikes!
+      const flameFlutter =
+        style === 'perfect_fire'
+          ? 1.0 + Math.sin(i * 0.9 - this.trailAnimTime * 38.0) * 0.24
+          : 1.0;
+      const halfW = maxHalfW * Math.pow(frac, 1.05) * flameFlutter;
 
       const vIdx = i * 6;
       pArr[vIdx] = pt.x - widthAxis.x * halfW;
@@ -869,18 +1091,140 @@ export class BallPhysics {
       pArr[vIdx + 4] = pt.y + widthAxis.y * halfW;
       pArr[vIdx + 5] = pt.z + widthAxis.z * halfW;
 
-      // Bright luminous core fading smoothly along the entire arc
-      const intensity = Math.pow(frac, 1.05);
-      const whiteMix = Math.pow(frac, 3.0) * 0.45;
-      const cr = Math.min(1, r * intensity + whiteMix);
-      const cg = Math.min(1, g * intensity + whiteMix);
-      const cb = Math.min(1, b * intensity + whiteMix);
+      let cr, cg, cb;
+      if (style === 'perfect_fire') {
+        // Hot yellow-white core near ball -> blazing orange-red flame tail!
+        const inten = Math.pow(frac, 0.9);
+        cr = Math.min(1, inten * 1.25);
+        cg = Math.min(1, Math.pow(frac, 1.75) * 0.92 + Math.pow(frac, 4.0) * 0.35);
+        cb = Math.min(1, Math.pow(frac, 4.2) * 0.72);
+      } else if (style === 'pass') {
+        // Pure crisp translucent white airflow
+        const inten = Math.pow(frac, 1.25) * 0.92;
+        cr = inten;
+        cg = inten;
+        cb = inten;
+      } else {
+        const inten = Math.pow(frac, 1.05);
+        const whiteMix = Math.pow(frac, 3.0) * 0.45;
+        cr = Math.min(1, r * inten + whiteMix);
+        cg = Math.min(1, g * inten + whiteMix);
+        cb = Math.min(1, b * inten + whiteMix);
+      }
       cArr[vIdx] = cr;
       cArr[vIdx + 1] = cg;
       cArr[vIdx + 2] = cb;
       cArr[vIdx + 3] = cr;
       cArr[vIdx + 4] = cg;
       cArr[vIdx + 5] = cb;
+    }
+
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+  }
+
+  // 3D Spiral Airflow Vortex Ribbon for Spin/Cut shots (electric blue / gold) & fiery spikes!
+  _updateHelixRibbon(right, up) {
+    const hist = this.trailHistory;
+    const style = this.trailStyle;
+    const show =
+      this.active &&
+      hist.length > 3 &&
+      this.vel.length() > 3.5 &&
+      (style === 'spin' || style === 'perfect_fire' || style === 'float');
+    this.helixRibbon.mesh.visible = show;
+    if (!show) return;
+
+    const posAttr = this.helixRibbon.mesh.geometry.attributes.position;
+    const colAttr = this.helixRibbon.mesh.geometry.attributes.color;
+    const pArr = this.helixRibbon.positions;
+    const cArr = this.helixRibbon.colors;
+
+    const col = new THREE.Color(this.trailSpinHex);
+    const spinMag = Math.max(8, this.omega.length());
+    const spiralFreq = style === 'float' ? 0.42 : THREE.MathUtils.clamp(0.45 + spinMag * 0.022, 0.55, 1.25);
+    const maxRadius = style === 'perfect_fire' ? 0.24 : style === 'spin' ? 0.19 : 0.13;
+    const maxW = style === 'perfect_fire' ? 0.068 : 0.048;
+
+    for (let i = 0; i < this.trailCount; i++) {
+      const pt = hist[i] || hist[hist.length - 1];
+      const frac = 1 - i / (this.trailCount - 1);
+      const ang = i * spiralFreq - this.trailAnimTime * 22.0;
+      const rad = maxRadius * Math.pow(frac, 0.72);
+      const cx = pt.x + (right.x * Math.cos(ang) + up.x * Math.sin(ang)) * rad;
+      const cy = pt.y + (right.y * Math.cos(ang) + up.y * Math.sin(ang)) * rad;
+      const cz = pt.z + (right.z * Math.cos(ang) + up.z * Math.sin(ang)) * rad;
+
+      // Tangent radial width axis
+      const tx = -right.x * Math.sin(ang) + up.x * Math.cos(ang);
+      const ty = -right.y * Math.sin(ang) + up.y * Math.cos(ang);
+      const tz = -right.z * Math.sin(ang) + up.z * Math.cos(ang);
+      const halfW = maxW * Math.pow(frac, 0.9);
+
+      const vIdx = i * 6;
+      pArr[vIdx] = cx - tx * halfW;
+      pArr[vIdx + 1] = cy - ty * halfW;
+      pArr[vIdx + 2] = cz - tz * halfW;
+      pArr[vIdx + 3] = cx + tx * halfW;
+      pArr[vIdx + 4] = cy + ty * halfW;
+      pArr[vIdx + 5] = cz + tz * halfW;
+
+      const inten = Math.pow(frac, 1.0);
+      cArr[vIdx] = col.r * inten;
+      cArr[vIdx + 1] = col.g * inten;
+      cArr[vIdx + 2] = col.b * inten;
+      cArr[vIdx + 3] = col.r * inten;
+      cArr[vIdx + 4] = col.g * inten;
+      cArr[vIdx + 5] = col.b * inten;
+    }
+
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+  }
+
+  // Jet-Black Manga Ink Speed-Line Ribbons interwoven with the Fiery Perfect Spike trail!
+  _updateMangaInkRibbon(ribbon, right, up, phaseOffset) {
+    const hist = this.trailHistory;
+    const show =
+      this.active &&
+      hist.length > 3 &&
+      this.vel.length() > 5.0 &&
+      this.trailStyle === 'perfect_fire';
+    ribbon.mesh.visible = show;
+    if (!show) return;
+
+    const posAttr = ribbon.mesh.geometry.attributes.position;
+    const colAttr = ribbon.mesh.geometry.attributes.color;
+    const pArr = ribbon.positions;
+    const cArr = ribbon.colors;
+
+    for (let i = 0; i < this.trailCount; i++) {
+      const pt = hist[i] || hist[hist.length - 1];
+      const frac = 1 - i / (this.trailCount - 1);
+      const ang = i * 0.52 + phaseOffset - this.trailAnimTime * 26.0;
+      const rad = (0.14 + Math.sin(i * 1.4 + phaseOffset) * 0.05) * Math.pow(frac, 0.65);
+
+      const cx = pt.x + (right.x * Math.cos(ang) + up.x * Math.sin(ang)) * rad;
+      const cy = pt.y + (right.y * Math.cos(ang) + up.y * Math.sin(ang)) * rad;
+      const cz = pt.z + (right.z * Math.cos(ang) + up.z * Math.sin(ang)) * rad;
+
+      // Sharp jagged comic ink width
+      const halfW = 0.052 * Math.pow(frac, 0.85) * (0.7 + 0.45 * Math.abs(Math.sin(i * 1.9 + phaseOffset)));
+      const vIdx = i * 6;
+      pArr[vIdx] = cx - up.x * halfW;
+      pArr[vIdx + 1] = cy - up.y * halfW;
+      pArr[vIdx + 2] = cz - up.z * halfW;
+      pArr[vIdx + 3] = cx + up.x * halfW;
+      pArr[vIdx + 4] = cy + up.y * halfW;
+      pArr[vIdx + 5] = cz + up.z * halfW;
+
+      // Deep jet-black comic ink color!
+      cArr[vIdx] = 0.04;
+      cArr[vIdx + 1] = 0.05;
+      cArr[vIdx + 2] = 0.09;
+      cArr[vIdx + 3] = 0.04;
+      cArr[vIdx + 4] = 0.05;
+      cArr[vIdx + 5] = 0.09;
     }
 
     posAttr.needsUpdate = true;
@@ -894,12 +1238,13 @@ export class BallPhysics {
     this.shadowMesh.scale.setScalar(heightScale);
     this.shadowMesh.material.opacity = THREE.MathUtils.clamp(0.46 - this.pos.y * 0.05, 0.1, 0.46);
 
-    // Aura intensity pulses with spin/speed
+    // Aura intensity pulses with spin/speed (blazes hotter on Perfect Power Spikes!)
     const spinMag = this.omega.length();
     this.auraMesh.visible = this.active && !this.heldBy;
-    this.auraMesh.material.opacity = THREE.MathUtils.clamp(0.18 + spinMag * 0.012, 0.18, 0.48);
+    const baseAura = this.trailStyle === 'perfect_fire' ? 0.42 : this.trailStyle === 'pass' ? 0.12 : 0.22;
+    this.auraMesh.material.opacity = THREE.MathUtils.clamp(baseAura + spinMag * 0.012, 0.12, 0.56);
 
-    // Crossed horizontal & vertical glowing volumetric ribbons!
+    // Crossed volumetric ribbons + 3D Spin Helix + Interwoven Black Manga Ink Speed Lines!
     const dir = this.vel.lengthSq() > 0.05 ? this.vel.clone().normalize() : new THREE.Vector3(0, 0, -1);
     const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0));
     if (right.lengthSq() < 0.001) right.set(1, 0, 0);
@@ -908,5 +1253,8 @@ export class BallPhysics {
 
     this._updateRibbon(this.ribbonH, right);
     this._updateRibbon(this.ribbonV, up);
+    this._updateHelixRibbon(right, up);
+    this._updateMangaInkRibbon(this.mangaInkA, right, up, 0.0);
+    this._updateMangaInkRibbon(this.mangaInkB, right, up, Math.PI);
   }
 }
