@@ -807,6 +807,8 @@ export class AIController {
     const isBackRow = effectiveTactic === TACTICS.BACK_ROW;
 
     // 1. Base target coordinates BEFORE distance-scaled random scatter
+    // Front-row sets randomize smoothly between tight-to-net (貼網 ~0.28–0.32m) and current off-net distance (~0.95–1.12m)!
+    const tightMix = Math.random(); // 0 = tight-net (貼網), 1 = current normal set distance
     let baseX, baseZ, baseY, baseT, trailHex;
     if (isBackRow) {
       baseX = THREE.MathUtils.clamp(playerPos ? playerPos.x * 0.55 : -0.6, -2.4, 1.6);
@@ -816,21 +818,21 @@ export class AIController {
       trailHex = 0xc084fc;
     } else if (isQuick) {
       baseX = -1.05;
-      baseZ = 0.95;
+      baseZ = THREE.MathUtils.lerp(0.28, 0.95, tightMix);
       baseY = 3.18;
       baseT = 1.08;
       trailHex = 0xfacc15;
     } else if (isFlat) {
       // Front-row Outside Hitter ("大砲") Flat Set: pushed further outside so landing spot goes outside the sideline!
       baseX = -4.22;
-      baseZ = 1.02;
+      baseZ = THREE.MathUtils.lerp(0.30, 1.02, tightMix);
       baseY = 3.26;
       baseT = 1.42;
       trailHex = 0x2dd4bf;
     } else {
       // Front-row Outside Hitter ("大砲") High Set: pushed further outside so landing spot goes outside the sideline!
       baseX = -4.18;
-      baseZ = 1.10;
+      baseZ = THREE.MathUtils.lerp(0.32, 1.12, tightMix);
       baseY = forceHighCorrection ? 3.54 : 3.38;
       baseT = forceHighCorrection ? 2.04 : 1.88;
       trailHex = forceHighCorrection ? 0xf59e0b : 0x38bdf8;
@@ -868,21 +870,23 @@ export class AIController {
       flightTime = THREE.MathUtils.clamp(baseT + randT, 1.85, 2.45);
     } else if (isQuick) {
       attackX = THREE.MathUtils.clamp(baseX + randX * 0.78, -2.35, 0.45);
-      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.58, 0.62, 1.55);
+      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.35, 0.22, 1.32);
       attackY = THREE.MathUtils.clamp(baseY + randY * 0.65, 2.82, 3.35);
       flightTime = THREE.MathUtils.clamp(baseT + randT * 0.55, 0.92, 1.28);
     } else if (isFlat) {
       attackX = THREE.MathUtils.clamp(baseX + randX * 0.75, -4.75, -3.55);
-      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.72, 0.68, 1.72);
+      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.42, 0.24, 1.45);
       attackY = THREE.MathUtils.clamp(baseY + randY * 0.75, 2.95, 3.65);
       flightTime = THREE.MathUtils.clamp(baseT + randT * 0.7, 1.22, 1.68);
     } else {
       attackX = THREE.MathUtils.clamp(baseX + randX * 0.85, -4.85, -3.45);
-      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.85, 0.68, 2.05);
+      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.48, 0.24, 1.68);
       attackY = THREE.MathUtils.clamp(baseY + randY * 0.85, 3.05, 3.92);
       flightTime = THREE.MathUtils.clamp(baseT + randT * 0.85, 1.62, 2.32);
     }
 
+    const isTightSet = !isBackRow && attackZ <= 0.48;
+    const tightPrefix = isTightSet ? '貼網' : '';
     const jumpPrefix = isJumpSetting ? '跳舉' : '';
     const calloutText =
       actor === this.libero
@@ -894,10 +898,10 @@ export class AIController {
           ? `${jumpPrefix}後排偏前過線！🚀`
           : `${jumpPrefix}後排慢高球！🚀`
         : isQuick
-        ? `${jumpPrefix}快攻！⚡`
+        ? `${jumpPrefix}${tightPrefix}快攻！⚡`
         : isFlat
-        ? `${jumpPrefix}大砲外拉平球！➡`
-        : `${jumpPrefix}大砲外拉高球！⬆`;
+        ? `${jumpPrefix}${tightPrefix}大砲外拉平球！➡`
+        : `${jumpPrefix}${tightPrefix}大砲外拉高球！⬆`;
     const calloutBg = forceHighCorrection
       ? 'rgba(245, 158, 11, 0.96)'
       : isBackRow
@@ -1206,12 +1210,13 @@ export class AIController {
           allyReadTag = '盯防 #11 邊線！';
         }
 
-        // Apply universal distance-based setting scatter to opponent sets too!
+        // Apply universal distance-based setting scatter + tight-to-normal net distance randomization to opponent sets too!
         const oppOffSys = Math.hypot(ball.pos.x + 1.1, ball.pos.z + 1.45);
-        const oppSetDist = Math.hypot(attackX - ball.pos.x, -0.95 - ball.pos.z);
+        const oppBaseZ = THREE.MathUtils.lerp(-0.30, -0.95, Math.random());
+        const oppSetDist = Math.hypot(attackX - ball.pos.x, oppBaseZ - ball.pos.z);
         const oppScatter = 0.6 + THREE.MathUtils.clamp(Math.max(0, oppSetDist - 2.0) * 0.2 + oppOffSys * 0.24, 0, 1.5);
         attackX = THREE.MathUtils.clamp(attackX + (Math.random() - 0.5) * 0.65 * oppScatter, -4.65, 4.65);
-        const attackZ = THREE.MathUtils.clamp(-0.95 + (Math.random() - 0.5) * 0.42 * oppScatter, -1.85, -0.62);
+        const attackZ = THREE.MathUtils.clamp(oppBaseZ + (Math.random() - 0.5) * 0.28 * oppScatter, -1.48, -0.24);
         attackY = THREE.MathUtils.clamp(attackY + (Math.random() - 0.5) * 0.2 * oppScatter, 2.72, 3.65);
 
         const setTarget = new THREE.Vector3(attackX, attackY, attackZ);
