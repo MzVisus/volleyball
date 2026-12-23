@@ -1454,6 +1454,85 @@ html, body {
   background: rgba(56, 189, 248, 0.34);
 }
 
+/* 4-Venue Live Selector Strip */
+.venue-selector-row {
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  text-align: left;
+}
+
+.venue-selector-title {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  color: #bae6fd;
+  margin-bottom: 7px;
+  letter-spacing: 0.3px;
+}
+
+.venue-pills {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.venue-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.78);
+  color: #f8fafc;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.venue-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgba(56, 189, 248, 0.78);
+  background: rgba(30, 58, 138, 0.42);
+}
+
+.venue-pill.active {
+  border-color: #facc15;
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.28), rgba(56, 189, 248, 0.22));
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.4);
+}
+
+.venue-emoji {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.venue-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.venue-text b {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.venue-text small {
+  font-size: 10px;
+  color: #cbd5e1;
+}
+
+@media (max-width: 720px) {
+  .venue-pills {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 .menu-buttons {
   display: flex;
   flex-wrap: wrap;

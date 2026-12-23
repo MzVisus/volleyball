@@ -32,7 +32,7 @@ export class VolleyballGame {
     this.scene = new THREE.Scene();
     this.baseFov = 90;
     this.fovPunch = 0;
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.08, 95);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.08, 180);
     this.scene.add(this.camera);
 
     // Anime Post-Processing Pipeline: Render -> Subtle Sunlit Bloom -> High-Contrast Anime Color Grade -> Output
@@ -500,6 +500,14 @@ export class VolleyballGame {
   setTeamMode(mode = 'mixed') {
     this.teamMode = mode;
     this.ai.regenerateTeamRoster(mode);
+  }
+
+  setVenue(venueId = 'anime_gym') {
+    this.court.setVenue(venueId);
+    this._updateScoreUI();
+    if (this.mode !== 'menu' && this.court.venue?.displayName) {
+      this._showToast(`🏟️ 已切換比賽場地：${this.court.venue.displayName}`, '#38bdf8');
+    }
   }
 
   setSfxEnabled(val) {

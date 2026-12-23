@@ -1,15 +1,32 @@
 import { AnimeVolleyballGym } from './venues/AnimeVolleyballGym.js';
+import { CampusNightCourt } from './venues/CampusNightCourt.js';
+import { SunsetBeachCourt } from './venues/SunsetBeachCourt.js';
+import { SchoolRooftopCourt } from './venues/SchoolRooftopCourt.js';
 
 /**
  * Modular Venue Manager (CourtBuilder)
- * Hosts the active 3D volleyball venue so additional venues (Beach, Sunset Park, Nationals Dome, etc.)
- * can be registered and swapped cleanly in the future!
+ * Hosts the active 3D volleyball venue and allows live switching across all 4 anime venues!
  */
 export const VENUE_REGISTRY = {
   anime_gym: {
     id: 'anime_gym',
-    name: '全國大賽室內體育館 (AnimeVolleyballGym)',
+    name: '全國大賽室內體育館',
     factory: (scene) => new AnimeVolleyballGym(scene),
+  },
+  night_campus: {
+    id: 'night_campus',
+    name: '校園星光夜場（實景還原）',
+    factory: (scene) => new CampusNightCourt(scene),
+  },
+  sunset_beach: {
+    id: 'sunset_beach',
+    name: '熱血夕陽海灘球場',
+    factory: (scene) => new SunsetBeachCourt(scene),
+  },
+  sky_rooftop: {
+    id: 'sky_rooftop',
+    name: '黃昏高校天台球場',
+    factory: (scene) => new SchoolRooftopCourt(scene),
   },
 };
 

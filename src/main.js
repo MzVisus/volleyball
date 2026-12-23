@@ -56,6 +56,17 @@ if (btnRerollTeam) {
   });
 }
 
+// 4-Venue Live Selector Buttons
+const venuePills = document.querySelectorAll('.venue-pill');
+venuePills.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const venueId = btn.dataset.venue;
+    if (!venueId) return;
+    venuePills.forEach((p) => p.classList.toggle('active', p === btn));
+    game.setVenue(venueId);
+  });
+});
+
 function hideMenu() {
   menuOverlay.classList.add('hidden');
   menuResult.classList.add('hidden');
