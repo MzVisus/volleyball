@@ -76,6 +76,8 @@ export class VolleyballGame {
 
     this.playerScore = 0;
     this.oppScore = 0;
+    this.playerSets = 0;
+    this.oppSets = 0;
     this.targetScore = 15;
     this.servingTeam = 'player';
     this.activeTeamSide = 'player';
@@ -374,8 +376,8 @@ export class VolleyballGame {
       }
     };
 
-    this.ball.onNetHit = () => {
-      this.court.triggerNetWobble();
+    this.ball.onNetHit = (hitPos) => {
+      this.court.triggerNetWobble(hitPos);
       if (this.phase === 'RALLY') this.audio.playCrowdGasp();
     };
     this.ball.onFloorHit = (impactPos) => this._handleBallFloorHit(impactPos);
@@ -930,11 +932,12 @@ export class VolleyballGame {
     this._registerTouch('player', 'spike');
     this.ball.launch(vel, omega, trailColor, 'spike', isPerfectSpike);
 
-    // 0.04s Anime Impact Hitstop + 0.25s Manga Speed Lines + Perfect Metallic Chime + BGM Audio Ducking!
+    // 0.04s Anime Impact Hitstop + 0.25s Manga Speed Lines + Perfect Metallic Chime + BGM Audio Ducking + Crowd Cheer!
     if (isPerfectSpike) {
       this.hitstopTimer = 0.04;
       this.audio.playPerfectFlash();
       this.audio.duckBGM(0.30, 0.20);
+      this.court.triggerCrowdCheer(1.1);
       this._triggerMangaSpeedLines();
       this._spawnSparks(this.ball.pos, 0xff5200, 18);
       this._spawnSparks(this.ball.pos, 0xffffff, 10);
@@ -1638,6 +1641,7 @@ export class VolleyballGame {
         this.audio.playCheer(true, true);
         this.audio.playPerfectFlash();
         this.audio.duckBGM(0.28, 0.22);
+        this.court.triggerCrowdCheer(1.3);
         this.hitstopTimer = 0.04;
         this._triggerMangaSpeedLines();
       } else if (res.kind === 'head' || res.kind === 'outside_hand') {
@@ -1834,22 +1838,26 @@ export class VolleyballGame {
         this.playerScore >= this.targetScore - 1;
       this.audio.playWhistle(false);
       this.audio.playCheer(true, big);
+      this.court.triggerCrowdCheer(big ? 1.4 : 1.0);
       this._showBanner('橘黑隊得分！', reason, '#f97316');
     } else {
       this.oppScore++;
       this.servingTeam = 'opp';
       this.audio.playWhistle(false);
       this.audio.playCheer(false, false);
+      this.court.triggerCrowdCheer(0.65);
       this._showBanner('藍白隊得分', reason, '#38bdf8');
     }
 
     this.audio.setMatchPoint(
       this.mode === 'match' && (this.playerScore >= this.targetScore - 2 || this.oppScore >= this.targetScore - 2)
     );
-    this._updateScoreUI();
 
     const pWin = this.playerScore >= this.targetScore && this.playerScore - this.oppScore >= 2;
     const oWin = this.oppScore >= this.targetScore && this.oppScore - this.playerScore >= 2;
+    if (pWin) this.playerSets++;
+    if (oWin) this.oppSets++;
+    this._updateScoreUI();
 
     if (pWin || oWin) {
       this.phase = 'MATCH_OVER';
@@ -2310,7 +2318,9 @@ export class VolleyballGame {
     this.court.updateScoreboard3D(
       this.playerScore,
       this.oppScore,
-      this.mode === 'practice' ? 'PRACTICE DRILL' : '3v3 MATCH'
+      this.mode === 'practice' ? 'PRACTICE DRILL' : 'NATIONALS 3v3',
+      this.playerSets,
+      this.oppSets
     );
   }
 
