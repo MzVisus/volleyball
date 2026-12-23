@@ -665,11 +665,11 @@ export class FirstPersonRig {
         mcpX = -0.20;
         pipX = -0.26;
         splayY = -f.side * f.splaySign * 0.24;
-      } else if (poseMode === 'RUN_LOOSE_FIST') {
-        // Athletic relaxed semi-closed running hand!
-        mcpX = -0.62 - f.idx * 0.06;
-        pipX = -0.78 - f.idx * 0.05;
-        splayY = 0;
+      } else if (poseMode === 'RUN_BLADE_HAND') {
+        // Sprinter 90° vertical knife/blade hand: 4 fingers straight & pressed cleanly together!
+        mcpX = -0.05;
+        pipX = -0.06;
+        splayY = f.side * f.splaySign * 0.04;
       } else if (poseMode === 'RECEIVE_TENSE') {
         mcpX = -0.08;
         pipX = -0.10;
@@ -711,10 +711,11 @@ export class FirstPersonRig {
         tY = s * 0.62;
         tX = -0.18;
         tPipX = -0.24;
-      } else if (poseMode === 'RUN_LOOSE_FIST') {
-        tY = s * 0.32;
-        tX = -0.34;
-        tPipX = -0.42;
+      } else if (poseMode === 'RUN_BLADE_HAND') {
+        // Thumb aligned cleanly along the upper edge of the sprinter blade hand!
+        tY = s * 0.16;
+        tX = -0.04;
+        tPipX = -0.06;
       } else if (poseMode === 'RECEIVE_TENSE') {
         tY = s * 0.14;
         tX = -0.04;
@@ -884,15 +885,17 @@ export class FirstPersonRig {
     let rRotY = THREE.MathUtils.lerp(0.08, 0.14, idlePalmUp);
     let lRotZ = THREE.MathUtils.lerp(0.14, 0.04, idlePalmUp);
     let rRotZ = THREE.MathUtils.lerp(-0.14, -0.04, idlePalmUp);
-    // ~110° interior elbow angle; forearms supinated (palms facing UP) when standing still waiting for the ball!
+    // ~110° interior elbow angle:
+    // - Standing still (idlePalmUp = 1): palms facing UP (±Math.PI) waiting for the ball!
+    // - Running/Moving (idlePalmUp = 0): 90° vertical sprinter blade hands (±Math.PI/2) with palms facing inward toward body!
     let lElbowX = THREE.MathUtils.lerp(1.18, 1.02, idlePalmUp);
     let rElbowX = THREE.MathUtils.lerp(1.18, 1.02, idlePalmUp);
     let lElbowY = -0.14;
     let rElbowY = 0.14;
-    let lElbowZ = Math.PI * idlePalmUp;   // Left palm faces UP when standing still!
-    let rElbowZ = -Math.PI * idlePalmUp;  // Right palm faces UP when standing still!
-    let lWristX = THREE.MathUtils.lerp(-0.08, -0.14, idlePalmUp);
-    let rWristX = THREE.MathUtils.lerp(-0.08, -0.14, idlePalmUp);
+    let lElbowZ = THREE.MathUtils.lerp(Math.PI * 0.5, Math.PI, idlePalmUp);   // +90° blade (palm inward) <-> +180° palm UP!
+    let rElbowZ = THREE.MathUtils.lerp(-Math.PI * 0.5, -Math.PI, idlePalmUp); // -90° blade (palm inward) <-> -180° palm UP!
+    let lWristX = THREE.MathUtils.lerp(-0.04, -0.14, idlePalmUp);
+    let rWristX = THREE.MathUtils.lerp(-0.04, -0.14, idlePalmUp);
 
     // Hide the non-tossing Right arm completely while holding the serve ball; restore immediately once tossed!
     this.rightRig.shoulder.visible = !isHoldingServe;
@@ -901,8 +904,8 @@ export class FirstPersonRig {
     }
     this.wasHoldingServe = Boolean(isHoldingServe);
 
-    let leftFingerMode = swingAmp > 0.35 ? 'RUN_LOOSE_FIST' : idlePalmUp > 0.5 ? 'SERVE_CRADLE' : 'IDLE';
-    let rightFingerMode = swingAmp > 0.35 ? 'RUN_LOOSE_FIST' : idlePalmUp > 0.5 ? 'SERVE_CRADLE' : 'IDLE';
+    let leftFingerMode = idlePalmUp < 0.65 ? 'RUN_BLADE_HAND' : 'SERVE_CRADLE';
+    let rightFingerMode = idlePalmUp < 0.65 ? 'RUN_BLADE_HAND' : 'SERVE_CRADLE';
     let spikeProgress = 0;
 
     if (isBlocking) {
