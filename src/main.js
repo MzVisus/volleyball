@@ -23,6 +23,38 @@ const optVolAmb = document.getElementById('opt-vol-amb');
 const optVolAmbVal = document.getElementById('opt-vol-amb-val');
 const optVolBgm = document.getElementById('opt-vol-bgm');
 const optVolBgmVal = document.getElementById('opt-vol-bgm-val');
+const heroMaleBtn = document.getElementById('hero-male');
+const heroFemaleBtn = document.getElementById('hero-female');
+const optTeamMode = document.getElementById('opt-team-mode');
+const btnRerollTeam = document.getElementById('btn-reroll-team');
+
+function syncHeroUI(gender) {
+  if (heroMaleBtn) heroMaleBtn.classList.toggle('active', gender === 'male');
+  if (heroFemaleBtn) heroFemaleBtn.classList.toggle('active', gender === 'female');
+}
+
+game.onHeroChange = (gender) => syncHeroUI(gender);
+
+if (heroMaleBtn) {
+  heroMaleBtn.addEventListener('click', () => {
+    game.setHeroGender('male');
+  });
+}
+if (heroFemaleBtn) {
+  heroFemaleBtn.addEventListener('click', () => {
+    game.setHeroGender('female');
+  });
+}
+if (optTeamMode) {
+  optTeamMode.addEventListener('change', () => {
+    game.setTeamMode(optTeamMode.value);
+  });
+}
+if (btnRerollTeam) {
+  btnRerollTeam.addEventListener('click', () => {
+    game.setTeamMode(optTeamMode ? optTeamMode.value : 'mixed');
+  });
+}
 
 function hideMenu() {
   menuOverlay.classList.add('hidden');
@@ -51,8 +83,8 @@ game.onMatchOver = (playerWon, pScore, oScore) => {
   menuResult.classList.remove('hidden');
   menuResult.className = `menu-result ${playerWon ? 'win' : 'lose'}`;
   menuResult.textContent = playerWon
-    ? `🏆 比賽勝利！藍隊 ${pScore} : ${oScore} 擊敗紅隊！`
-    : `比賽結束 — 藍隊 ${pScore} : ${oScore} 紅隊，再挑戰一次！`;
+    ? `🏆 比賽勝利！橘黑隊 ${pScore} : ${oScore} 擊敗藍白隊！`
+    : `比賽結束 — 橘黑隊 ${pScore} : ${oScore} 藍白隊，再挑戰一次！`;
 };
 
 btnPlayMatch.addEventListener('click', () => {

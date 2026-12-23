@@ -76,6 +76,7 @@ export class PlayerController {
     this.onKnockdown = null;       // Fired when an ultra-fast ball knocks player onto the floor!
     this.onTacticKey = null;       // Keys 1-5
     this.onDrillKey = null;        // F1-F4
+    this.onHeroSwitchKey = null;   // F1/F2 (in Match) or F5/F6 (anytime) -> Switch Male/Female Hero!
     this.onLockChange = null;
     this.onLockError = null;
     this.onPauseEscape = null;
@@ -196,10 +197,12 @@ export class PlayerController {
         if (code === 'Digit3' && this.onTacticKey) this.onTacticKey(3);
         if (code === 'Digit4' && this.onTacticKey) this.onTacticKey(4);
         if (code === 'Digit5' && this.onTacticKey) this.onTacticKey(5);
-        if (code === 'F1' && this.onDrillKey) { e.preventDefault(); this.onDrillKey('spike'); }
-        if (code === 'F2' && this.onDrillKey) { e.preventDefault(); this.onDrillKey('receive'); }
+        if (code === 'F1') { e.preventDefault(); if (this.onDrillKey) this.onDrillKey('spike', 'male'); }
+        if (code === 'F2') { e.preventDefault(); if (this.onDrillKey) this.onDrillKey('receive', 'female'); }
         if (code === 'F3' && this.onDrillKey) { e.preventDefault(); this.onDrillKey('block'); }
         if (code === 'F4' && this.onDrillKey) { e.preventDefault(); this.onDrillKey('serve'); }
+        if (code === 'F5' && this.onHeroSwitchKey) { e.preventDefault(); this.onHeroSwitchKey('male'); }
+        if (code === 'F6' && this.onHeroSwitchKey) { e.preventDefault(); this.onHeroSwitchKey('female'); }
       }
     });
 

@@ -16,10 +16,10 @@
 
   <!-- Dynamic HUD Layer -->
   <div id="hud" class="hidden">
-    <!-- Compact Top Scoreboard -->
+    <!-- Compact Top Scoreboard (熱血橘黑 vs 冷酷藍白) -->
     <div id="scoreboard">
-      <div class="team-box team-blue">
-        <span class="team-tag">藍</span>
+      <div class="team-box team-orange">
+        <span class="team-tag">橘</span>
         <span id="score-player" class="score-num">0</span>
       </div>
       <div class="match-center">
@@ -31,9 +31,9 @@
           <span class="touch-dot" id="td-3"></span>
         </div>
       </div>
-      <div class="team-box team-red">
+      <div class="team-box team-coolblue">
         <span id="score-opp" class="score-num">0</span>
-        <span class="team-tag">紅</span>
+        <span class="team-tag">藍</span>
       </div>
     </div>
 
@@ -249,6 +249,38 @@
       <p class="menu-subtitle">直立棒狀扣球準星 × 半圓擺動接球 × 邊線／後排戰術舉球</p>
 
       <div id="menu-result" class="menu-result hidden"></div>
+
+      <!-- Hero Selector (Male / Female) + Team Gender Mode -->
+      <div class="hero-selector-row">
+        <div class="hero-picker">
+          <span class="hero-picker-title">主角外觀（比賽中 F1/F2・隨時 F5/F6）</span>
+          <div class="hero-cards">
+            <button type="button" class="hero-card active" id="hero-male" data-hero="male">
+              <img src="./models/male_thumb.jpg" alt="男生主角" />
+              <div class="hero-card-meta">
+                <b>男生主角</b>
+                <span>熱血橘黑 #10</span>
+              </div>
+            </button>
+            <button type="button" class="hero-card" id="hero-female" data-hero="female">
+              <img src="./models/female_thumb.jpg" alt="女生主角" />
+              <div class="hero-card-meta">
+                <b>女生主角</b>
+                <span>熱血橘黑 #10</span>
+              </div>
+            </button>
+          </div>
+        </div>
+        <div class="team-mode-box">
+          <label for="opt-team-mode">球場隊伍性別</label>
+          <select id="opt-team-mode">
+            <option value="mixed" selected>男女混排（隨機抽取）</option>
+            <option value="male">男子排球（全男隊）</option>
+            <option value="female">女子排球（全女隊）</option>
+          </select>
+          <button type="button" id="btn-reroll-team" class="btn-reroll">🎲 重新隨機隊友外觀與背號</button>
+        </div>
+      </div>
 
       <div class="menu-buttons">
         <button id="btn-play-match" class="btn-primary">開始 3v3 正式比賽（15 分制）</button>

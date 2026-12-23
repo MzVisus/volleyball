@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { createCelMaterial, addInvertedHullOutline } from './ToonShader.js';
+import { characterModels } from './CharacterModelLibrary.js';
 
 /**
  * First-Person Anime Arms Viewmodel + Volleyball Arm Animation State Machine
@@ -29,24 +28,27 @@ export class FirstPersonRig {
     camera.add(this.root);
 
     this.animState = 'IDLE'; // 'IDLE' | 'BUMP' | 'SET' | 'SPIKE' | 'DIVE' | 'BLOCK' | 'SERVE_HOLD'
+    this.heroGender = 'male'; // Locked Hero appearance ('male' | 'female') — NEVER randomized!
 
-    const skinMat = createCelMaterial({
+    // Locked Hero Orange-Black Team Uniform Materials (熱血橘黑配色!)
+    this.skinMat = createCelMaterial({
       color: 0xf7c9a2,
       bands: 3,
       shadowTint: 0x6b4d68,
       rimStrength: 0.44,
       specStrength: 0.05,
     });
+    const skinMat = this.skinMat;
     const sleeveMat = createCelMaterial({
-      color: 0x0ea5e9,
+      color: 0xf97316, // 熱血橘主隊球衣袖口!
       bands: 3,
-      shadowTint: 0x26386b,
-      rimStrength: 0.42,
+      shadowTint: 0x5c240a,
+      rimStrength: 0.44,
     });
     const trimMat = createCelMaterial({
-      color: 0xfacc15,
+      color: 0x0f172a, // 漆黑動漫袖口滾邊!
       bands: 2,
-      shadowTint: 0x7c5814,
+      shadowTint: 0x090d16,
       rimStrength: 0.3,
     });
     const wristBandMat = createCelMaterial({
@@ -143,10 +145,10 @@ export class FirstPersonRig {
     this.proceduralGroup.add(this.leftArm, this.rightArm);
     this.root.add(this.proceduralGroup);
 
-    // Optional External Imported 3D Model Viewmodel (.glb / .gltf / .fbx from public/models/manifest.json)
+    // Optional External Imported 3D VRM/GLB Hero Viewmodel synced to selected heroGender!
     this.externalModelRoot = null;
     this.externalBones = { lUpper: null, lLower: null, lHand: null, rUpper: null, rLower: null, rHand: null };
-    this._tryLoadCustomModel();
+    characterModels.onReady(() => this.setHeroGender(this.heroGender));
 
     // === 1. Semi-Transparent Arm Afterimage Pool (Spike & Dive Motion Ghosts!) ===
     this.afterimages = [];
@@ -203,76 +205,40 @@ export class FirstPersonRig {
   }
 
   /**
-   * Automatically scans `public/models/manifest.json` for an imported anime character (.glb/.gltf/.fbx).
-   * If configured, clones it under Main Camera, hides Head/Torso/Legs, keeps only Arms & Hands,
-   * converts all kept meshes to our custom Anime Toon Shader + Black Outlines, and binds arm bones!
+   * Lock & switch First-Person Arms Viewmodel to match the selected Hero ('male' or 'female'):
+   * - If exported male.vrm / female.vrm exists in public/models/, clones it under Main Camera,
+   *   hides head/torso/legs (keeping only arms & hands), and applies Anime Toon Shader + Black Outlines!
+   * - Otherwise cleanly swaps articulated Male athletic vs Female slender FPS arms (locked Orange-Black team sleeves).
    */
-  async _tryLoadCustomModel() {
-    try {
-      const res = await fetch('./models/manifest.json', { cache: 'no-store' });
-      if (!res.ok) return;
-      const manifest = await res.json();
-      const file = manifest && typeof manifest.characterModel === 'string' ? manifest.characterModel.trim() : '';
-      if (!file) return;
+  setHeroGender(gender = 'male') {
+    this.heroGender = gender === 'female' ? 'female' : 'male';
+    const isFemale = this.heroGender === 'female';
 
-      const url = `./models/${file}`;
-      const isFbx = file.toLowerCase().endsWith('.fbx');
-      let model = null;
-
-      if (isFbx) {
-        const loader = new FBXLoader();
-        model = await loader.loadAsync(url);
-        model.scale.setScalar(0.01);
-      } else {
-        const loader = new GLTFLoader();
-        const gltf = await loader.loadAsync(url);
-        model = gltf.scene;
-      }
-
-      if (!model) return;
-
-      const hidePattern = /(head|face|hair|eye|brow|mouth|neck|torso|chest|spine|body|pelvis|hip|leg|thigh|calf|shin|foot|shoe|shorts|skirt)/i;
-      const keepArmPattern = /(arm|hand|wrist|finger|thumb|sleeve|shoulder|forearm|elbow)/i;
-
-      model.traverse((obj) => {
-        if (obj.isBone) {
-          const n = obj.name.toLowerCase();
-          if (n.includes('left') || n.includes('_l') || n.includes('.l')) {
-            if (n.includes('upper') || n.includes('arm') && !n.includes('fore')) this.externalBones.lUpper ||= obj;
-            if (n.includes('fore') || n.includes('lower')) this.externalBones.lLower ||= obj;
-            if (n.includes('hand') || n.includes('wrist')) this.externalBones.lHand ||= obj;
-          } else if (n.includes('right') || n.includes('_r') || n.includes('.r')) {
-            if (n.includes('upper') || n.includes('arm') && !n.includes('fore')) this.externalBones.rUpper ||= obj;
-            if (n.includes('fore') || n.includes('lower')) this.externalBones.rLower ||= obj;
-            if (n.includes('hand') || n.includes('wrist')) this.externalBones.rHand ||= obj;
-          }
-        }
-        if (obj.isMesh) {
-          const n = obj.name || '';
-          if (hidePattern.test(n) && !keepArmPattern.test(n)) {
-            obj.visible = false;
-            return;
-          }
-          // Apply Anime Cel-Shaded Toon Shader + Bold Black Inverted Hull Outline!
-          const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-          obj.material = createCelMaterial({
-            color: srcMat?.color ? srcMat.color.getHex() : 0xffffff,
-            map: srcMat?.map || null,
-            bands: 3,
-            rimStrength: 0.42,
-          });
-          addInvertedHullOutline(obj, { color: 0x090d16, thickness: 0.0085, distanceScale: 0 });
-        }
-      });
-
-      model.position.set(0, -1.52, 0.14);
-      model.rotation.y = Math.PI;
-      this.externalModelRoot = model;
-      this.root.add(model);
-      this.proceduralGroup.visible = false;
-    } catch {
-      // No external model imported yet — seamlessly uses our articulated cel-shaded Anime FPS Arms!
+    // Remove previous external VRM viewmodel if any
+    if (this.externalModelRoot) {
+      this.root.remove(this.externalModelRoot);
+      this.externalModelRoot = null;
+      this.externalBones = { lUpper: null, lLower: null, lHand: null, rUpper: null, rLower: null, rHand: null };
     }
+
+    if (characterModels.hasExternalModel(this.heroGender)) {
+      const built = characterModels.cloneForFpvArms(this.heroGender);
+      if (built) {
+        this.externalModelRoot = built.root;
+        this.externalBones = built.bones;
+        this.root.add(this.externalModelRoot);
+        this.proceduralGroup.visible = false;
+        return;
+      }
+    }
+
+    // Articulated Male athletic vs Female slender FPS arm proportions & skin tone (locked Hero appearance!)
+    this.proceduralGroup.visible = true;
+    this.skinMat.color.setHex(isFemale ? 0xfde0c8 : 0xf7c9a2);
+    const thicknessScale = isFemale ? 0.84 : 1.04;
+    const lengthScale = isFemale ? 0.95 : 1.02;
+    this.leftRig.shoulder.scale.set(thicknessScale, thicknessScale, lengthScale);
+    this.rightRig.shoulder.scale.set(thicknessScale, thicknessScale, lengthScale);
   }
 
   _createCrescentGeo(radius = 0.56, maxWidth = 0.12, arcSpan = Math.PI * 0.76) {

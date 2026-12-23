@@ -70,6 +70,9 @@ export class VolleyballGame {
     this.practiceDrill = 'spike';
     this.phase = 'IDLE';
     this.paused = false;
+    this.heroGender = 'male'; // Locked Hero gender ('male' | 'female')
+    this.teamMode = 'mixed';  // AI Team Generator gender mode ('mixed' | 'male' | 'female')
+    this.onHeroChange = null;
 
     this.playerScore = 0;
     this.oppScore = 0;
@@ -339,9 +342,15 @@ export class VolleyballGame {
       this._showToast(`💥 球速太快被震倒在地！起身緩衝 ${dur.toFixed(1)}s（按 C 低重心可穩穩撐住）`, '#fb7185');
     };
     this.player.onTacticKey = (k) => this._handleTacticKey(k);
-    this.player.onDrillKey = (drill) => {
-      if (this.mode === 'practice') this.setPracticeDrill(drill);
+    this.player.onDrillKey = (drill, heroGenderShortcut) => {
+      if (this.mode === 'practice') {
+        this.setPracticeDrill(drill);
+      } else if (heroGenderShortcut) {
+        // In Match mode, F1 = Male Hero / F2 = Female Hero!
+        this.setHeroGender(heroGenderShortcut);
+      }
     };
+    this.player.onHeroSwitchKey = (gender) => this.setHeroGender(gender);
     this.player.onLockChange = (locked) => {
       if (!locked && this.mode !== 'menu' && this.phase !== 'MATCH_OVER') {
         this.paused = true;
@@ -414,6 +423,7 @@ export class VolleyballGame {
     this.playerScore = 0;
     this.oppScore = 0;
     this.servingTeam = 'player';
+    this.ai.regenerateTeamRoster(this.teamMode);
     this.ai.setAllVisible();
     this.hud.root.classList.remove('hidden');
     this.hud.practiceBar.classList.add('hidden');
@@ -468,6 +478,26 @@ export class VolleyballGame {
 
   setDifficulty(diff) {
     this.ai.setDifficulty(diff);
+  }
+
+  setHeroGender(gender = 'male') {
+    const g = gender === 'female' ? 'female' : 'male';
+    this.heroGender = g;
+    this.rig.setHeroGender(g);
+    if (this.onHeroChange) this.onHeroChange(g);
+    if (this.mode !== 'menu') {
+      this._showToast(
+        g === 'female'
+          ? '👧 主角已切換為「女生模型」（第一人稱雙手已同步・橘黑主隊鎖定）'
+          : '👦 主角已切換為「男生模型」（第一人稱雙手已同步・橘黑主隊鎖定）',
+        '#f97316'
+      );
+    }
+  }
+
+  setTeamMode(mode = 'mixed') {
+    this.teamMode = mode;
+    this.ai.regenerateTeamRoster(mode);
   }
 
   setSfxEnabled(val) {
@@ -1804,13 +1834,13 @@ export class VolleyballGame {
         this.playerScore >= this.targetScore - 1;
       this.audio.playWhistle(false);
       this.audio.playCheer(true, big);
-      this._showBanner('藍隊得分！', reason, '#38bdf8');
+      this._showBanner('橘黑隊得分！', reason, '#f97316');
     } else {
       this.oppScore++;
       this.servingTeam = 'opp';
       this.audio.playWhistle(false);
       this.audio.playCheer(false, false);
-      this._showBanner('紅隊得分', reason, '#fb7185');
+      this._showBanner('藍白隊得分', reason, '#38bdf8');
     }
 
     this.audio.setMatchPoint(

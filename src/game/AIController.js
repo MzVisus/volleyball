@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { COURT, DIFFICULTY, PHYSICS, PLAYER, TACTICS } from './constants.js';
 import { BallPhysics } from './BallPhysics.js';
 import { CharacterMesh } from './CharacterMesh.js';
+import { ANIME_HAIR_COLORS, ANIME_EYE_COLORS } from './CharacterModelLibrary.js';
 
 class AIAgent {
   constructor(scene, config) {
@@ -23,8 +24,14 @@ class AIAgent {
       number: config.number,
       team: config.team,
       isLibero: config.role === 'libero',
+      gender: config.gender || 'male',
+      hairColor: config.hairColor ?? 0x181c2a,
+      eyeColor: config.eyeColor || '#b45309',
       heightScale: config.heightScale || 1.0,
     });
+    this.roleTitle = config.roleTitle || config.name;
+    this.jerseyNumber = config.number;
+    this.gender = config.gender || 'male';
   }
 
   reset() {
@@ -102,32 +109,36 @@ export class AIController {
     this.ball = ball;
     this.audio = audio;
     this.difficultyKey = 'normal';
+    this.teamMode = 'mixed'; // 'mixed' (男女混排) | 'male' (男排) | 'female' (女排)
 
-    // 2 AI Teammates (3v3 with Player)
+    // 2 AI Teammates (3v3 with Player — 熱血橘黑隊!)
     this.setter = new AIAgent(scene, {
       id: 'ally_setter',
-      name: '舉球 #2 阿翔',
+      name: '舉球 #2',
+      roleTitle: '舉球',
       number: 2,
       team: 'player',
       role: 'setter',
       homePos: new THREE.Vector3(1.2, 0, 1.45),
-      heightScale: 1.0,
+      heightScale: 1.01,
     });
 
     this.libero = new AIAgent(scene, {
       id: 'ally_libero',
-      name: '防守 #5 小宇',
+      name: '自由 #5',
+      roleTitle: '自由',
       number: 5,
       team: 'player',
       role: 'libero',
       homePos: new THREE.Vector3(2.3, 0, 5.7),
-      heightScale: 0.94,
+      heightScale: 0.92,
     });
 
-    // 3 AI Opponents
+    // 3 AI Opponents (冷酷藍白隊!)
     this.oppSetter = new AIAgent(scene, {
       id: 'opp_setter',
       name: '敵舉球 #10',
+      roleTitle: '敵舉球',
       number: 10,
       team: 'opp',
       role: 'setter',
@@ -138,26 +149,31 @@ export class AIController {
     this.oppSpiker = new AIAgent(scene, {
       id: 'opp_spiker',
       name: '敵主攻 #11',
+      roleTitle: '敵主攻',
       number: 11,
       team: 'opp',
       role: 'spiker',
       homePos: new THREE.Vector3(2.1, 0, -4.4),
-      heightScale: 1.07,
+      heightScale: 1.02,
     });
 
     this.oppBlocker = new AIAgent(scene, {
       id: 'opp_blocker',
       name: '敵攔中 #4',
+      roleTitle: '敵攔中',
       number: 4,
       team: 'opp',
       role: 'blocker',
       homePos: new THREE.Vector3(-2.1, 0, -1.05),
-      heightScale: 1.1,
+      heightScale: 1.06,
     });
 
     this.allies = [this.setter, this.libero];
     this.opponents = [this.oppSetter, this.oppSpiker, this.oppBlocker];
     this.all = [...this.allies, ...this.opponents];
+
+    // Immediately generate randomized anime appearances (gender, hair, eyes, role height, unique 0–99 numbers!)
+    this.regenerateTeamRoster(this.teamMode);
 
     // Explicitly tracks WHICH opponent is the active attacker on the current set!
     // Used by Ally Setter (#2 阿翔) so he reads & blocks the RIGHT attacker without jumping randomly!
@@ -171,6 +187,79 @@ export class AIController {
 
   setDifficulty(key) {
     this.difficultyKey = DIFFICULTY[key] ? key : 'normal';
+  }
+
+  /**
+   * AI Team Generator:
+   * - Picks Male/Female base models per `teamMode` ('mixed' | 'male' | 'female')
+   * - Assigns unique non-repeating 0–99 jersey numbers per team
+   * - Applies vibrant anime hair & eye colors
+   * - Applies authentic volleyball role heights (Blocker 1.06x, Libero 0.92x, others 0.98~1.03x)
+   * - Unified Team Palettes: Player Team = 熱血橘黑 / Opponent Team = 冷酷藍白
+   */
+  regenerateTeamRoster(teamMode = this.teamMode) {
+    this.teamMode = teamMode;
+    const pickUniqueNumbers = (count, reserved = []) => {
+      const used = new Set(reserved);
+      const out = [];
+      while (out.length < count) {
+        const n = Math.floor(Math.random() * 100); // 0–99 inclusive!
+        if (!used.has(n)) {
+          used.add(n);
+          out.push(n);
+        }
+      }
+      return out;
+    };
+
+    const shuffledHairs = [...ANIME_HAIR_COLORS].sort(() => Math.random() - 0.5);
+    const shuffledEyes = [...ANIME_EYE_COLORS].sort(() => Math.random() - 0.5);
+    const allyNums = pickUniqueNumbers(this.allies.length, [10]); // Reserve #10 for Hero!
+    const oppNums = pickUniqueNumbers(this.opponents.length, []);
+
+    const assignGroup = (agents, nums, colorOffset) => {
+      agents.forEach((agent, idx) => {
+        const gender =
+          teamMode === 'male'
+            ? 'male'
+            : teamMode === 'female'
+            ? 'female'
+            : Math.random() < 0.5
+            ? 'male'
+            : 'female';
+
+        // Exact role height scaling: Blocker 1.06x | Libero 0.92x | Others 0.98–1.03x
+        let heightScale;
+        if (agent.role === 'blocker') {
+          heightScale = 1.06;
+        } else if (agent.role === 'libero') {
+          heightScale = 0.92;
+        } else {
+          heightScale = +(0.98 + Math.random() * 0.05).toFixed(2);
+        }
+
+        const hairColor = shuffledHairs[(idx + colorOffset) % shuffledHairs.length];
+        const eyeColor = shuffledEyes[(idx + colorOffset) % shuffledEyes.length];
+        const num = nums[idx];
+        const genderBadge = gender === 'female' ? '♀' : '♂';
+
+        agent.gender = gender;
+        agent.jerseyNumber = num;
+        agent.mesh.rebuildAppearance({
+          name: `${agent.roleTitle} #${num} ${genderBadge}`,
+          number: num,
+          team: agent.team,
+          isLibero: agent.role === 'libero',
+          gender,
+          hairColor,
+          eyeColor,
+          heightScale,
+        });
+      });
+    };
+
+    assignGroup(this.allies, allyNums, 0);
+    assignGroup(this.opponents, oppNums, 2);
   }
 
   getDiff() {
