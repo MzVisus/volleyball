@@ -16,25 +16,36 @@
 
   <!-- Dynamic HUD Layer -->
   <div id="hud" class="hidden">
-    <!-- Compact Top Scoreboard (熱血橘黑 vs 冷酷藍白) -->
-    <div id="scoreboard">
-      <div class="team-box team-orange">
-        <span class="team-tag">橘</span>
-        <span id="score-player" class="score-num">0</span>
-      </div>
-      <div class="match-center">
-        <div id="mode-badge">3v3</div>
-        <div id="rally-status">準備中</div>
-        <div class="touch-dots">
-          <span class="touch-dot" id="td-1"></span>
-          <span class="touch-dot" id="td-2"></span>
-          <span class="touch-dot" id="td-3"></span>
+    <!-- Anime Skewed Top Scoreboard (熱血橘黑 vs 冷酷藍白・15分制 Deuce) -->
+    <div id="scoreboard-wrap">
+      <div id="scoreboard">
+        <div class="team-box team-orange">
+          <div class="team-emblem orange-emblem">
+            <span class="emblem-icon">🔥</span>
+            <span class="emblem-name">橘黑</span>
+          </div>
+          <span class="set-pip" title="勝局數">S<b id="sets-player">0</b></span>
+          <span id="score-player" class="score-num">0</span>
+        </div>
+        <div class="match-center">
+          <div id="mode-badge">15分制</div>
+          <div id="rally-status">準備中</div>
+          <div class="touch-dots">
+            <span class="touch-dot" id="td-1"></span>
+            <span class="touch-dot" id="td-2"></span>
+            <span class="touch-dot" id="td-3"></span>
+          </div>
+        </div>
+        <div class="team-box team-coolblue">
+          <span id="score-opp" class="score-num">0</span>
+          <span class="set-pip" title="勝局數">S<b id="sets-opp">0</b></span>
+          <div class="team-emblem blue-emblem">
+            <span class="emblem-name">藍白</span>
+            <span class="emblem-icon">❄️</span>
+          </div>
         </div>
       </div>
-      <div class="team-box team-coolblue">
-        <span id="score-opp" class="score-num">0</span>
-        <span class="team-tag">藍</span>
-      </div>
+      <div id="deuce-badge" class="deuce-pill hidden">🔥 DEUCE 延長賽</div>
     </div>
 
     <!-- Compact Tactical Callouts (Left) — 1 高球 / 2 平球 / 3 快攻 / 4 後排 / 5 我來 -->
@@ -112,9 +123,11 @@
     <!-- Compact AI Callout Toast -->
     <div id="callout-toast" class="hidden"></div>
 
-    <!-- Center Point Banner -->
+    <!-- Sliding Manga Point Card (POINT! / SERVICE ACE! / MONSTER BLOCK!) -->
     <div id="center-banner" class="hidden">
-      <div id="banner-main">藍隊得分</div>
+      <div class="banner-slash-bar"></div>
+      <div id="banner-kicker">ACE POINT 3D</div>
+      <div id="banner-main">POINT!</div>
       <div id="banner-sub">扣殺得分</div>
     </div>
 
@@ -241,132 +254,269 @@
     </div>
   </div>
 
-  <!-- Title / Pause / Match Over Overlay -->
-  <div id="menu-overlay">
-    <div class="menu-card">
-      <div class="menu-badge">FIRST-PERSON VOLLEYBALL</div>
-      <h1 class="menu-title">ACE POINT <span>3D</span></h1>
-      <p class="menu-subtitle">直立棒狀扣球準星 × 半圓擺動接球 × 邊線／後排戰術舉球</p>
+  <!-- ==================== 1. ANIME TITLE & HERO CUSTOMIZER OVERLAY ==================== -->
+  <div id="title-screen">
+    <!-- Top Anime Speed Header -->
+    <header class="anime-title-header">
+      <div class="title-kicker">FIRST-PERSON ANIME VOLLEYBALL</div>
+      <h1 class="anime-logo">ACE POINT <span>3D</span></h1>
+      <div class="title-speed-bar"></div>
+    </header>
 
-      <div id="menu-result" class="menu-result hidden"></div>
+    <!-- Open Center Stage: Left Hero Customizer | Center 3D Live Hero | Right Match & Venue Panel -->
+    <div class="title-stage-grid">
+      <!-- LEFT PANEL: Hero Gender + Live Appearance Customization -->
+      <aside class="anime-side-panel panel-left">
+        <div class="panel-heading"><span>01</span> 選擇主角 &amp; 外觀自訂</div>
 
-      <!-- Hero Selector (Male / Female) + Team Gender Mode -->
-      <div class="hero-selector-row">
-        <div class="hero-picker">
-          <span class="hero-picker-title">主角外觀（比賽中 F1/F2・隨時 F5/F6）</span>
-          <div class="hero-cards">
-            <button type="button" class="hero-card active" id="hero-male" data-hero="male">
-              <img src="./models/male_thumb.jpg" alt="男生主角" />
-              <div class="hero-card-meta">
-                <b>男生主角</b>
-                <span>熱血橘黑 #10</span>
-              </div>
+        <div class="hero-big-toggle">
+          <button type="button" class="hero-big-btn active" id="hero-male" data-hero="male">
+            <img src="./models/male_thumb.jpg" alt="男主角" />
+            <div>
+              <b>男主角</b>
+              <small>熱血王牌</small>
+            </div>
+          </button>
+          <button type="button" class="hero-big-btn" id="hero-female" data-hero="female">
+            <img src="./models/female_thumb.jpg" alt="女主角" />
+            <div>
+              <b>女主角</b>
+              <small>疾風主攻</small>
+            </div>
+          </button>
+        </div>
+
+        <div class="custom-section">
+          <div class="custom-label">髮型 <span>HAIR</span></div>
+          <div class="chip-row" id="cust-hair-style"></div>
+        </div>
+
+        <div class="custom-section">
+          <div class="custom-label">髮色 <span>HAIR COLOR</span></div>
+          <div class="swatch-row" id="cust-hair-color"></div>
+        </div>
+
+        <div class="custom-section">
+          <div class="custom-label">膚色 <span>SKIN TONE</span></div>
+          <div class="swatch-row" id="cust-skin-tone"></div>
+        </div>
+
+        <div class="custom-section">
+          <div class="custom-label">臉部表情 <span>FACE</span></div>
+          <div class="chip-row" id="cust-face-style"></div>
+        </div>
+
+        <div class="custom-section">
+          <div class="custom-label">瞳色 <span>EYE COLOR</span></div>
+          <div class="swatch-row" id="cust-eye-color"></div>
+        </div>
+
+        <div class="custom-section">
+          <div class="custom-label">球衣配色 &amp; 背號 <span>JERSEY</span></div>
+          <div class="jersey-row" id="cust-jersey-preset"></div>
+          <div class="number-row">
+            <span>主角背號 #</span>
+            <button type="button" id="btn-num-down" class="num-step-btn">−</button>
+            <input type="number" id="cust-hero-num" min="1" max="99" value="10" />
+            <button type="button" id="btn-num-up" class="num-step-btn">＋</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- CENTER OPEN VIEWPORT (3D Hero Showcase + Orbiting Stadium!) -->
+      <div class="center-stage-caption">
+        <span class="live-tag">● LIVE 3D HERO SHOWCASE</span>
+        <span class="live-hint">即時預覽主角熱身與外觀・比賽中按 F1/F2 可快切</span>
+      </div>
+
+      <!-- RIGHT PANEL: Difficulty + 4 Venues + Team Mode + START MATCH -->
+      <aside class="anime-side-panel panel-right">
+        <div class="panel-heading"><span>02</span> 賽事難度 &amp; 場地選擇</div>
+
+        <div class="custom-section">
+          <div class="custom-label">賽事難度 <span>DIFFICULTY</span></div>
+          <div class="diff-cards" id="diff-cards">
+            <button type="button" class="diff-btn" data-diff="casual">
+              <b>新手</b><small>ROOKIE</small>
             </button>
-            <button type="button" class="hero-card" id="hero-female" data-hero="female">
-              <img src="./models/female_thumb.jpg" alt="女生主角" />
-              <div class="hero-card-meta">
-                <b>女生主角</b>
-                <span>熱血橘黑 #10</span>
-              </div>
+            <button type="button" class="diff-btn active" data-diff="normal">
+              <b>校隊</b><small>VARSITY</small>
+            </button>
+            <button type="button" class="diff-btn" data-diff="pro">
+              <b>全國大賽</b><small>NATIONALS</small>
             </button>
           </div>
         </div>
-        <div class="team-mode-box">
-          <label for="opt-team-mode">球場隊伍性別</label>
+
+        <div class="custom-section">
+          <div class="custom-label">比賽場地 <span>4 VENUES</span></div>
+          <div class="venue-pills-grid" id="venue-pills">
+            <button type="button" class="venue-pill active" data-venue="anime_gym">
+              <span class="venue-emoji">🏆</span>
+              <span class="venue-text"><b>全國大賽體育館</b><small>午後光束室內館</small></span>
+            </button>
+            <button type="button" class="venue-pill" data-venue="night_campus">
+              <span class="venue-emoji">🌙</span>
+              <span class="venue-text"><b>校園星光夜場</b><small>實景照片還原</small></span>
+            </button>
+            <button type="button" class="venue-pill" data-venue="sunset_beach">
+              <span class="venue-emoji">🌅</span>
+              <span class="venue-text"><b>夕陽海灘球場</b><small>金橘浪花沙灘</small></span>
+            </button>
+            <button type="button" class="venue-pill" data-venue="sky_rooftop">
+              <span class="venue-emoji">🏙️</span>
+              <span class="venue-text"><b>黃昏高校天台</b><small>櫻花都市天際線</small></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="custom-section team-row-compact">
+          <label for="opt-team-mode">隊伍組成</label>
           <select id="opt-team-mode">
-            <option value="mixed" selected>男女混排（隨機抽取）</option>
-            <option value="male">男子排球（全男隊）</option>
-            <option value="female">女子排球（全女隊）</option>
+            <option value="mixed" selected>男女混排</option>
+            <option value="male">男子排球</option>
+            <option value="female">女子排球</option>
           </select>
-          <button type="button" id="btn-reroll-team" class="btn-reroll">🎲 重新隨機隊友外觀與背號</button>
+          <button type="button" id="btn-reroll-team" class="btn-reroll" title="重新隨機隊友外觀與背號">🎲 隨機隊友</button>
         </div>
-      </div>
 
-      <!-- 4-Venue Live Selector -->
-      <div class="venue-selector-row">
-        <span class="venue-selector-title">🏟️ 比賽場地（點擊即時切換 3D 實景預覽）</span>
-        <div class="venue-pills" id="venue-pills">
-          <button type="button" class="venue-pill active" data-venue="anime_gym">
-            <span class="venue-emoji">🏆</span>
-            <span class="venue-text"><b>全國大賽體育館</b><small>午後光束室內館</small></span>
+        <div class="start-cta-stack">
+          <button id="btn-play-match" class="btn-anime-start">
+            <span class="cta-main">START MATCH</span>
+            <span class="cta-sub">開始 3v3 正式比賽（15分制・14:14 Deuce）</span>
           </button>
-          <button type="button" class="venue-pill" data-venue="night_campus">
-            <span class="venue-emoji">🌙</span>
-            <span class="venue-text"><b>校園星光夜場</b><small>實景照片還原</small></span>
-          </button>
-          <button type="button" class="venue-pill" data-venue="sunset_beach">
-            <span class="venue-emoji">🌅</span>
-            <span class="venue-text"><b>夕陽海灘球場</b><small>金橘浪花沙灘</small></span>
-          </button>
-          <button type="button" class="venue-pill" data-venue="sky_rooftop">
-            <span class="venue-emoji">🏙️</span>
-            <span class="venue-text"><b>黃昏高校天台</b><small>櫻花都市天際線</small></span>
-          </button>
+          <div class="secondary-cta-row">
+            <button id="btn-play-practice" class="btn-anime-sec">🏐 自由訓練場</button>
+            <button type="button" id="btn-toggle-guide" class="btn-anime-sec">📖 操作指南</button>
+          </div>
         </div>
-      </div>
 
-      <div class="menu-buttons">
-        <button id="btn-play-match" class="btn-primary">開始 3v3 正式比賽（15 分制）</button>
-        <button id="btn-play-practice" class="btn-secondary">進入自由訓練場（扣球 / 接球 / 攔網 / 發球）</button>
-        <button id="btn-resume" class="btn-primary hidden">繼續比賽</button>
-        <button id="btn-restart" class="btn-secondary hidden">重新開始比賽</button>
-      </div>
-
-      <div class="controls-grid">
-        <div class="ctrl-col">
-          <h3>移動、發球與接球</h3>
+        <!-- Collapsible Compact Controls Guide -->
+        <div id="controls-drawer" class="controls-drawer hidden">
           <ul>
-            <li><b>WASD 自動加速助跑（免按 Shift！）</b>：持續奔跑速度會越來越快至上限，起跳可加球速</li>
-            <li><b>發球兩種拋球＋3D 拋球預瞄軌跡</b>：<b>左鍵</b>固定高度高遠前拋（按住調更遠，適合跳發）；<b>右鍵 / R</b> 矮拋一點點（適合跳飄！）</li>
-            <li><b>頭尖尾寬雙臂接球準星</b>：越前面（上端）接反彈越大力，中央甜蜜點最精準到位；按住左鍵半圓擺動減速</li>
-            <li><b>F</b> 獨立向前魚躍 ｜ <b>Q</b> 高手接飄球 ｜ 高於肩膀／打腳視為打身接噴</li>
+            <li><b>WASD</b> 自動加速助跑 ｜ <b>Space</b> 起跳 ｜ <b>E</b> 攔網 ｜ <b>F</b> 魚躍 ｜ <b>C</b> 低重心</li>
+            <li><b>發球</b>：左鍵高遠前拋（按住調遠）／右鍵或 R 矮拋跳飄</li>
+            <li><b>接球</b>：按住左鍵半圓擺動 ／ <b>Q</b> 高手接飄球</li>
+            <li><b>空中進攻</b>：左鍵扣球（擊球瞬間甩鼠轉手腕）／右鍵飄球／滾輪上下搓球</li>
+            <li><b>戰術呼叫</b>：<b>1</b> 高球 ｜ <b>2</b> 平球 ｜ <b>3</b> 快攻 ｜ <b>4</b> 後排 ｜ <b>5</b> 我來！</li>
           </ul>
         </div>
-        <div class="ctrl-col">
-          <h3>進攻變化與 5 大戰術</h3>
-          <ul>
-            <li><b>球＋左右各 1/3 扣球準星</b>：中央完整排球（含甜蜜區）球速最快，左右 1/3 切出側旋；助跑起跳可額外加球速！</li>
-            <li><b>空中左鍵扣球</b>（擊球瞬間甩鼠轉手腕）／<b>右鍵飄球</b>／<b>滾輪上⬆往上搓球・滾輪下⬇往下搓球</b></li>
-            <li><b>E</b> 防守攔網 ｜ <b>舉球員 #2</b> 支援<b>跳舉</b>與機率<b>二次吊球／偷扣</b></li>
-            <li><b>1</b> 邊線高球 ｜ <b>2</b> 邊線平球 ｜ <b>3</b> 中路快攻 ｜ <b>4</b> 後排扣球 ｜ <b>5</b> 我來！</li>
-          </ul>
-        </div>
-      </div>
+      </aside>
+    </div>
+  </div>
 
-      <div class="settings-row">
-        <label>靈敏度
-          <input type="range" id="opt-sens" min="0.4" max="2.0" step="0.1" value="1.0" />
-          <span id="opt-sens-val">1.0</span>
-        </label>
-        <label>廣角 FOV
-          <input type="range" id="opt-fov" min="75" max="108" step="1" value="90" />
-          <span id="opt-fov-val">90°</span>
-        </label>
-        <label>AI 難度
-          <select id="opt-diff">
-            <option value="casual">輕鬆（好上手）</option>
-            <option value="normal" selected>標準（平衡對戰）</option>
-            <option value="pro">職業（強勢快攻與攔網）</option>
-          </select>
-        </label>
-      </div>
-      <div class="settings-row audio-settings-row">
+  <!-- ==================== 2. ESC PAUSE MENU OVERLAY ==================== -->
+  <div id="pause-overlay" class="hidden">
+    <div class="pause-card">
+      <div class="pause-badge">GAME PAUSED</div>
+      <h2 class="pause-title">比賽暫停</h2>
+
+      <div class="pause-settings-grid">
         <label>
-          <input type="checkbox" id="opt-sfx" checked />
-          總音效
+          <span>滑鼠靈敏度</span>
+          <input type="range" id="opt-sens" min="0.4" max="2.0" step="0.1" value="1.0" />
+          <b id="opt-sens-val">1.0</b>
         </label>
-        <label>擊球音效
+        <label>
+          <span>廣角 FOV</span>
+          <input type="range" id="opt-fov" min="75" max="108" step="1" value="90" />
+          <b id="opt-fov-val">90°</b>
+        </label>
+        <label>
+          <span>擊球音效 (SFX)</span>
           <input type="range" id="opt-vol-sfx" min="0" max="100" step="5" value="85" />
-          <span id="opt-vol-sfx-val">85%</span>
+          <b id="opt-vol-sfx-val">85%</b>
         </label>
-        <label>場館氣氛
-          <input type="range" id="opt-vol-amb" min="0" max="100" step="5" value="55" />
-          <span id="opt-vol-amb-val">55%</span>
-        </label>
-        <label>比賽 BGM
+        <label>
+          <span>比賽音樂 (BGM)</span>
           <input type="range" id="opt-vol-bgm" min="0" max="100" step="5" value="35" />
-          <span id="opt-vol-bgm-val">35%</span>
+          <b id="opt-vol-bgm-val">35%</b>
         </label>
+        <label>
+          <span>場館氣氛音</span>
+          <input type="range" id="opt-vol-amb" min="0" max="100" step="5" value="55" />
+          <b id="opt-vol-amb-val">55%</b>
+        </label>
+        <div class="pause-row-inline">
+          <label class="checkbox-pill">
+            <input type="checkbox" id="opt-sfx" checked />
+            開啟總音效
+          </label>
+          <select id="opt-pause-venue" aria-label="快速切換場地">
+            <option value="anime_gym">🏆 全國大賽體育館</option>
+            <option value="night_campus">🌙 校園星光夜場</option>
+            <option value="sunset_beach">🌅 夕陽海灘球場</option>
+            <option value="sky_rooftop">🏙️ 黃昏高校天台</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="pause-buttons">
+        <button id="btn-resume" class="btn-anime-start small-cta">▶ 繼續比賽 (RESUME)</button>
+        <div class="secondary-cta-row">
+          <button id="btn-restart" class="btn-anime-sec">↻ 重新開始比賽</button>
+          <button id="btn-pause-title" class="btn-anime-sec">🏠 返回主選單</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 3. RIGHT-SIDE SLIDING MATCH RESULT & MVP STATS OVERLAY ==================== -->
+  <div id="result-overlay" class="hidden">
+    <div class="result-panel" id="result-panel">
+      <div class="result-kicker" id="res-kicker">MATCH FINISHED • 15PT RULES</div>
+      <div class="result-header-row">
+        <div>
+          <h2 class="result-headline" id="res-headline">VICTORY!!</h2>
+          <p class="result-subline" id="res-subline">橘黑隊精彩逆轉奪勝！</p>
+        </div>
+        <div class="mvp-rank-badge" id="res-rank-badge">
+          <small>MVP</small>
+          <span id="res-rank">S+</span>
+        </div>
+      </div>
+
+      <div class="result-scoreboard-strip">
+        <div class="res-team res-orange">
+          <span>橘黑隊</span>
+          <b id="res-score-player">15</b>
+        </div>
+        <div class="res-vs">
+          <span>FINAL</span>
+          <small id="res-deuce-tag" class="hidden">🔥 DEUCE</small>
+        </div>
+        <div class="res-team res-blue">
+          <b id="res-score-opp">12</b>
+          <span>藍白隊</span>
+        </div>
+      </div>
+
+      <div class="result-stats-grid">
+        <div class="stat-card stat-highlight">
+          <div class="stat-label">總得分 <span>TOTAL POINTS</span></div>
+          <div class="stat-value" id="stat-total-pts">15</div>
+          <div class="stat-note" id="stat-direct-pts">個人直接建功 0 分</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">扣殺成功率 <span>SPIKE ACCURACY</span></div>
+          <div class="stat-value" id="stat-spike-acc">0%</div>
+          <div class="stat-note" id="stat-spike-detail">0 得分 / 0 次進攻</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">完美切球次數 <span>PERFECT HITS</span></div>
+          <div class="stat-value" id="stat-perfect-hits">0</div>
+          <div class="stat-note">黃金收縮光圈精準擊球</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">發球得分數 <span>SERVICE ACES</span></div>
+          <div class="stat-value" id="stat-aces">0</div>
+          <div class="stat-note" id="stat-blocks-note">攔網封殺 0 次</div>
+        </div>
+      </div>
+
+      <div class="result-actions">
+        <button id="btn-rematch" class="btn-anime-start small-cta">🔥 再來一局（REMATCH）</button>
+        <button id="btn-result-title" class="btn-anime-sec">🏠 返回主選單（MAIN MENU）</button>
       </div>
     </div>
   </div>

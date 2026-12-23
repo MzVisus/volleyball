@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { COURT, PHYSICS, PLAYER, SHANK_RATES, TACTICS } from './constants.js';
-import { AnimeColorGradeShader } from './ToonShader.js';
+import { AnimeColorGradeShader, createCelMaterial, addInvertedHullOutline } from './ToonShader.js';
 import { audioManager } from './AudioEngine.js';
 import { BallPhysics } from './BallPhysics.js';
 import { CourtBuilder } from './CourtBuilder.js';
@@ -13,6 +13,9 @@ import { FirstPersonRig } from './FirstPersonRig.js';
 import { ReticleSystem } from './ReticleSystem.js';
 import { PlayerController } from './PlayerController.js';
 import { AIController } from './AIController.js';
+import { CharacterMesh } from './CharacterMesh.js';
+import { HERO_JERSEY_PRESETS } from './CharacterModelLibrary.js';
+import { GameFlowManager, FLOW_STATE } from './GameFlowManager.js';
 
 export class VolleyballGame {
   constructor(container) {
@@ -65,14 +68,56 @@ export class VolleyballGame {
     this._initSparks();
     this._initMangaSpeedLines();
 
-    // Game State
+    // Game Flow State Machine & Hero Customization Profile
+    this.flow = new GameFlowManager();
     this.mode = 'menu';
     this.practiceDrill = 'spike';
     this.phase = 'IDLE';
     this.paused = false;
     this.heroGender = 'male'; // Locked Hero gender ('male' | 'female')
-    this.teamMode = 'mixed';  // AI Team Generator gender mode ('mixed' | 'male' | 'female')
+    this.heroProfile = {
+      gender: 'male',
+      skinHex: '#f7c9a2',
+      hairStyle: 'spiky',
+      hairColor: '#181c2a',
+      faceStyle: 'confident',
+      eyeColor: '#b45309',
+      jerseyPreset: 'orange_black',
+      number: 10,
+    };
+    this.teamMode = 'mixed'; // AI Team Generator gender mode ('mixed' | 'male' | 'female')
     this.onHeroChange = null;
+    this.lastHumanHitRole = null;
+    this.showcaseWarmupBoostTimer = 0;
+
+    // 3D Live Hero Showcase (Title Screen Warm-Up & End-of-Match MVP Close-Up!)
+    this.heroShowcase = new CharacterMesh(this.scene, {
+      name: 'ACE #10',
+      number: this.heroProfile.number,
+      team: 'player',
+      gender: this.heroProfile.gender,
+      skinHex: this.heroProfile.skinHex,
+      hairStyle: this.heroProfile.hairStyle,
+      hairColor: this.heroProfile.hairColor,
+      faceStyle: this.heroProfile.faceStyle,
+      eyeColor: this.heroProfile.eyeColor,
+      customPalette: HERO_JERSEY_PRESETS[this.heroProfile.jerseyPreset],
+      heightScale: 1.02,
+      hideTag: true,
+    });
+    this.heroShowcase.root.position.set(0, 0, 1.5);
+    this.showcaseBall = this._createShowcaseBall();
+    this.rig.root.visible = false; // Hidden during TITLE & MATCH_RESULT 3rd-person showcase
+
+    this.mvpCameraState = {
+      active: false,
+      t: 0,
+      won: true,
+      startPos: new THREE.Vector3(),
+      startLook: new THREE.Vector3(),
+      heroPos: new THREE.Vector3(0, 0, 3.6),
+      sparkTimer: 0,
+    };
 
     this.playerScore = 0;
     this.oppScore = 0;
@@ -106,6 +151,9 @@ export class VolleyballGame {
       root: document.getElementById('hud'),
       scorePlayer: document.getElementById('score-player'),
       scoreOpp: document.getElementById('score-opp'),
+      setsPlayer: document.getElementById('sets-player'),
+      setsOpp: document.getElementById('sets-opp'),
+      deuceBadge: document.getElementById('deuce-badge'),
       modeBadge: document.getElementById('mode-badge'),
       rallyStatus: document.getElementById('rally-status'),
       touchDots: [
@@ -128,6 +176,7 @@ export class VolleyballGame {
       practiceBar: document.getElementById('practice-bar'),
       toast: document.getElementById('callout-toast'),
       banner: document.getElementById('center-banner'),
+      bannerKicker: document.getElementById('banner-kicker'),
       bannerMain: document.getElementById('banner-main'),
       bannerSub: document.getElementById('banner-sub'),
       hitGrade: document.getElementById('hit-grade'),
@@ -150,6 +199,22 @@ export class VolleyballGame {
     this._lastTime = performance.now();
     this._loop = this._loop.bind(this);
     requestAnimationFrame(this._loop);
+  }
+
+  _createShowcaseBall() {
+    const mat = createCelMaterial({
+      color: 0xfacc15,
+      bands: 3,
+      shadowTint: 0x1d4ed8,
+      rimStrength: 0.45,
+      specStrength: 0.2,
+    });
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), mat);
+    ball.castShadow = true;
+    addInvertedHullOutline(ball, { color: 0x090d16, thickness: 0.011, distanceScale: 0 });
+    ball.position.set(0.32, 0.72, 1.88);
+    this.scene.add(ball);
+    return ball;
   }
 
   _createAimBeacon() {
@@ -354,24 +419,30 @@ export class VolleyballGame {
     };
     this.player.onHeroSwitchKey = (gender) => this.setHeroGender(gender);
     this.player.onLockChange = (locked) => {
-      if (!locked && this.mode !== 'menu' && this.phase !== 'MATCH_OVER') {
+      if (!locked && this.flow.state === FLOW_STATE.PLAYING && this.phase !== 'MATCH_OVER') {
         this.paused = true;
         this.player.isGameActive = false;
+        this.flow.toPaused();
         if (this.onPauseMenuRequest) this.onPauseMenuRequest();
+      } else if (locked && this.flow.state === FLOW_STATE.PAUSED) {
+        this.paused = false;
+        this.player.isGameActive = this.mode !== 'menu' && this.phase !== 'MATCH_OVER';
+        this.flow.resumePlaying();
       } else if (locked) {
         this.paused = false;
         this.player.isGameActive = this.mode !== 'menu' && this.phase !== 'MATCH_OVER';
       }
     };
     this.player.onLockError = () => {
-      if (this.mode !== 'menu' && !this.paused && this.phase !== 'MATCH_OVER') {
+      if (this.flow.state === FLOW_STATE.PLAYING && !this.paused && this.phase !== 'MATCH_OVER') {
         this._showToast('請再點一下畫面以鎖定滑鼠視角（按鍵已可直接操作）', '#38bdf8');
       }
     };
     this.player.onPauseEscape = () => {
-      if (this.mode !== 'menu' && !this.paused && this.phase !== 'MATCH_OVER') {
+      if (this.flow.state === FLOW_STATE.PLAYING && !this.paused && this.phase !== 'MATCH_OVER') {
         this.paused = true;
         this.player.isGameActive = false;
+        this.flow.toPaused();
         if (this.onPauseMenuRequest) this.onPauseMenuRequest();
       }
     };
@@ -401,6 +472,7 @@ export class VolleyballGame {
     };
 
     this.ai.onAITouch = (team, role, label) => {
+      this.lastHumanHitRole = null;
       if (role === 'block') {
         this.activeTeamSide = team;
         this.teamTouches = 0;
@@ -413,25 +485,32 @@ export class VolleyballGame {
     };
   }
 
-  // === Public API for Menus ===
+  // === Public API for Menus & GameFlowManager ===
   startMatch() {
     this.audio.init();
     this.audio.startAmbience();
     this.audio.startBGM();
     this.audio.setMatchPoint(false);
+    this.flow.resetStats();
     this.mode = 'match';
     this.paused = false;
+    this.mvpCameraState.active = false;
+    this.heroShowcase.root.visible = false;
+    this.showcaseBall.visible = false;
+    this.rig.root.visible = true;
     this.player.isGameActive = true;
     this.playerScore = 0;
     this.oppScore = 0;
     this.servingTeam = 'player';
+    this.lastHumanHitRole = null;
     this.ai.regenerateTeamRoster(this.teamMode);
     this.ai.setAllVisible();
     this.hud.root.classList.remove('hidden');
     this.hud.practiceBar.classList.add('hidden');
-    this.hud.modeBadge.textContent = '3v3 15分';
+    this.hud.modeBadge.textContent = '15分制';
     this._updateScoreUI();
     this._setupNextRally();
+    this.flow.toPlaying('match');
     this.player.lockPointer();
   }
 
@@ -442,14 +521,40 @@ export class VolleyballGame {
     this.audio.setMatchPoint(false);
     this.mode = 'practice';
     this.paused = false;
+    this.mvpCameraState.active = false;
+    this.heroShowcase.root.visible = false;
+    this.showcaseBall.visible = false;
+    this.rig.root.visible = true;
     this.player.isGameActive = true;
     this.playerScore = 0;
     this.oppScore = 0;
+    this.lastHumanHitRole = null;
     this.hud.root.classList.remove('hidden');
     this.hud.practiceBar.classList.remove('hidden');
     this.hud.modeBadge.textContent = '訓練場';
     this.setPracticeDrill(drill);
+    this.flow.toPlaying('practice');
     this.player.lockPointer();
+  }
+
+  returnToTitle() {
+    this.paused = false;
+    this.mode = 'menu';
+    this.phase = 'IDLE';
+    this.player.isGameActive = false;
+    this.player.unlockPointer();
+    this.mvpCameraState.active = false;
+    this.hud.root.classList.add('hidden');
+    this.hud.banner.classList.add('hidden');
+    this.hud.toast.classList.add('hidden');
+    this.hud.hitGrade.classList.add('hidden');
+    this.rig.root.visible = false;
+    this.heroShowcase.root.visible = true;
+    this.heroShowcase.root.position.set(0, 0, 1.5);
+    this.showcaseBall.visible = true;
+    this.audio.setMatchPoint(false);
+    this.audio.setBgmPhase('intro');
+    this.flow.toTitle();
   }
 
   setPracticeDrill(drill) {
@@ -465,6 +570,7 @@ export class VolleyballGame {
   resume() {
     this.paused = false;
     this.player.isGameActive = this.mode !== 'menu' && this.phase !== 'MATCH_OVER';
+    this.flow.resumePlaying();
     this.player.lockPointer();
   }
 
@@ -479,19 +585,57 @@ export class VolleyballGame {
   }
 
   setDifficulty(diff) {
+    this.flow.difficulty = diff;
     this.ai.setDifficulty(diff);
+  }
+
+  setHeroProfile(partial = {}) {
+    const prevGender = this.heroProfile.gender;
+    const next = { ...this.heroProfile, ...partial };
+    // Auto-adapt default hair style when toggling Male <-> Female unless explicitly specified
+    if (partial.gender && partial.gender !== prevGender && !partial.hairStyle) {
+      next.hairStyle = partial.gender === 'female' ? 'long' : 'spiky';
+    }
+    this.heroProfile = next;
+    this.heroGender = next.gender === 'female' ? 'female' : 'male';
+
+    const pal = HERO_JERSEY_PRESETS[next.jerseyPreset] || HERO_JERSEY_PRESETS.orange_black;
+    this.heroShowcase.rebuildAppearance({
+      name: `ACE #${next.number}`,
+      number: next.number,
+      team: 'player',
+      gender: this.heroGender,
+      skinHex: next.skinHex,
+      hairStyle: next.hairStyle,
+      hairColor: next.hairColor,
+      faceStyle: next.faceStyle,
+      eyeColor: next.eyeColor,
+      customPalette: pal,
+      heightScale: this.heroGender === 'female' ? 0.97 : 1.03,
+      hideTag: true,
+    });
+    // Trigger an energetic stretch/ready warm-up showcase burst on change!
+    this.showcaseWarmupBoostTimer = 1.6;
+
+    // Sync customized skin tone, jersey sleeve colors & gender proportions onto First-Person Arms!
+    this.rig.setHeroAppearance({
+      gender: this.heroGender,
+      skinHex: next.skinHex,
+      jerseyMain: pal.main,
+      jerseyAccent: pal.accent,
+    });
+
+    if (this.onHeroChange) this.onHeroChange(this.heroProfile);
   }
 
   setHeroGender(gender = 'male') {
     const g = gender === 'female' ? 'female' : 'male';
-    this.heroGender = g;
-    this.rig.setHeroGender(g);
-    if (this.onHeroChange) this.onHeroChange(g);
+    this.setHeroProfile({ gender: g });
     if (this.mode !== 'menu') {
       this._showToast(
         g === 'female'
-          ? '👧 主角已切換為「女生模型」（第一人稱雙手已同步・橘黑主隊鎖定）'
-          : '👦 主角已切換為「男生模型」（第一人稱雙手已同步・橘黑主隊鎖定）',
+          ? '👧 主角已切換為「女主角」（第一人稱雙手已同步）'
+          : '👦 主角已切換為「男主角」（第一人稱雙手已同步）',
         '#f97316'
       );
     }
@@ -935,6 +1079,8 @@ export class VolleyballGame {
       : spin.colorHex;
 
     this.playerTouchCooldown = 0.45;
+    this.lastHumanHitRole = 'spike';
+    if (this.mode === 'match') this.flow.recordSpikeAttempt();
     this.ball.lastTouchTeam = 'player';
     this.ball.lastTouchRole = 'spike';
     this._registerTouch('player', 'spike');
@@ -1096,6 +1242,7 @@ export class VolleyballGame {
     this.activeTeamSide = 'player';
     this.teamTouches = 3;
     this.playerTouchCooldown = 0.45;
+    this.lastHumanHitRole = 'serve';
     this.ball.lastTouchTeam = 'player';
     this.ball.lastTouchRole = 'serve';
     this.ball.launch(vel, omega, isPerfectPowerServe ? 0xff5200 : trailHex, ballShotType, isPerfectPowerServe);
@@ -1176,6 +1323,8 @@ export class VolleyballGame {
       this._clampFloatVelocity(vel, 11.5, 15.32);
 
       this.playerTouchCooldown = 0.45;
+      this.lastHumanHitRole = 'spike';
+      if (this.mode === 'match') this.flow.recordSpikeAttempt();
       this.ball.lastTouchTeam = 'player';
       this.ball.lastTouchRole = 'spike';
       this._registerTouch('player', 'spike');
@@ -1305,6 +1454,8 @@ export class VolleyballGame {
     }
 
     this.playerTouchCooldown = 0.45;
+    this.lastHumanHitRole = 'tip';
+    if (this.mode === 'match') this.flow.recordSpikeAttempt();
     this.ball.lastTouchTeam = 'player';
     this.ball.lastTouchRole = 'tip';
     this._registerTouch('player', 'tip');
@@ -1637,6 +1788,7 @@ export class VolleyballGame {
         res.vel.x += this.player.blockShift * 2.0;
       }
 
+      this.lastHumanHitRole = 'block';
       this.ball.lastTouchTeam = 'player';
       this.ball.lastTouchRole = res.role;
       this.activeTeamSide = 'player';
@@ -1709,6 +1861,7 @@ export class VolleyballGame {
     }
 
     if (grade === 'perfect') {
+      if (this.mode === 'match') this.flow.recordPerfectHit();
       this._spawnSparks(this.ball.pos, spin.colorHex || 0xfacc15, 20);
       this.player.triggerShake(
         0.065 + hitSpeedFactor * 0.045,
@@ -1837,48 +1990,117 @@ export class VolleyballGame {
   _awardPoint(winner, reason) {
     if (this.phase === 'POINT_PAUSE' || this.phase === 'MATCH_OVER') return;
 
+    this.flow.recordRallyEnd(this.rallyCount);
+    const touchRole = this.ball.lastTouchRole;
+    const wasPlayerHumanScorer =
+      winner === 'player' &&
+      this.ball.lastTouchTeam === 'player' &&
+      this.lastHumanHitRole !== null;
+
     if (winner === 'player') {
       this.playerScore++;
       this.servingTeam = 'player';
-      const big =
-        this.ball.lastTouchRole === 'block' ||
-        this.ball.lastTouchRole === 'serve' ||
-        this.playerScore >= this.targetScore - 1;
+
+      // Track detailed MVP Match Stats!
+      if (wasPlayerHumanScorer) {
+        this.flow.recordPlayerDirectPoint();
+        if (touchRole === 'serve' && this.rallyCount === 0) {
+          this.flow.recordServiceAce();
+        } else if (touchRole === 'block') {
+          this.flow.recordMonsterBlock();
+        } else if (touchRole === 'spike' || touchRole === 'tip') {
+          this.flow.recordSpikeScore();
+        }
+      }
+
+      const isAce = touchRole === 'serve' && this.rallyCount === 0;
+      const isBlock = touchRole === 'block';
+      const big = isBlock || isAce || this.playerScore >= this.targetScore - 1;
       this.audio.playWhistle(false);
       this.audio.playCheer(true, big);
-      this.court.triggerCrowdCheer(big ? 1.4 : 1.0);
-      this._showBanner('橘黑隊得分！', reason, '#f97316');
+      this.court.triggerCrowdCheer(big ? 1.45 : 1.05);
+
+      if (isAce) {
+        this._showBanner('SERVICE ACE!', '發球直接得分！！⚡', '#facc15', 'ACE POINT');
+      } else if (isBlock) {
+        this._showBanner('MONSTER BLOCK!', '銅牆鐵壁・攔網封殺！！✋', '#fb923c', 'SHUT DOWN');
+      } else {
+        this._showBanner('POINT!', reason || '橘黑隊得分！🔥', '#f97316', '橘黑隊得分');
+      }
     } else {
       this.oppScore++;
       this.servingTeam = 'opp';
       this.audio.playWhistle(false);
       this.audio.playCheer(false, false);
       this.court.triggerCrowdCheer(0.65);
-      this._showBanner('藍白隊得分', reason, '#38bdf8');
+
+      const oppBlock = touchRole === 'block' && this.ball.lastTouchTeam === 'opp';
+      if (oppBlock) {
+        this._showBanner('BLOCKED!', '對手攔網封殺', '#38bdf8', '藍白隊得分');
+      } else {
+        this._showBanner('POINT LOST', reason || '藍白隊得分', '#38bdf8', '藍白隊得分');
+      }
     }
 
-    this.audio.setMatchPoint(
-      this.mode === 'match' && (this.playerScore >= this.targetScore - 2 || this.oppScore >= this.targetScore - 2)
-    );
+    const scoreEval = this.flow.evaluateMatchScore(this.playerScore, this.oppScore);
+    this.audio.setMatchPoint(this.mode === 'match' && (scoreEval.isMatchPoint || scoreEval.isDeuce));
 
-    const pWin = this.playerScore >= this.targetScore && this.playerScore - this.oppScore >= 2;
-    const oWin = this.oppScore >= this.targetScore && this.oppScore - this.playerScore >= 2;
-    if (pWin) this.playerSets++;
-    if (oWin) this.oppSets++;
-    this._updateScoreUI();
+    if (scoreEval.playerWon) this.playerSets++;
+    if (scoreEval.oppWon) this.oppSets++;
+    this._updateScoreUI(scoreEval);
 
-    if (pWin || oWin) {
+    if (scoreEval.isDeuce && !scoreEval.winner) {
+      this._showToast('🔥 DEUCE 延長賽！必須領先 2 分才能拿下勝利！', '#facc15');
+    } else if (scoreEval.isMatchPoint && !scoreEval.winner) {
+      this._showToast(
+        scoreEval.matchPointTeam === 'player'
+          ? '⚡ MATCH POINT！再拿 1 分就贏得比賽！'
+          : '⚠️ 對手賽末點！守住這一球！',
+        scoreEval.matchPointTeam === 'player' ? '#facc15' : '#fb7185'
+      );
+    }
+
+    if (scoreEval.winner) {
       this.phase = 'MATCH_OVER';
       this.player.isGameActive = false;
-      this.audio.playWhistle(true);
+      this.player.unlockPointer();
+      this.audio.playEndMatchWhistle();
+      this.court.triggerCrowdCheer(scoreEval.playerWon ? 1.9 : 1.0);
+      this._enterMvpCamera(scoreEval.playerWon);
       setTimeout(() => {
-        this.player.unlockPointer();
-        if (this.onMatchOver) this.onMatchOver(pWin, this.playerScore, this.oppScore);
-      }, 1500);
+        if (this.phase !== 'MATCH_OVER') return;
+        const summary = this.flow.toMatchResult(scoreEval.playerWon, this.playerScore, this.oppScore);
+        if (this.onMatchOver) this.onMatchOver(summary);
+      }, 850);
     } else {
       this.phase = 'POINT_PAUSE';
       this.phaseTimer = 2.05;
     }
+  }
+
+  _enterMvpCamera(playerWon) {
+    // Place customized 3D Hero cleanly on player's side of the court for the dramatic 3rd-person MVP close-up!
+    const hx = THREE.MathUtils.clamp(this.player.pos.x, -2.8, 2.8);
+    const hz = THREE.MathUtils.clamp(this.player.pos.z, 2.4, 6.2);
+    this.mvpCameraState.active = true;
+    this.mvpCameraState.t = 0;
+    this.mvpCameraState.won = playerWon;
+    this.mvpCameraState.sparkTimer = 0;
+    this.mvpCameraState.startPos.copy(this.camera.position);
+
+    const curDir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    this.mvpCameraState.startLook.copy(this.camera.position).addScaledVector(curDir, 4.0);
+    this.mvpCameraState.heroPos.set(hx, 0, hz);
+
+    this.heroShowcase.root.visible = true;
+    this.heroShowcase.root.position.set(hx, 0, hz);
+    this.heroShowcase.pose = playerWon ? 'victory' : 'defeat';
+    this.heroShowcase.poseTimer = 999;
+    this.showcaseBall.visible = false;
+    this.rig.root.visible = false;
+    this.aimBeacon.visible = false;
+    this.ball.updateStrikePointIndicator(false);
+    this.hud.root.classList.add('hidden');
   }
 
   _computeReticleContext() {
@@ -2013,10 +2235,85 @@ export class VolleyballGame {
       }
     }
 
+    // === FLOW STATE: MATCH_RESULT -> Smooth 3rd-Person MVP Hero Close-Up Camera! ===
+    if (this.mvpCameraState.active) {
+      const mvp = this.mvpCameraState;
+      mvp.t += dt;
+      const ease = 1 - Math.pow(1 - Math.min(1, mvp.t / 1.15), 3);
+      const orbitAngle = Math.sin(Math.max(0, mvp.t - 0.5) * 0.45) * 0.28;
+      const dist = mvp.won ? 2.85 : 2.65;
+
+      // Offset camera & look target slightly right so Hero sits crisply on left-center next to the right-side Result Panel!
+      const targetCamPos = new THREE.Vector3(
+        mvp.heroPos.x + Math.sin(orbitAngle) * dist + 0.52,
+        mvp.won ? 1.48 : 1.02,
+        mvp.heroPos.z + Math.cos(orbitAngle) * dist
+      );
+      const targetLook = new THREE.Vector3(
+        mvp.heroPos.x + 0.58,
+        mvp.won ? 1.24 : 0.78,
+        mvp.heroPos.z
+      );
+
+      this.camera.position.lerpVectors(mvp.startPos, targetCamPos, ease);
+      const curLook = new THREE.Vector3().lerpVectors(mvp.startLook, targetLook, ease);
+      this.camera.lookAt(curLook);
+
+      // Face Hero toward the dramatic camera angle!
+      const faceYaw = Math.atan2(targetCamPos.x - mvp.heroPos.x, targetCamPos.z - mvp.heroPos.z);
+      this.heroShowcase.pose = mvp.won ? 'victory' : 'defeat';
+      this.heroShowcase.poseTimer = 999;
+      this.heroShowcase.update(dt, mvp.heroPos, faceYaw, 0, false, this.elapsed);
+
+      if (mvp.won) {
+        mvp.sparkTimer -= dt;
+        if (mvp.sparkTimer <= 0) {
+          mvp.sparkTimer = 0.42;
+          this._spawnSparks(
+            new THREE.Vector3(mvp.heroPos.x + (Math.random() - 0.5) * 1.4, 1.85, mvp.heroPos.z),
+            Math.random() > 0.4 ? 0xfacc15 : 0xf97316,
+            10
+          );
+        }
+      }
+
+      this.court.update(dt);
+      this._updateSparks(dt);
+      return;
+    }
+
+    // === FLOW STATE: TITLE -> Orbiting Sunlit Stadium + Live 3D Hero Warm-Up Showcase! ===
     if (this.mode === 'menu') {
-      const a = this.elapsed * 0.22;
-      this.camera.position.set(Math.sin(a) * 10.5, 4.4, Math.cos(a) * 11.5);
-      this.camera.lookAt(0, 1.8, 0);
+      const heroPos = new THREE.Vector3(0, 0, 1.5);
+      const orbitA = Math.sin(this.elapsed * 0.24) * 0.65;
+      const camX = Math.sin(orbitA) * 3.85;
+      const camZ = heroPos.z + Math.cos(orbitA) * 3.85;
+      const camY = 1.65 + Math.sin(this.elapsed * 0.42) * 0.14;
+      this.camera.position.set(camX, camY, camZ);
+      this.camera.lookAt(0, 1.18, heroPos.z);
+
+      // Cycle between energetic ball-patting warmup & athletic stretching (boosts into stretch on hero/style swap!)
+      if (this.showcaseWarmupBoostTimer > 0) {
+        this.showcaseWarmupBoostTimer = Math.max(0, this.showcaseWarmupBoostTimer - dt);
+      }
+      const isStretch = this.showcaseWarmupBoostTimer > 0 || Math.floor(this.elapsed / 5.2) % 2 === 1;
+      this.heroShowcase.root.visible = true;
+      this.heroShowcase.pose = isStretch ? 'warmup_stretch' : 'warmup_dribble';
+      this.heroShowcase.poseTimer = 999;
+      const heroFaceYaw = Math.atan2(camX - heroPos.x, camZ - heroPos.z) * 0.6;
+      this.heroShowcase.update(dt, heroPos, heroFaceYaw, 0, false, this.elapsed);
+
+      // Animate bouncing showcase volleyball synchronized with warmup_dribble!
+      this.showcaseBall.visible = !isStretch;
+      if (!isStretch) {
+        const bounce = Math.abs(Math.sin(this.elapsed * 5.8 * 0.5 + 0.3));
+        const bx = heroPos.x + Math.cos(heroFaceYaw) * 0.34 + Math.sin(heroFaceYaw) * 0.42;
+        const bz = heroPos.z - Math.sin(heroFaceYaw) * 0.34 + Math.cos(heroFaceYaw) * 0.42;
+        this.showcaseBall.position.set(bx, 0.11 + bounce * 0.86, bz);
+        this.showcaseBall.rotation.x += dt * 4.5;
+        this.showcaseBall.rotation.y += dt * 2.2;
+      }
+
       this.court.update(dt);
       this.ai.update(dt, {
         rallyActive: false,
@@ -2320,13 +2617,38 @@ export class VolleyballGame {
     }
   }
 
-  _updateScoreUI() {
+  _updateScoreUI(scoreEval = null) {
+    const evalRes = scoreEval || this.flow.evaluateMatchScore(this.playerScore, this.oppScore);
     this.hud.scorePlayer.textContent = String(this.playerScore);
     this.hud.scoreOpp.textContent = String(this.oppScore);
+    if (this.hud.setsPlayer) this.hud.setsPlayer.textContent = String(this.playerSets);
+    if (this.hud.setsOpp) this.hud.setsOpp.textContent = String(this.oppSets);
+    if (this.hud.deuceBadge) {
+      const showDeuce = this.mode === 'match' && evalRes.isDeuce;
+      const showMP = this.mode === 'match' && !evalRes.isDeuce && evalRes.isMatchPoint;
+      this.hud.deuceBadge.classList.toggle('hidden', !showDeuce && !showMP);
+      if (showDeuce) {
+        this.hud.deuceBadge.textContent = '🔥 DEUCE 延長賽';
+        this.hud.deuceBadge.className = 'deuce-pill is-deuce';
+      } else if (showMP) {
+        this.hud.deuceBadge.textContent = '⚡ MATCH POINT';
+        this.hud.deuceBadge.className = 'deuce-pill is-mp';
+      }
+    }
+
+    const boardLabel =
+      this.mode === 'practice'
+        ? 'PRACTICE DRILL'
+        : evalRes.isDeuce
+        ? '🔥 DEUCE OVERTIME'
+        : evalRes.isMatchPoint
+        ? '⚡ MATCH POINT'
+        : 'NATIONALS 15PT';
+
     this.court.updateScoreboard3D(
       this.playerScore,
       this.oppScore,
-      this.mode === 'practice' ? 'PRACTICE DRILL' : 'NATIONALS 3v3',
+      boardLabel,
       this.playerSets,
       this.oppSets
     );
@@ -2352,12 +2674,18 @@ export class VolleyballGame {
     this.toastTimer = 2.6;
   }
 
-  _showBanner(main, sub, color = '#38bdf8') {
+  _showBanner(main, sub, color = '#38bdf8', kicker = 'ACE POINT 3D') {
+    if (this.hud.bannerKicker) {
+      this.hud.bannerKicker.textContent = kicker;
+    }
     this.hud.bannerMain.textContent = main;
     this.hud.bannerMain.style.color = color;
     this.hud.bannerSub.textContent = sub;
-    this.hud.banner.classList.remove('hidden');
-    this.bannerTimer = 1.85;
+    this.hud.banner.style.setProperty('--banner-accent', color);
+    this.hud.banner.classList.remove('hidden', 'pop');
+    void this.hud.banner.offsetWidth;
+    this.hud.banner.classList.add('pop');
+    this.bannerTimer = 1.95;
   }
 
   _showGrade(title, detail, color = '#facc15') {

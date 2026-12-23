@@ -39,18 +39,20 @@ export class FirstPersonRig {
       specStrength: 0.05,
     });
     const skinMat = this.skinMat;
-    const sleeveMat = createCelMaterial({
+    this.sleeveMat = createCelMaterial({
       color: 0xf97316, // 熱血橘主隊球衣袖口!
       bands: 3,
       shadowTint: 0x5c240a,
       rimStrength: 0.44,
     });
-    const trimMat = createCelMaterial({
+    const sleeveMat = this.sleeveMat;
+    this.trimMat = createCelMaterial({
       color: 0x0f172a, // 漆黑動漫袖口滾邊!
       bands: 2,
       shadowTint: 0x090d16,
       rimStrength: 0.3,
     });
+    const trimMat = this.trimMat;
     const wristBandMat = createCelMaterial({
       color: 0xffffff,
       bands: 2,
@@ -234,11 +236,33 @@ export class FirstPersonRig {
 
     // Articulated Male athletic vs Female slender FPS arm proportions & skin tone (locked Hero appearance!)
     this.proceduralGroup.visible = true;
-    this.skinMat.color.setHex(isFemale ? 0xfde0c8 : 0xf7c9a2);
+    if (!this.customSkinHex) {
+      this.skinMat.color.setHex(isFemale ? 0xfde0c8 : 0xf7c9a2);
+    }
     const thicknessScale = isFemale ? 0.84 : 1.04;
     const lengthScale = isFemale ? 0.95 : 1.02;
     this.leftRig.shoulder.scale.set(thicknessScale, thicknessScale, lengthScale);
     this.rightRig.shoulder.scale.set(thicknessScale, thicknessScale, lengthScale);
+  }
+
+  /**
+   * Synchronize customized Hero appearance (skin tone, jersey sleeve color, trim & gender proportions)
+   * directly onto the First-Person Arms Viewmodel!
+   */
+  setHeroAppearance(profile = {}) {
+    if (profile.skinHex) {
+      this.customSkinHex = profile.skinHex;
+      this.skinMat.color.set(profile.skinHex);
+    }
+    if (profile.jerseyMain && this.sleeveMat) {
+      this.sleeveMat.color.set(profile.jerseyMain);
+    }
+    if (profile.jerseyAccent && this.trimMat) {
+      this.trimMat.color.set(profile.jerseyAccent);
+    }
+    if (profile.gender) {
+      this.setHeroGender(profile.gender);
+    }
   }
 
   _createCrescentGeo(radius = 0.56, maxWidth = 0.12, arcSpan = Math.PI * 0.76) {

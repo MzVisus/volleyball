@@ -215,7 +215,7 @@ export class PlayerController {
       if (!this.isLocked) {
         const hitUI =
           e.target instanceof Element &&
-          Boolean(e.target.closest('#menu-overlay, #practice-bar, button, input, select'));
+          Boolean(e.target.closest('#title-screen, #pause-overlay, #result-overlay, #practice-bar, button, input, select'));
         if (this.isGameActive && !hitUI) {
           this.lockPointer();
         } else {

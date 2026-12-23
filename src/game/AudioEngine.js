@@ -792,6 +792,52 @@ export class AudioEngine {
     lfo.stop(now + dur + 0.02);
   }
 
+  /**
+   * Iconic End-of-Match Volleyball Long Whistle (短-短-超長終場哨音!)
+   */
+  playEndMatchWhistle() {
+    if (!this._ready()) return;
+    if (this._playCustomSlot('whistle_long', 1.0, 0.55, 0.01)) return;
+    const now = this.ctx.currentTime;
+    const blasts = [
+      { start: 0.0, dur: 0.16, gain: 0.16 },
+      { start: 0.24, dur: 0.16, gain: 0.16 },
+      { start: 0.50, dur: 1.08, gain: 0.21 }, // Dramatic long final whistle!
+    ];
+    blasts.forEach((b) => {
+      const t0 = now + b.start;
+      const osc = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      const lfo = this.ctx.createOscillator();
+      const lfoGain = this.ctx.createGain();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc2.type = 'sine';
+      osc.frequency.setValueAtTime(2860, t0);
+      osc2.frequency.setValueAtTime(3040, t0);
+      lfo.frequency.setValueAtTime(38, t0);
+      lfoGain.gain.setValueAtTime(125, t0);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+      lfoGain.connect(osc2.frequency);
+
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(b.gain, t0 + 0.02);
+      g.gain.setValueAtTime(b.gain * 0.94, t0 + b.dur - 0.08);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + b.dur);
+
+      osc.connect(g);
+      osc2.connect(g);
+      this._connectSfx(g, 0.58);
+      osc.start(t0);
+      osc2.start(t0);
+      lfo.start(t0);
+      osc.stop(t0 + b.dur + 0.03);
+      osc2.stop(t0 + b.dur + 0.03);
+      lfo.stop(t0 + b.dur + 0.03);
+    });
+  }
+
   playTacticBeep(keyNum = 1) {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;

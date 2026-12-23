@@ -1,21 +1,50 @@
 import { VolleyballGame } from './game/VolleyballGame.js';
+import { FLOW_STATE } from './game/GameFlowManager.js';
+import {
+  ANIME_EYE_COLORS,
+  ANIME_HAIR_COLORS,
+  HERO_FACE_STYLES,
+  HERO_HAIR_STYLES,
+  HERO_JERSEY_PRESETS,
+  HERO_SKIN_TONES,
+} from './game/CharacterModelLibrary.js';
 
 const container = document.getElementById('game-container');
 const game = new VolleyballGame(container);
 
-// Menu elements
-const menuOverlay = document.getElementById('menu-overlay');
-const menuResult = document.getElementById('menu-result');
+// === Flow Overlays ===
+const titleScreen = document.getElementById('title-screen');
+const pauseOverlay = document.getElementById('pause-overlay');
+const resultOverlay = document.getElementById('result-overlay');
+const resultPanel = document.getElementById('result-panel');
+
+// === Title & Hero Customizer Controls ===
+const heroMaleBtn = document.getElementById('hero-male');
+const heroFemaleBtn = document.getElementById('hero-female');
+const custHairStyleEl = document.getElementById('cust-hair-style');
+const custHairColorEl = document.getElementById('cust-hair-color');
+const custSkinToneEl = document.getElementById('cust-skin-tone');
+const custFaceStyleEl = document.getElementById('cust-face-style');
+const custEyeColorEl = document.getElementById('cust-eye-color');
+const custJerseyEl = document.getElementById('cust-jersey-preset');
+const custHeroNum = document.getElementById('cust-hero-num');
+const btnNumDown = document.getElementById('btn-num-down');
+const btnNumUp = document.getElementById('btn-num-up');
+
+const diffBtns = document.querySelectorAll('.diff-btn');
+const venuePills = document.querySelectorAll('.venue-pill');
+const optTeamMode = document.getElementById('opt-team-mode');
+const btnRerollTeam = document.getElementById('btn-reroll-team');
 const btnPlayMatch = document.getElementById('btn-play-match');
 const btnPlayPractice = document.getElementById('btn-play-practice');
-const btnResume = document.getElementById('btn-resume');
-const btnRestart = document.getElementById('btn-restart');
+const btnToggleGuide = document.getElementById('btn-toggle-guide');
+const controlsDrawer = document.getElementById('controls-drawer');
 
+// === Pause Controls ===
 const optSens = document.getElementById('opt-sens');
 const optSensVal = document.getElementById('opt-sens-val');
 const optFov = document.getElementById('opt-fov');
 const optFovVal = document.getElementById('opt-fov-val');
-const optDiff = document.getElementById('opt-diff');
 const optSfx = document.getElementById('opt-sfx');
 const optVolSfx = document.getElementById('opt-vol-sfx');
 const optVolSfxVal = document.getElementById('opt-vol-sfx-val');
@@ -23,98 +52,255 @@ const optVolAmb = document.getElementById('opt-vol-amb');
 const optVolAmbVal = document.getElementById('opt-vol-amb-val');
 const optVolBgm = document.getElementById('opt-vol-bgm');
 const optVolBgmVal = document.getElementById('opt-vol-bgm-val');
-const heroMaleBtn = document.getElementById('hero-male');
-const heroFemaleBtn = document.getElementById('hero-female');
-const optTeamMode = document.getElementById('opt-team-mode');
-const btnRerollTeam = document.getElementById('btn-reroll-team');
+const optPauseVenue = document.getElementById('opt-pause-venue');
+const btnResume = document.getElementById('btn-resume');
+const btnRestart = document.getElementById('btn-restart');
+const btnPauseTitle = document.getElementById('btn-pause-title');
 
-function syncHeroUI(gender) {
-  if (heroMaleBtn) heroMaleBtn.classList.toggle('active', gender === 'male');
-  if (heroFemaleBtn) heroFemaleBtn.classList.toggle('active', gender === 'female');
-}
+// === Match Result / MVP Controls ===
+const resKicker = document.getElementById('res-kicker');
+const resHeadline = document.getElementById('res-headline');
+const resSubline = document.getElementById('res-subline');
+const resRank = document.getElementById('res-rank');
+const resScorePlayer = document.getElementById('res-score-player');
+const resScoreOpp = document.getElementById('res-score-opp');
+const resDeuceTag = document.getElementById('res-deuce-tag');
+const statTotalPts = document.getElementById('stat-total-pts');
+const statDirectPts = document.getElementById('stat-direct-pts');
+const statSpikeAcc = document.getElementById('stat-spike-acc');
+const statSpikeDetail = document.getElementById('stat-spike-detail');
+const statPerfectHits = document.getElementById('stat-perfect-hits');
+const statAces = document.getElementById('stat-aces');
+const statBlocksNote = document.getElementById('stat-blocks-note');
+const btnRematch = document.getElementById('btn-rematch');
+const btnResultTitle = document.getElementById('btn-result-title');
 
-game.onHeroChange = (gender) => syncHeroUI(gender);
-
-if (heroMaleBtn) {
-  heroMaleBtn.addEventListener('click', () => {
-    game.setHeroGender('male');
-  });
-}
-if (heroFemaleBtn) {
-  heroFemaleBtn.addEventListener('click', () => {
-    game.setHeroGender('female');
-  });
-}
-if (optTeamMode) {
-  optTeamMode.addEventListener('change', () => {
-    game.setTeamMode(optTeamMode.value);
-  });
-}
-if (btnRerollTeam) {
-  btnRerollTeam.addEventListener('click', () => {
-    game.setTeamMode(optTeamMode ? optTeamMode.value : 'mixed');
-  });
-}
-
-// 4-Venue Live Selector Buttons
-const venuePills = document.querySelectorAll('.venue-pill');
-venuePills.forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const venueId = btn.dataset.venue;
-    if (!venueId) return;
-    venuePills.forEach((p) => p.classList.toggle('active', p === btn));
-    game.setVenue(venueId);
-  });
-});
-
-function hideMenu() {
-  menuOverlay.classList.add('hidden');
-  menuResult.classList.add('hidden');
+function blurActive() {
   if (document.activeElement && typeof document.activeElement.blur === 'function') {
     document.activeElement.blur();
   }
 }
 
-function showPauseMenu() {
-  menuOverlay.classList.remove('hidden');
-  btnResume.classList.remove('hidden');
-  btnRestart.classList.remove('hidden');
-  btnPlayMatch.textContent = '切換至 3v3 正式比賽';
-  btnPlayPractice.textContent = '切換至自由訓練場';
+// ==================== 1. BUILD LIVE HERO CUSTOMIZER CONTROLS ====================
+function toHexStr(c) {
+  return typeof c === 'number' ? `#${c.toString(16).padStart(6, '0')}` : c;
 }
 
-game.onPauseMenuRequest = () => {
-  showPauseMenu();
-};
+function buildCustomizerUI() {
+  // Hair styles
+  HERO_HAIR_STYLES.forEach((st) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cust-chip';
+    b.dataset.value = st.id;
+    b.textContent = st.label;
+    b.addEventListener('click', () => game.setHeroProfile({ hairStyle: st.id }));
+    custHairStyleEl.appendChild(b);
+  });
 
-game.onMatchOver = (playerWon, pScore, oScore) => {
-  menuOverlay.classList.remove('hidden');
-  btnResume.classList.add('hidden');
-  btnRestart.classList.remove('hidden');
-  menuResult.classList.remove('hidden');
-  menuResult.className = `menu-result ${playerWon ? 'win' : 'lose'}`;
-  menuResult.textContent = playerWon
-    ? `🏆 比賽勝利！橘黑隊 ${pScore} : ${oScore} 擊敗藍白隊！`
-    : `比賽結束 — 橘黑隊 ${pScore} : ${oScore} 藍白隊，再挑戰一次！`;
-};
+  // Hair colors
+  ANIME_HAIR_COLORS.forEach((hexNum) => {
+    const hex = toHexStr(hexNum);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cust-swatch';
+    b.dataset.value = hex;
+    b.style.background = hex;
+    b.title = hex;
+    b.addEventListener('click', () => game.setHeroProfile({ hairColor: hex }));
+    custHairColorEl.appendChild(b);
+  });
 
-btnPlayMatch.addEventListener('click', () => {
-  hideMenu();
+  // Skin tones
+  HERO_SKIN_TONES.forEach((tone) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cust-swatch';
+    b.dataset.value = tone.hex;
+    b.style.background = tone.hex;
+    b.title = tone.label;
+    b.addEventListener('click', () => game.setHeroProfile({ skinHex: tone.hex }));
+    custSkinToneEl.appendChild(b);
+  });
+
+  // Face expressions
+  HERO_FACE_STYLES.forEach((f) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cust-chip';
+    b.dataset.value = f.id;
+    b.textContent = f.label;
+    b.addEventListener('click', () => game.setHeroProfile({ faceStyle: f.id }));
+    custFaceStyleEl.appendChild(b);
+  });
+
+  // Eye colors
+  ANIME_EYE_COLORS.forEach((hex) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cust-swatch';
+    b.dataset.value = hex;
+    b.style.background = hex;
+    b.addEventListener('click', () => game.setHeroProfile({ eyeColor: hex }));
+    custEyeColorEl.appendChild(b);
+  });
+
+  // Jersey outfits
+  Object.values(HERO_JERSEY_PRESETS).forEach((jp) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'jersey-chip';
+    b.dataset.value = jp.id;
+    b.innerHTML = `<span class="jersey-dot" style="background:linear-gradient(135deg,${jp.main} 55%,${jp.accent} 55%)"></span>${jp.label}`;
+    b.addEventListener('click', () => game.setHeroProfile({ jerseyPreset: jp.id }));
+    custJerseyEl.appendChild(b);
+  });
+}
+
+function syncHeroUI(profile) {
+  const p = profile || game.heroProfile;
+  heroMaleBtn?.classList.toggle('active', p.gender === 'male');
+  heroFemaleBtn?.classList.toggle('active', p.gender === 'female');
+
+  custHairStyleEl?.querySelectorAll('.cust-chip').forEach((el) => {
+    el.classList.toggle('active', el.dataset.value === p.hairStyle);
+  });
+  custHairColorEl?.querySelectorAll('.cust-swatch').forEach((el) => {
+    el.classList.toggle('active', el.dataset.value.toLowerCase() === toHexStr(p.hairColor).toLowerCase());
+  });
+  custSkinToneEl?.querySelectorAll('.cust-swatch').forEach((el) => {
+    el.classList.toggle('active', el.dataset.value.toLowerCase() === p.skinHex.toLowerCase());
+  });
+  custFaceStyleEl?.querySelectorAll('.cust-chip').forEach((el) => {
+    el.classList.toggle('active', el.dataset.value === p.faceStyle);
+  });
+  custEyeColorEl?.querySelectorAll('.cust-swatch').forEach((el) => {
+    el.classList.toggle('active', el.dataset.value.toLowerCase() === p.eyeColor.toLowerCase());
+  });
+  custJerseyEl?.querySelectorAll('.jersey-chip').forEach((el) => {
+    el.classList.toggle('active', el.dataset.value === p.jerseyPreset);
+  });
+  if (custHeroNum && document.activeElement !== custHeroNum) {
+    custHeroNum.value = String(p.number);
+  }
+}
+
+buildCustomizerUI();
+syncHeroUI(game.heroProfile);
+game.onHeroChange = (profile) => syncHeroUI(profile);
+
+heroMaleBtn?.addEventListener('click', () => game.setHeroProfile({ gender: 'male' }));
+heroFemaleBtn?.addEventListener('click', () => game.setHeroProfile({ gender: 'female' }));
+
+const setHeroNum = (n) => {
+  const clamped = Math.max(1, Math.min(99, parseInt(n, 10) || 10));
+  custHeroNum.value = String(clamped);
+  game.setHeroProfile({ number: clamped });
+};
+custHeroNum?.addEventListener('change', () => setHeroNum(custHeroNum.value));
+btnNumDown?.addEventListener('click', () => setHeroNum((game.heroProfile.number || 10) - 1));
+btnNumUp?.addEventListener('click', () => setHeroNum((game.heroProfile.number || 10) + 1));
+
+// ==================== 2. GAME FLOW STATE MACHINE UI BINDING ====================
+function applyFlowUI(state, payload = {}) {
+  titleScreen.classList.toggle('hidden', state !== FLOW_STATE.TITLE);
+  pauseOverlay.classList.toggle('hidden', state !== FLOW_STATE.PAUSED);
+
+  if (state === FLOW_STATE.MATCH_RESULT) {
+    renderMatchResult(payload);
+    resultOverlay.classList.remove('hidden');
+    requestAnimationFrame(() => resultPanel.classList.add('open'));
+  } else {
+    resultPanel.classList.remove('open');
+    resultOverlay.classList.add('hidden');
+  }
+}
+
+function renderMatchResult(summary) {
+  const won = !!summary.playerWon;
+  resultPanel.classList.toggle('is-defeat', !won);
+  resKicker.textContent = `MATCH RESULT • ${summary.difficultyLabel || '校隊'}級 15分制`;
+  resHeadline.textContent = won ? 'VICTORY!!' : 'DEFEAT...';
+  resSubline.textContent = won
+    ? `橘黑隊以 ${summary.playerScore} : ${summary.oppScore} 漂亮拿下勝利！`
+    : `惜敗給藍白隊（${summary.playerScore} : ${summary.oppScore}）— 下一場討回來！`;
+  resRank.textContent = summary.rank || 'A';
+
+  resScorePlayer.textContent = String(summary.playerScore ?? 0);
+  resScoreOpp.textContent = String(summary.oppScore ?? 0);
+  resDeuceTag.classList.toggle('hidden', !summary.wentToDeuce);
+
+  statTotalPts.textContent = String(summary.totalPoints ?? 0);
+  statDirectPts.textContent = `主角直接建功 ${summary.playerDirectPoints ?? 0} 分`;
+  statSpikeAcc.textContent = `${summary.spikeAccuracy ?? 0}%`;
+  statSpikeDetail.textContent = `${summary.spikesScored ?? 0} 得分 / ${summary.spikesAttempted ?? 0} 次進攻`;
+  statPerfectHits.textContent = String(summary.perfectHits ?? 0);
+  statAces.textContent = String(summary.serviceAces ?? 0);
+  statBlocksNote.textContent = `雙手攔網封殺 ${summary.monsterBlocks ?? 0} 次`;
+}
+
+game.flow.onStateChange((nextState, _prev, payload) => {
+  applyFlowUI(nextState, payload);
+});
+
+// ==================== 3. DIFFICULTY, VENUE, TEAM & START BUTTONS ====================
+diffBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const diff = btn.dataset.diff;
+    diffBtns.forEach((b) => b.classList.toggle('active', b === btn));
+    game.setDifficulty(diff);
+  });
+});
+
+function syncVenueSelection(venueId) {
+  venuePills.forEach((p) => p.classList.toggle('active', p.dataset.venue === venueId));
+  if (optPauseVenue) optPauseVenue.value = venueId;
+}
+
+venuePills.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const venueId = btn.dataset.venue;
+    if (!venueId) return;
+    syncVenueSelection(venueId);
+    game.setVenue(venueId);
+  });
+});
+
+optPauseVenue?.addEventListener('change', () => {
+  syncVenueSelection(optPauseVenue.value);
+  game.setVenue(optPauseVenue.value);
+});
+
+optTeamMode?.addEventListener('change', () => {
+  game.setTeamMode(optTeamMode.value);
+});
+
+btnRerollTeam?.addEventListener('click', () => {
+  game.setTeamMode(optTeamMode ? optTeamMode.value : 'mixed');
+});
+
+btnToggleGuide?.addEventListener('click', () => {
+  controlsDrawer?.classList.toggle('hidden');
+});
+
+btnPlayMatch?.addEventListener('click', () => {
+  blurActive();
   game.startMatch();
 });
 
-btnPlayPractice.addEventListener('click', () => {
-  hideMenu();
+btnPlayPractice?.addEventListener('click', () => {
+  blurActive();
   game.startPractice('spike');
 });
 
-btnResume.addEventListener('click', () => {
-  hideMenu();
+// ==================== 4. PAUSE & RESULT BUTTONS ====================
+btnResume?.addEventListener('click', () => {
+  blurActive();
   game.resume();
 });
 
-btnRestart.addEventListener('click', () => {
-  hideMenu();
+btnRestart?.addEventListener('click', () => {
+  blurActive();
   if (game.mode === 'practice') {
     game.startPractice(game.practiceDrill);
   } else {
@@ -122,47 +308,58 @@ btnRestart.addEventListener('click', () => {
   }
 });
 
-// Drill selector buttons (clickable when menu unlocked, or F1-F4 in game)
+btnPauseTitle?.addEventListener('click', () => {
+  blurActive();
+  game.returnToTitle();
+});
+
+btnRematch?.addEventListener('click', () => {
+  blurActive();
+  game.startMatch();
+});
+
+btnResultTitle?.addEventListener('click', () => {
+  blurActive();
+  game.returnToTitle();
+});
+
+// Drill selector buttons (Practice mode)
 document.querySelectorAll('.drill-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     game.setPracticeDrill(btn.dataset.drill);
   });
 });
 
-// Settings
-optSens.addEventListener('input', () => {
+// ==================== 5. PAUSE SETTINGS SLIDERS ====================
+optSens?.addEventListener('input', () => {
   const v = parseFloat(optSens.value);
   optSensVal.textContent = v.toFixed(1);
   game.setSensitivity(v);
 });
 
-optFov.addEventListener('input', () => {
+optFov?.addEventListener('input', () => {
   const fov = parseInt(optFov.value, 10);
   optFovVal.textContent = `${fov}°`;
   game.setFov(fov);
 });
 
-optDiff.addEventListener('change', () => {
-  game.setDifficulty(optDiff.value);
-});
-
-optSfx.addEventListener('change', () => {
+optSfx?.addEventListener('change', () => {
   game.setSfxEnabled(optSfx.checked);
 });
 
-optVolSfx.addEventListener('input', () => {
+optVolSfx?.addEventListener('input', () => {
   const pct = parseInt(optVolSfx.value, 10);
   optVolSfxVal.textContent = `${pct}%`;
   game.setAudioVolume('sfx', pct / 100);
 });
 
-optVolAmb.addEventListener('input', () => {
+optVolAmb?.addEventListener('input', () => {
   const pct = parseInt(optVolAmb.value, 10);
   optVolAmbVal.textContent = `${pct}%`;
   game.setAudioVolume('ambience', pct / 100);
 });
 
-optVolBgm.addEventListener('input', () => {
+optVolBgm?.addEventListener('input', () => {
   const pct = parseInt(optVolBgm.value, 10);
   optVolBgmVal.textContent = `${pct}%`;
   game.setAudioVolume('bgm', pct / 100);

@@ -85,14 +85,20 @@ export class CharacterMesh {
       isLibero = false,
       gender = 'male',
       hairColor = 0x6b3e26,
+      hairStyle = null,
+      skinHex: customSkinHex = null,
+      faceStyle = 'confident',
       eyeColor = '#b45309',
+      customPalette = null,
       heightScale = 1.0,
+      hideTag = false,
     } = this.options;
 
-    const pal = TEAM_PALETTES[team] || TEAM_PALETTES.player;
+    const pal = customPalette || TEAM_PALETTES[team] || TEAM_PALETTES.player;
     this.baseName = name;
-    this.teamBg = pal.tagBg;
+    this.teamBg = pal.tagBg || 'rgba(234, 88, 12, 0.90)';
     this._redrawTag(this.baseName, this.teamBg, '#f8fafc');
+    this.tag.sprite.visible = !hideTag;
     this.root.scale.setScalar(heightScale);
 
     // Clear previous body meshes cleanly
@@ -102,8 +108,8 @@ export class CharacterMesh {
     this.vrmRoot = null;
     this.vrmBones = null;
 
-    // 1. Prefer real exported VRM / GLB model if available!
-    if (characterModels.hasExternalModel(gender)) {
+    // 1. Prefer real exported VRM / GLB model if available (skip when custom procedural styling requested)!
+    if (!customPalette && characterModels.hasExternalModel(gender)) {
       const built = characterModels.cloneForCourt(gender, {
         team,
         isLibero,
@@ -121,8 +127,9 @@ export class CharacterMesh {
 
     // 2. Stylized Anime Male & Female Cel-Shaded Procedural Models
     const isFemale = gender === 'female';
-    const skinHex = isFemale ? '#fde0c8' : '#f7c9a2';
-    const skinColor = isFemale ? 0xfde0c8 : 0xf7c9a2;
+    const skinHex = customSkinHex || (isFemale ? '#fde0c8' : '#f7c9a2');
+    const skinColor = new THREE.Color(skinHex).getHex();
+    const activeHairStyle = hairStyle || (isFemale ? 'long' : 'spiky');
     const outlineOpt = { color: 0x090d16, thickness: 0.015, distanceScale: 0.0022 };
 
     const skinMat = createCelMaterial({
@@ -133,14 +140,14 @@ export class CharacterMesh {
       specStrength: 0.06,
     });
     const faceMat = createCelMaterial({
-      map: createAnimeFaceTexture(skinHex, eyeColor, isFemale),
+      map: createAnimeFaceTexture(skinHex, eyeColor, isFemale, faceStyle),
       bands: 2,
       shadowTint: 0x806078,
       rimStrength: 0.35,
       specStrength: 0.04,
     });
     const hairMat = createCelMaterial({
-      color: hairColor,
+      color: new THREE.Color(hairColor).getHex(),
       bands: 3,
       shadowTint: 0x1a1e36,
       highlightBoost: 1.18,
@@ -150,20 +157,20 @@ export class CharacterMesh {
     });
 
     const jerseySideMat = createCelMaterial({
-      color: new THREE.Color(isLibero ? pal.liberoMain : pal.main).getHex(),
+      color: new THREE.Color(isLibero && pal.liberoMain ? pal.liberoMain : pal.main).getHex(),
       bands: 3,
       shadowTint: 0x2c3259,
       rimStrength: 0.44,
     });
     const jerseyFrontMat = createCelMaterial({
-      map: createJerseyFaceTexture(team, number, isLibero, true),
+      map: createJerseyFaceTexture(team, number, isLibero, true, customPalette),
       bands: 3,
       shadowTint: 0x2c3259,
       highlightBoost: 1.14,
       rimStrength: 0.44,
     });
     const jerseyBackMat = createCelMaterial({
-      map: createJerseyFaceTexture(team, number, isLibero, false),
+      map: createJerseyFaceTexture(team, number, isLibero, false, customPalette),
       bands: 3,
       shadowTint: 0x2c3259,
       highlightBoost: 1.14,
@@ -223,8 +230,8 @@ export class CharacterMesh {
     addInvertedHullOutline(bangs, { ...outlineOpt, thickness: 0.011 });
     this.head.add(bangs);
 
-    if (isFemale) {
-      // Long flowing female anime back hair + side locks (matching female_thumb.jpg!)
+    if (activeHairStyle === 'long') {
+      // Long flowing anime back hair + side locks
       const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.12), hairMat);
       backHair.position.set(0, -0.13, -0.11);
       backHair.rotation.x = 0.08;
@@ -238,18 +245,73 @@ export class CharacterMesh {
         addInvertedHullOutline(lock, { ...outlineOpt, thickness: 0.01 });
         this.head.add(lock);
       });
+    } else if (activeHairStyle === 'ponytail') {
+      // High energetic anime ponytail + hair tie!
+      const nape = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.16, 0.10), hairMat);
+      nape.position.set(0, -0.02, -0.11);
+      addInvertedHullOutline(nape, { ...outlineOpt, thickness: 0.012 });
+      this.head.add(nape);
+
+      const tie = new THREE.Mesh(
+        new THREE.TorusGeometry(0.042, 0.014, 8, 12),
+        createCelMaterial({ color: 0xfacc15, bands: 2 })
+      );
+      tie.position.set(0, 0.09, -0.155);
+      tie.rotation.x = 0.55;
+      this.head.add(tie);
+
+      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.40, 8), hairMat);
+      tail.position.set(0, -0.04, -0.24);
+      tail.rotation.x = -0.35;
+      addInvertedHullOutline(tail, { ...outlineOpt, thickness: 0.013 });
+      this.head.add(tail);
+    } else if (activeHairStyle === 'twintail') {
+      // Twin energetic anime tails!
+      const nape = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.10), hairMat);
+      nape.position.set(0, -0.02, -0.10);
+      addInvertedHullOutline(nape, { ...outlineOpt, thickness: 0.012 });
+      this.head.add(nape);
+
+      [-1, 1].forEach((side) => {
+        const tail = new THREE.Mesh(new THREE.ConeGeometry(0.056, 0.36, 8), hairMat);
+        tail.position.set(side * 0.20, -0.05, -0.07);
+        tail.rotation.z = side * 0.32;
+        tail.rotation.x = -0.18;
+        addInvertedHullOutline(tail, { ...outlineOpt, thickness: 0.012 });
+        this.head.add(tail);
+      });
+    } else if (activeHairStyle === 'bob') {
+      // Sleek anime bob / layered short cut
+      const bobBack = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.24, 0.13), hairMat);
+      bobBack.position.set(0, -0.05, -0.10);
+      addInvertedHullOutline(bobBack, { ...outlineOpt, thickness: 0.013 });
+      this.head.add(bobBack);
+      [-1, 1].forEach((side) => {
+        const cheekLock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.12), hairMat);
+        cheekLock.position.set(side * 0.145, -0.04, -0.01);
+        addInvertedHullOutline(cheekLock, { ...outlineOpt, thickness: 0.01 });
+        this.head.add(cheekLock);
+      });
     } else {
-      // Male short back nape hair + iconic anime ahoge cowlick on top (matching male_thumb.jpg!)
+      // 'spiky': Shonen short back nape hair + energetic side spikes + iconic ahoge cowlick!
       const nape = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.10), hairMat);
       nape.position.set(0, -0.03, -0.11);
       addInvertedHullOutline(nape, { ...outlineOpt, thickness: 0.012 });
       this.head.add(nape);
 
-      const ahoge = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.11, 6), hairMat);
+      const ahoge = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.12, 6), hairMat);
       ahoge.position.set(0.02, 0.21, 0.01);
       ahoge.rotation.z = -0.45;
       addInvertedHullOutline(ahoge, { ...outlineOpt, thickness: 0.008 });
       this.head.add(ahoge);
+
+      [-1, 1].forEach((side) => {
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.11, 5), hairMat);
+        spike.position.set(side * 0.16, 0.09, -0.02);
+        spike.rotation.z = -side * 0.95;
+        addInvertedHullOutline(spike, { ...outlineOpt, thickness: 0.009 });
+        this.head.add(spike);
+      });
     }
     this.bodyGroup.add(this.head);
 
@@ -354,8 +416,11 @@ export class CharacterMesh {
     let rX = stride * 0.6;
     let lZ = 0.12;
     let rZ = -0.12;
+    let lLegX = stride;
+    let rLegX = -stride;
     let bodyTiltX = 0;
     let bodyDropY = 0;
+    let headTiltX = 0;
 
     if (this.pose === 'dive') {
       lX = -2.25;
@@ -383,9 +448,53 @@ export class CharacterMesh {
       rX = -1.05;
       lZ = -0.32;
       rZ = 0.32;
+    } else if (this.pose === 'warmup_dribble') {
+      // Rhythmic athletic ball-patting warmup!
+      const beat = Math.sin(time * 5.8);
+      bodyDropY = -0.06 + Math.abs(beat) * 0.05;
+      bodyTiltX = 0.09;
+      rX = -0.82 + beat * 0.42;
+      rZ = -0.14;
+      lX = -0.35 + Math.sin(time * 2.9) * 0.12;
+      lZ = 0.24;
+      lLegX = 0.14;
+      rLegX = -0.14;
+    } else if (this.pose === 'warmup_stretch') {
+      // Athletic overhead shoulder warmup & confident ready bounce!
+      const sw = Math.sin(time * 3.1);
+      bodyDropY = Math.sin(time * 6.2) * 0.03;
+      lX = -2.15 + sw * 0.32;
+      rX = -2.15 - sw * 0.32;
+      lZ = 0.45;
+      rZ = -0.45;
+      headTiltX = -0.06;
+    } else if (this.pose === 'victory') {
+      // Energetic Anime MVP Victory Celebration (雙手高舉歡呼跳躍!)
+      const hop = Math.abs(Math.sin(time * 5.2));
+      bodyDropY = hop * 0.28;
+      bodyTiltX = -0.08;
+      lX = -2.65 - hop * 0.32;
+      rX = -2.65 - hop * 0.32;
+      lZ = 0.42 + Math.sin(time * 10.4) * 0.14;
+      rZ = -0.42 - Math.sin(time * 10.4) * 0.14;
+      lLegX = hop * 0.28;
+      rLegX = -hop * 0.22;
+      headTiltX = -0.12;
+    } else if (this.pose === 'defeat') {
+      // Dramatic Sports-Anime Frustrated Kneel (跪地不甘心低頭捶地!)
+      const thump = Math.max(0, Math.sin(time * 4.2)) * 0.18;
+      bodyDropY = -0.46;
+      bodyTiltX = 0.44 + thump * 0.25;
+      lX = -0.95;
+      rX = -1.05 - thump;
+      lZ = 0.16;
+      rZ = -0.16;
+      lLegX = 1.15;
+      rLegX = 1.25;
+      headTiltX = 0.46;
     }
 
-    const lerp = Math.min(1, dt * 16);
+    const lerp = Math.min(1, dt * 14);
 
     // Animate either loaded VRM skeleton OR stylized procedural Anime character!
     if (this.vrmRoot && this.vrmBones) {
@@ -399,19 +508,22 @@ export class CharacterMesh {
         this.vrmBones.rArm.rotation.x = THREE.MathUtils.lerp(this.vrmBones.rArm.rotation.x, rX, lerp);
         this.vrmBones.rArm.rotation.z = THREE.MathUtils.lerp(this.vrmBones.rArm.rotation.z, rZ, lerp);
       }
-      if (this.vrmBones.lLeg) this.vrmBones.lLeg.rotation.x = stride;
-      if (this.vrmBones.rLeg) this.vrmBones.rLeg.rotation.x = -stride;
+      if (this.vrmBones.lLeg) this.vrmBones.lLeg.rotation.x = THREE.MathUtils.lerp(this.vrmBones.lLeg.rotation.x, lLegX, lerp);
+      if (this.vrmBones.rLeg) this.vrmBones.rLeg.rotation.x = THREE.MathUtils.lerp(this.vrmBones.rLeg.rotation.x, rLegX, lerp);
       return;
     }
 
     if (!this.leftArm || !this.rightArm || !this.leftLeg || !this.rightLeg) return;
-    this.leftLeg.rotation.x = stride;
-    this.rightLeg.rotation.x = -stride;
+    this.leftLeg.rotation.x = THREE.MathUtils.lerp(this.leftLeg.rotation.x, lLegX, lerp);
+    this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, rLegX, lerp);
     this.bodyGroup.rotation.x = THREE.MathUtils.lerp(this.bodyGroup.rotation.x, bodyTiltX, lerp);
     this.bodyGroup.position.y = THREE.MathUtils.lerp(this.bodyGroup.position.y, bodyDropY, lerp);
     this.leftArm.rotation.x = THREE.MathUtils.lerp(this.leftArm.rotation.x, lX, lerp);
     this.rightArm.rotation.x = THREE.MathUtils.lerp(this.rightArm.rotation.x, rX, lerp);
     this.leftArm.rotation.z = THREE.MathUtils.lerp(this.leftArm.rotation.z, lZ, lerp);
     this.rightArm.rotation.z = THREE.MathUtils.lerp(this.rightArm.rotation.z, rZ, lerp);
+    if (this.head) {
+      this.head.rotation.x = THREE.MathUtils.lerp(this.head.rotation.x, headTiltX, lerp);
+    }
   }
 }
