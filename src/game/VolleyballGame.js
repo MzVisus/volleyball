@@ -2492,6 +2492,9 @@ export class VolleyballGame {
     const localVelX = this.player.vel.x * cosY - this.player.vel.z * sinY;
     const localVelZ = -this.player.vel.x * sinY - this.player.vel.z * cosY;
 
+    const shiftHeld =
+      this.player.keys.has('ShiftLeft') || this.player.keys.has('ShiftRight');
+
     this.rig.update(dt, {
       isCrouching: this.player.isCrouching,
       isAirborne: !this.player.isGrounded,
@@ -2500,6 +2503,7 @@ export class VolleyballGame {
       isHoldingServe: this.phase === 'PLAYER_SERVE_HOLD',
       isHoldingReceive: this.player.isHoldingReceive,
       isRightMouseDown: this.player.mouseButtons.right,
+      isSprinting: this.player.isSprinting || shiftHeld,
       tossCharge: this.tossCharge,
       lateralReach: this.reticle.lateralReach,
       blockShift: this.player.blockShift,

@@ -4,37 +4,55 @@ import { getSkinTextureSet } from './SkinTextures.js';
 import { characterModels } from './CharacterModelLibrary.js';
 
 /**
- * First-Person Anime Arms Viewmodel v2 — Dual-Gender Sculpted Skin, 5-Finger Articulation & Living Micro-Motion
+ * First-Person Anime Arms Viewmodel v3 — Wide Low Ready Stance, Sprint Arm Swing & Smooth Organic Skin
  *
  * Highlights:
- * 1. Dual-Gender Anime Skin Toon Shader (`createAnimeSkinMaterial`):
- *    - Warm Subsurface Scattering (SSS) bloodline transition across shadow terminators (zero plastic/wood look!)
- *    - Soft luminous Rim Light mimicking stadium floodlights on sweat / porcelain skin
- * 2. Male Hero Arms Specialization:
- *    - Sculpted LatheGeometry muscular forearm (flexor / brachioradialis contour) + broader athletic palm
- *    - Procedural Forearm & Dorsal Hand Vein Normal Maps + Extensor Tendons + Athletic Sweat Specular
- *    - Dynamic Exertion Surge (`uExertion` + live normalScale boost): veins & muscle contrast visibly pop
- *      when charging/jumping/triggering a Perfect Spike!
- * 3. Female Hero Arms Specialization:
- *    - Luminous ivory-pink porcelain satin skin (`satinMode = 1.0`, zero harsh muscle blocks!)
- *    - Slender tapered wrists & elongated graceful fingers + soft rose-peach knuckle/elbow blush gradients
- * 4. Living Procedural Hand Micro-Animation:
- *    - Multi-harmonic organic breathing rise & fall
- *    - Critically damped Camera-Turn & Movement Inertia Sway (hands trail & bank naturally!)
- *    - True 5-Finger Articulated Curl & Splay (relaxed natural cascade at idle, clamped rigid on receive/C/RMB,
- *      splayed wide & snapping down on spike whip, cupped on set, spread skyward on block!)
+ * 1. Wide Low-Center Ready Stance (ZERO center-screen occlusion!):
+ *    - Arms rest naturally at bottom-left & bottom-right edges with ~110° bent elbows (`elbowX ≈ 1.20 rad`).
+ *    - Snap briskly into center ONLY on active Spike / Bump / Set / Block / Dive, then retract smoothly back!
+ * 2. True Procedural Athletic Sprint Arm Swing:
+ *    - Idle: gentle organic breathing rise & fall at lower edges.
+ *    - Walk / Run / Shift-Sprint: genuine opposite-phase alternating runner arm pump (left forward, right back)
+ *      with elbow flexion pump, vertical stride bounce, and Shift speed/amplitude boost!
+ *    - Smooth Look Sway inertia when panning camera or strafing.
+ * 3. Smooth High-Subdivision Organic Skin (ZERO low-poly facets or thick internal outlines!):
+ *    - Spline-interpolated 32-segment smooth limbs with welded seam normals (`flatShading: false`).
+ *    - 60%+ thinner ultra-fine outer silhouette outline ONLY on main outer contours (zero dark lines between fingers!).
+ *    - Male: natural athletic wheat skin + soft forearm muscle contour + procedural vein normal maps + exertion surge.
+ *    - Female: luminous fair porcelain-pink satin skin + slender wrists/fingers + delicate knuckle & elbow blush.
  */
 
-function createSculptedLimbGeometry(profilePoints, radialSegs = 16, scaleX = 1.0, scaleY = 1.0) {
-  // profilePoints: array of [radius, tFrom0To1] along length L
-  const pts = profilePoints.map(([r, y]) => new THREE.Vector2(Math.max(0.002, r), y));
-  const geo = new THREE.LatheGeometry(pts, radialSegs);
-  // Lathe generates along +Y; rotate so limb extends cleanly along -Z (proximal at 0 -> distal at -L)!
+function createSculptedLimbGeometry(profilePoints, radialSegs = 32, axialSteps = 24, scaleX = 1.0, scaleY = 1.0) {
+  // Smooth spline interpolation eliminates any polygonal ring seams along the limb!
+  const ctrl = profilePoints.map(([r, y]) => new THREE.Vector2(Math.max(0.002, r), y));
+  const curve = new THREE.SplineCurve(ctrl);
+  const smoothPts = curve.getPoints(axialSteps);
+
+  const geo = new THREE.LatheGeometry(smoothPts, radialSegs);
+  // Rotate so limb extends cleanly along -Z (proximal at 0 -> distal at -L)
   geo.rotateX(-Math.PI / 2);
   if (scaleX !== 1.0 || scaleY !== 1.0) {
     geo.scale(scaleX, scaleY, 1.0);
   }
   geo.computeVertexNormals();
+
+  // Weld normal seam between radial column 0 and radialSegs so shading wraps 360° with ZERO visible crease!
+  const norm = geo.attributes.normal;
+  const ringVerts = smoothPts.length;
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  for (let row = 0; row < ringVerts; row++) {
+    const i0 = row;
+    const i1 = radialSegs * ringVerts + row;
+    if (i1 < norm.count) {
+      a.fromBufferAttribute(norm, i0);
+      b.fromBufferAttribute(norm, i1);
+      a.add(b).normalize();
+      norm.setXYZ(i0, a.x, a.y, a.z);
+      norm.setXYZ(i1, a.x, a.y, a.z);
+    }
+  }
+  norm.needsUpdate = true;
   return geo;
 }
 
@@ -59,22 +77,22 @@ export class FirstPersonRig {
       color: 0xf97316,
       bands: 3,
       shadowTint: 0x5c240a,
-      rimStrength: 0.44,
+      rimStrength: 0.42,
     });
     this.trimMat = createCelMaterial({
       color: 0x0f172a,
       bands: 2,
       shadowTint: 0x090d16,
-      rimStrength: 0.3,
+      rimStrength: 0.28,
     });
     this.wristBandMat = createCelMaterial({
       color: 0xffffff,
       bands: 2,
       shadowTint: 0x47557a,
-      rimStrength: 0.25,
+      rimStrength: 0.22,
     });
 
-    // Dual-gender Anime Skin Materials (Forearm + Hand/Fingers)
+    // Dual-gender Smooth Anime Skin Materials (Forearm + Hand/Fingers)
     this.forearmMat = null;
     this.handMat = null;
     this.proceduralGroup = new THREE.Group();
@@ -145,6 +163,10 @@ export class FirstPersonRig {
     this.recoilJolt = 0;
     this.wristSnapDir = 0;
 
+    // Continuous athletic stride accumulator (prevents frequency phase-jumping!)
+    this.stridePhase = 0;
+    this.strideBlend = 0;
+
     // Male Exertion Vein/Muscle Surge (0..1)
     this.exertionLevel = 0;
     this.exertionBurst = 0;
@@ -157,101 +179,100 @@ export class FirstPersonRig {
   }
 
   /**
-   * Build gender-tailored Anime Skin Shaders + Sculpted Forearms & 5-Finger Articulated Hands!
+   * Build gender-tailored Smooth Anime Skin Shaders + High-Subdivision Sculpted Forearms & 5-Finger Hands!
    */
   _buildGenderProceduralArms(gender = 'male') {
     const isFemale = gender === 'female';
     const maps = getSkinTextureSet(gender);
 
-    // Clear previous procedural arm meshes
     while (this.proceduralGroup.children.length > 0) {
       this.proceduralGroup.remove(this.proceduralGroup.children[0]);
     }
 
-    // Default skin tone honors user customizer OR switches to luminous porcelain-ivory for Female!
+    // Balanced warm-fair / natural athletic wheat tones (NO muddy yellowish cast!)
     const baseSkinColor = this.customSkinHex
       ? new THREE.Color(this.customSkinHex).getHex()
       : isFemale
-      ? 0xffe8dc // 白皙通透象牙粉膚色!
-      : 0xf4c29a; // 健康運動小麥暖膚色!
+      ? 0xfff0ea // 白皙粉嫩象牙肌!
+      : 0xeed0bc; // 自然暖白小麥運動膚色!
 
     if (isFemale) {
-      // FEMALE: Silky porcelain satin skin, soft pink SSS bloodline, luminous rim, ZERO harsh muscle shadows!
+      // FEMALE: Smooth luminous porcelain-pink skin + soft satin sheen + delicate knuckle/elbow blush!
       this.forearmMat = createAnimeSkinMaterial({
         color: baseSkinColor,
         map: maps.forearmColorMap,
         normalMap: maps.forearmNormalMap,
-        normalScale: 0.22,
-        shadowTint: 0xc27e90,
-        sssColor: 0xf98aa2,
-        sssStrength: 0.44,
-        sssWidth: 0.30,
-        rimColor: 0xfff3f8,
-        rimStrength: 0.52,
-        rimThreshold: 0.38,
-        rimSoftness: 0.26,
-        specStrength: 0.36,
+        normalScale: 0.16,
+        shadowTint: 0xd09ea8,
+        sssColor: 0xfa96ae,
+        sssStrength: 0.34,
+        sssWidth: 0.38,
+        rimColor: 0xfff5f9,
+        rimStrength: 0.38,
+        rimThreshold: 0.46,
+        rimSoftness: 0.34,
+        specStrength: 0.28,
         satinMode: 1.0,
-        highlightBoost: 1.12,
+        highlightBoost: 1.05,
       });
       this.handMat = createAnimeSkinMaterial({
         color: baseSkinColor,
         map: maps.handColorMap,
         normalMap: maps.handNormalMap,
-        normalScale: 0.20,
-        shadowTint: 0xc27e90,
-        sssColor: 0xfa859f,
-        sssStrength: 0.48,
-        sssWidth: 0.30,
-        rimColor: 0xfff3f8,
-        rimStrength: 0.54,
-        rimThreshold: 0.38,
-        rimSoftness: 0.26,
-        specStrength: 0.38,
+        normalScale: 0.14,
+        shadowTint: 0xd09ea8,
+        sssColor: 0xfa92ac,
+        sssStrength: 0.38,
+        sssWidth: 0.38,
+        rimColor: 0xfff5f9,
+        rimStrength: 0.40,
+        rimThreshold: 0.46,
+        rimSoftness: 0.34,
+        specStrength: 0.30,
         satinMode: 1.0,
-        highlightBoost: 1.13,
+        highlightBoost: 1.06,
       });
     } else {
-      // MALE: Sculpted athletic cel skin, warm orange-coral SSS bloodline, branching forearm/hand veins + sweat glint!
+      // MALE: Smooth athletic wheat skin + soft forearm muscle contour + procedural vein/tendon normal map!
       this.forearmMat = createAnimeSkinMaterial({
         color: baseSkinColor,
         map: maps.forearmColorMap,
         normalMap: maps.forearmNormalMap,
-        normalScale: 0.95,
-        shadowTint: 0x8c515c,
-        sssColor: 0xf26b42,
-        sssStrength: 0.44,
-        sssWidth: 0.22,
-        rimColor: 0xffe6b5,
-        rimStrength: 0.48,
-        rimThreshold: 0.44,
-        rimSoftness: 0.18,
-        specStrength: 0.26,
-        specThreshold: 0.85,
+        normalScale: 0.68,
+        shadowTint: 0xaa7872,
+        sssColor: 0xee7b5c,
+        sssStrength: 0.32,
+        sssWidth: 0.32,
+        rimColor: 0xfff2e0,
+        rimStrength: 0.36,
+        rimThreshold: 0.50,
+        rimSoftness: 0.28,
+        specStrength: 0.22,
+        specThreshold: 0.84,
         satinMode: 0.0,
-        highlightBoost: 1.10,
+        highlightBoost: 1.04,
       });
       this.handMat = createAnimeSkinMaterial({
         color: baseSkinColor,
         map: maps.handColorMap,
         normalMap: maps.handNormalMap,
-        normalScale: 1.05,
-        shadowTint: 0x8c515c,
-        sssColor: 0xf26b42,
-        sssStrength: 0.46,
-        sssWidth: 0.22,
-        rimColor: 0xffe6b5,
-        rimStrength: 0.50,
-        rimThreshold: 0.44,
-        rimSoftness: 0.18,
-        specStrength: 0.28,
+        normalScale: 0.74,
+        shadowTint: 0xaa7872,
+        sssColor: 0xee7b5c,
+        sssStrength: 0.34,
+        sssWidth: 0.32,
+        rimColor: 0xfff2e0,
+        rimStrength: 0.38,
+        rimThreshold: 0.50,
+        rimSoftness: 0.28,
+        specStrength: 0.24,
         specThreshold: 0.84,
         satinMode: 0.0,
-        highlightBoost: 1.10,
+        highlightBoost: 1.04,
       });
     }
 
-    this.skinMat = this.forearmMat; // Backwards-compatible alias
+    this.skinMat = this.forearmMat;
 
     this.leftRig = this._createSculptedArticulatedArm(-1, isFemale);
     this.rightRig = this._createSculptedArticulatedArm(1, isFemale);
@@ -261,177 +282,170 @@ export class FirstPersonRig {
   }
 
   _createSculptedArticulatedArm(side, isFemale) {
-    const outlineOpt = {
-      color: isFemale ? 0x261a28 : 0x090d16, // Softer plum-ink outline for Female, bold manga ink for Male!
-      thickness: isFemale ? 0.0056 : 0.0082,
+    // 60%+ thinner ultra-fine outer anime silhouette outline ONLY (ZERO harsh black internal lines!)
+    const outerOutline = {
+      color: isFemale ? 0x452d3a : 0x22191c,
+      thickness: isFemale ? 0.0020 : 0.0029,
       distanceScale: 0,
     };
-    const fingerOutline = {
-      color: outlineOpt.color,
-      thickness: isFemale ? 0.0036 : 0.0052,
+    const sleeveOutline = {
+      color: 0x0f172a,
+      thickness: isFemale ? 0.0024 : 0.0032,
       distanceScale: 0,
     };
 
-    // 1. Shoulder / Upper-Arm Pivot
+    // 1. Shoulder / Upper-Arm Pivot (Anchored low & wide at screen bottom corners!)
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.33, -0.38, -0.06);
+    shoulder.position.set(side * 0.45, -0.50, 0.08);
 
-    const sleeveR = isFemale ? 0.052 : 0.064;
+    const sleeveR = isFemale ? 0.050 : 0.062;
     const sleeve = new THREE.Mesh(
-      new THREE.CylinderGeometry(sleeveR * 0.94, sleeveR * 1.04, 0.19, 14),
+      new THREE.CylinderGeometry(sleeveR * 0.94, sleeveR * 1.04, 0.19, 24),
       this.sleeveMat
     );
     sleeve.rotation.x = Math.PI / 2;
     sleeve.position.set(0, 0, -0.06);
-    addInvertedHullOutline(sleeve, outlineOpt);
+    addInvertedHullOutline(sleeve, sleeveOutline);
     shoulder.add(sleeve);
 
     const trim = new THREE.Mesh(
-      new THREE.CylinderGeometry(sleeveR * 0.96, sleeveR * 0.96, 0.022, 14),
+      new THREE.CylinderGeometry(sleeveR * 0.96, sleeveR * 0.96, 0.022, 24),
       this.trimMat
     );
     trim.rotation.x = Math.PI / 2;
     trim.position.set(0, 0, -0.155);
-    addInvertedHullOutline(trim, outlineOpt);
     shoulder.add(trim);
 
-    // Sculpted Upper Arm (bicep curve for Male, smooth slender arm for Female)
+    // High-subdivision Smooth Upper Arm
     const upperProfile = isFemale
-      ? [[0.043, 0.0], [0.041, 0.06], [0.038, 0.13], [0.036, 0.17]]
-      : [[0.055, 0.0], [0.059, 0.065], [0.054, 0.13], [0.048, 0.17]];
-    const upperGeo = createSculptedLimbGeometry(upperProfile, 14, 1.0, isFemale ? 0.96 : 1.04);
+      ? [[0.042, 0.0], [0.040, 0.06], [0.037, 0.13], [0.035, 0.175]]
+      : [[0.054, 0.0], [0.058, 0.065], [0.053, 0.13], [0.047, 0.175]];
+    const upperGeo = createSculptedLimbGeometry(upperProfile, 32, 18, 1.0, isFemale ? 0.96 : 1.04);
     const upperArm = new THREE.Mesh(upperGeo, this.forearmMat);
     upperArm.position.set(0, 0, -0.13);
-    addInvertedHullOutline(upperArm, outlineOpt);
+    addInvertedHullOutline(upperArm, outerOutline);
     shoulder.add(upperArm);
 
-    // 2. Elbow Pivot -> Sculpted Anatomical Forearm + Sport Wristband
+    // 2. Elbow Pivot -> High-Subdivision Sculpted Anatomical Forearm + Sport Wristband
     const elbow = new THREE.Group();
-    elbow.position.set(0, 0, -0.29);
+    elbow.position.set(0, 0, -0.295);
     shoulder.add(elbow);
 
+    // Smooth elbow blend sphere (NO internal outline so elbow bends seamlessly!)
     const elbowJoint = new THREE.Mesh(
-      new THREE.SphereGeometry(isFemale ? 0.037 : 0.049, 12, 10),
+      new THREE.SphereGeometry(isFemale ? 0.035 : 0.046, 24, 18),
       this.forearmMat
     );
-    addInvertedHullOutline(elbowJoint, outlineOpt);
     elbow.add(elbowJoint);
 
-    // Sculpted Forearm Lathe Profile:
-    // Male: pronounced flexor & brachioradialis muscle bulge tapering to strong athletic wrist!
-    // Female: smooth graceful slender taper to delicate fine wrist!
+    // 32-segment spline-smoothed Forearm (zero flat facets!)
     const forearmProfile = isFemale
       ? [
-          [0.036, 0.0],
-          [0.039, 0.055],
-          [0.037, 0.13],
-          [0.031, 0.22],
-          [0.026, 0.285],
-          [0.025, 0.305],
+          [0.035, 0.0],
+          [0.038, 0.055],
+          [0.035, 0.135],
+          [0.029, 0.22],
+          [0.0245, 0.285],
+          [0.024, 0.305],
         ]
       : [
-          [0.048, 0.0],
-          [0.057, 0.065], // Pronounced flexor/brachioradialis muscular belly!
-          [0.054, 0.135],
-          [0.045, 0.215],
-          [0.038, 0.275],
-          [0.036, 0.305], // Strong athletic wrist
+          [0.046, 0.0],
+          [0.055, 0.065], // Soft athletic flexor/brachioradialis contour
+          [0.052, 0.135],
+          [0.043, 0.215],
+          [0.036, 0.275],
+          [0.0345, 0.305],
         ];
     const forearmGeo = createSculptedLimbGeometry(
       forearmProfile,
-      18,
-      isFemale ? 0.96 : 1.08, // Wider anatomical forearm width for Male
+      32,
+      26,
+      isFemale ? 0.96 : 1.06,
       isFemale ? 0.92 : 0.94
     );
     const forearm = new THREE.Mesh(forearmGeo, this.forearmMat);
-    addInvertedHullOutline(forearm, outlineOpt);
+    addInvertedHullOutline(forearm, outerOutline);
     elbow.add(forearm);
 
-    // Athletic wristband / wrist tape
-    const bandR = isFemale ? 0.0285 : 0.0405;
+    // Smooth athletic wristband / wrist tape
+    const bandR = isFemale ? 0.0272 : 0.0388;
     const band = new THREE.Mesh(
-      new THREE.CylinderGeometry(bandR, bandR * 1.03, 0.046, 14),
+      new THREE.CylinderGeometry(bandR, bandR * 1.03, 0.044, 24),
       this.wristBandMat
     );
     band.rotation.x = Math.PI / 2;
     band.position.set(0, 0, -0.268);
-    addInvertedHullOutline(band, outlineOpt);
     elbow.add(band);
 
-    // 3. Wrist Pivot -> Sculpted Anatomical Palm + True 5 Articulated Fingers!
+    // 3. Wrist Pivot -> Smooth Anatomical Palm + True 5 Articulated Fingers (NO harsh internal finger outlines!)
     const wrist = new THREE.Group();
     wrist.position.set(0, 0, -0.305);
     elbow.add(wrist);
 
-    const palmW = isFemale ? 0.072 : 0.094;
-    const palmH = isFemale ? 0.022 : 0.030;
-    const palmL = isFemale ? 0.088 : 0.098;
+    const palmW = isFemale ? 0.068 : 0.088;
+    const palmH = isFemale ? 0.021 : 0.028;
+    const palmL = isFemale ? 0.086 : 0.094;
 
-    // Rounded anatomical palm (ellipsoid-sculpted metacarpal body — ZERO boxy wood feel!)
-    const palmGeo = new THREE.SphereGeometry(0.5, 16, 12);
+    const palmGeo = new THREE.SphereGeometry(0.5, 28, 20);
     palmGeo.scale(palmW * 1.08, palmH * 1.18, palmL * 1.12);
+    palmGeo.computeVertexNormals();
     const palm = new THREE.Mesh(palmGeo, this.handMat);
     palm.position.set(0, 0, -palmL * 0.50);
-    addInvertedHullOutline(palm, outlineOpt);
+    addInvertedHullOutline(palm, { ...outerOutline, thickness: outerOutline.thickness * 0.78 });
     wrist.add(palm);
 
-    // Soft thumb muscle pad (Thenar Eminence) on the inner palm side
-    const thenarGeo = new THREE.SphereGeometry(isFemale ? 0.018 : 0.024, 10, 8);
+    // Soft thumb muscle pad (Thenar Eminence — no internal outline!)
+    const thenarGeo = new THREE.SphereGeometry(isFemale ? 0.017 : 0.023, 18, 14);
     thenarGeo.scale(1.0, 0.85, 1.35);
     const thenar = new THREE.Mesh(thenarGeo, this.handMat);
     thenar.position.set(-side * palmW * 0.34, -palmH * 0.25, -palmL * 0.34);
     wrist.add(thenar);
 
-    // === 4 Articulated Fingers (Index, Middle, Ring, Pinky — each with MCP + PIP joints!) ===
+    // === 4 Smooth Articulated Fingers (18 radial segs, ZERO dark seams between fingers!) ===
     const fingerSpecs = [
-      // Index (innermost toward thumb)
-      { name: 'index',  xNorm: -0.36, len: isFemale ? 0.082 : 0.078, r: isFemale ? 0.0074 : 0.0098, restCurl: 0.28 },
-      // Middle (longest)
-      { name: 'middle', xNorm: -0.12, len: isFemale ? 0.090 : 0.086, r: isFemale ? 0.0076 : 0.0102, restCurl: 0.36 },
-      // Ring
-      { name: 'ring',   xNorm:  0.13, len: isFemale ? 0.084 : 0.080, r: isFemale ? 0.0072 : 0.0096, restCurl: 0.45 },
-      // Pinky (outermost)
-      { name: 'pinky',  xNorm:  0.37, len: isFemale ? 0.068 : 0.066, r: isFemale ? 0.0063 : 0.0085, restCurl: 0.54 },
+      { name: 'index',  xNorm: -0.36, len: isFemale ? 0.082 : 0.076, r: isFemale ? 0.0070 : 0.0092, restCurl: 0.32 },
+      { name: 'middle', xNorm: -0.12, len: isFemale ? 0.089 : 0.084, r: isFemale ? 0.0072 : 0.0096, restCurl: 0.40 },
+      { name: 'ring',   xNorm:  0.13, len: isFemale ? 0.083 : 0.078, r: isFemale ? 0.0068 : 0.0090, restCurl: 0.48 },
+      { name: 'pinky',  xNorm:  0.37, len: isFemale ? 0.067 : 0.064, r: isFemale ? 0.0060 : 0.0080, restCurl: 0.56 },
     ];
 
     const fingers = [];
     fingerSpecs.forEach((spec, idx) => {
       const mcp = new THREE.Group();
-      // Mirror x across left/right hands so index is always on the thumb side!
       const xPos = side * spec.xNorm * palmW * 0.94;
       const zArch = -palmL * (0.94 - Math.abs(spec.xNorm) * 0.14);
       mcp.position.set(xPos, 0.001, zArch);
       wrist.add(mcp);
 
-      // Knuckle sphere for organic silhouette + blush/tendon highlight
-      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(spec.r * 1.08, 8, 8), this.handMat);
+      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(spec.r * 1.05, 14, 12), this.handMat);
       mcp.add(knuckle);
 
       const seg1Len = spec.len * 0.54;
       const seg1Geo = createSculptedLimbGeometry(
         [[spec.r * 1.02, 0], [spec.r * 0.94, seg1Len * 0.55], [spec.r * 0.86, seg1Len]],
-        8
+        18,
+        10
       );
       const seg1 = new THREE.Mesh(seg1Geo, this.handMat);
-      addInvertedHullOutline(seg1, fingerOutline);
       mcp.add(seg1);
 
-      // Mid-finger PIP joint
       const pip = new THREE.Group();
       pip.position.set(0, 0, -seg1Len);
       mcp.add(pip);
 
+      const pipJoint = new THREE.Mesh(new THREE.SphereGeometry(spec.r * 0.86, 12, 10), this.handMat);
+      pip.add(pipJoint);
+
       const seg2Len = spec.len * 0.46;
       const seg2Geo = createSculptedLimbGeometry(
         [[spec.r * 0.86, 0], [spec.r * 0.78, seg2Len * 0.65], [spec.r * 0.58, seg2Len]],
-        8
+        18,
+        10
       );
       const seg2 = new THREE.Mesh(seg2Geo, this.handMat);
-      addInvertedHullOutline(seg2, fingerOutline);
       pip.add(seg2);
 
-      // Soft rounded fingertip!
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(spec.r * 0.60, 8, 6), this.handMat);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(spec.r * 0.59, 14, 12), this.handMat);
       tip.position.set(0, 0, -seg2Len);
       pip.add(tip);
 
@@ -439,41 +453,39 @@ export class FirstPersonRig {
         name: spec.name,
         idx,
         side,
-        splaySign: spec.xNorm, // negative = toward thumb, positive = toward pinky
+        splaySign: spec.xNorm,
         restCurl: spec.restCurl,
         mcp,
         pip,
       });
     });
 
-    // === Articulated Thumb (2 joints, angled organically on inner side!) ===
+    // === Smooth Articulated Thumb ===
     const thumbMcp = new THREE.Group();
     thumbMcp.position.set(-side * palmW * 0.48, -palmH * 0.22, -palmL * 0.42);
     thumbMcp.rotation.set(0.08, side * 0.52, -side * 0.35);
     wrist.add(thumbMcp);
 
-    const thumbR = isFemale ? 0.0086 : 0.0114;
-    const tSeg1Len = isFemale ? 0.036 : 0.038;
+    const thumbR = isFemale ? 0.0082 : 0.0108;
+    const tSeg1Len = isFemale ? 0.035 : 0.037;
     const tSeg1 = new THREE.Mesh(
-      createSculptedLimbGeometry([[thumbR * 1.05, 0], [thumbR * 0.92, tSeg1Len]], 8),
+      createSculptedLimbGeometry([[thumbR * 1.05, 0], [thumbR * 0.92, tSeg1Len]], 18, 10),
       this.handMat
     );
-    addInvertedHullOutline(tSeg1, fingerOutline);
     thumbMcp.add(tSeg1);
 
     const thumbPip = new THREE.Group();
     thumbPip.position.set(0, 0, -tSeg1Len);
     thumbMcp.add(thumbPip);
 
-    const tSeg2Len = isFemale ? 0.030 : 0.031;
+    const tSeg2Len = isFemale ? 0.029 : 0.030;
     const tSeg2 = new THREE.Mesh(
-      createSculptedLimbGeometry([[thumbR * 0.90, 0], [thumbR * 0.64, tSeg2Len]], 8),
+      createSculptedLimbGeometry([[thumbR * 0.90, 0], [thumbR * 0.64, tSeg2Len]], 18, 10),
       this.handMat
     );
-    addInvertedHullOutline(tSeg2, fingerOutline);
     thumbPip.add(tSeg2);
 
-    const thumbTip = new THREE.Mesh(new THREE.SphereGeometry(thumbR * 0.66, 8, 6), this.handMat);
+    const thumbTip = new THREE.Mesh(new THREE.SphereGeometry(thumbR * 0.65, 14, 12), this.handMat);
     thumbTip.position.set(0, 0, -tSeg2Len);
     thumbPip.add(thumbTip);
 
@@ -488,16 +500,16 @@ export class FirstPersonRig {
 
   _createLightweightGhostArm(side, ghostMat) {
     const shoulder = new THREE.Group();
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, 0.26, 8), ghostMat);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.050, 0.26, 12), ghostMat);
     upper.rotation.x = Math.PI / 2;
     upper.position.z = -0.14;
     shoulder.add(upper);
 
     const elbow = new THREE.Group();
-    elbow.position.z = -0.29;
+    elbow.position.z = -0.295;
     shoulder.add(elbow);
 
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.048, 0.30, 8), ghostMat);
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.045, 0.30, 12), ghostMat);
     forearm.rotation.x = Math.PI / 2;
     forearm.position.z = -0.15;
     elbow.add(forearm);
@@ -506,24 +518,18 @@ export class FirstPersonRig {
     wrist.position.z = -0.305;
     elbow.add(wrist);
 
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.024, 0.16), ghostMat);
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.022, 0.15), ghostMat);
     palm.position.z = -0.08;
     wrist.add(palm);
 
     return { shoulder, elbow, wrist };
   }
 
-  /**
-   * Lock & switch First-Person Arms Viewmodel to match the selected Hero ('male' or 'female'):
-   * Rebuilds the gender-specific sculpted arm anatomy, skin shader (SSS + veins vs satin + blush),
-   * and 5-finger proportions!
-   */
   setHeroGender(gender = 'male') {
     const nextGender = gender === 'female' ? 'female' : 'male';
     const genderChanged = nextGender !== this.heroGender;
     this.heroGender = nextGender;
 
-    // Remove previous external VRM viewmodel if any
     if (this.externalModelRoot) {
       this.swayGroup.remove(this.externalModelRoot);
       this.externalModelRoot = null;
@@ -547,10 +553,6 @@ export class FirstPersonRig {
     }
   }
 
-  /**
-   * Synchronize customized Hero appearance (skin tone, jersey sleeve color, trim & gender)
-   * directly onto the First-Person Arms Viewmodel!
-   */
   setHeroAppearance(profile = {}) {
     if (profile.jerseyMain && this.sleeveMat) {
       this.customJerseyMain = profile.jerseyMain;
@@ -561,24 +563,20 @@ export class FirstPersonRig {
       this.trimMat.color.set(profile.jerseyAccent);
     }
     if (profile.skinHex) {
-      this.customSkinHex = profile.skinHex;
+      // Avoid applying old default yellowish tone automatically over smooth natural defaults
+      this.customSkinHex = profile.skinHex === '#f7c9a2' ? null : profile.skinHex;
     }
     if (profile.gender && profile.gender !== this.heroGender) {
-      // When switching to Female, default to porcelain ivory if user hadn't explicitly picked a darker tone
-      if (profile.gender === 'female' && (!profile.skinHex || profile.skinHex === '#f7c9a2')) {
-        this.customSkinHex = '#ffe8dc';
-      }
       this.setHeroGender(profile.gender);
     }
-    if (this.customSkinHex && this.forearmMat && this.handMat) {
-      this.forearmMat.color.set(this.customSkinHex);
-      this.handMat.color.set(this.customSkinHex);
+    if (this.forearmMat && this.handMat) {
+      const fallbackHex = this.heroGender === 'female' ? 0xfff0ea : 0xeed0bc;
+      const targetColor = this.customSkinHex || fallbackHex;
+      this.forearmMat.color.set(targetColor);
+      this.handMat.color.set(targetColor);
     }
   }
 
-  /**
-   * Surge Male forearm veins & muscle shadow contrast during explosive actions (Perfect Spike / Jump Serve!)
-   */
   triggerExertion(intensity = 1.0) {
     this.exertionBurst = Math.max(this.exertionBurst, Math.min(1.0, intensity));
   }
@@ -616,7 +614,7 @@ export class FirstPersonRig {
     slot.rig.wrist.rotation.copy(sourceRig.wrist.rotation);
     slot.rig.shoulder.scale.setScalar(1.02);
     slot.mat.color.setHex(colorHex);
-    slot.mat.opacity = 0.46;
+    slot.mat.opacity = 0.44;
     slot.rig.shoulder.visible = true;
     slot.maxLife = maxLife;
     slot.life = maxLife;
@@ -658,38 +656,37 @@ export class FirstPersonRig {
     const breathMicro = Math.sin(time * 2.15 + (rig === this.leftRig ? 0.35 : 0)) * 0.045;
 
     for (const f of rig.fingers) {
-      let mcpX = -f.restCurl + breathMicro; // Negative X curls fingers gracefully downward toward palm!
+      let mcpX = -f.restCurl + breathMicro;
       let pipX = -f.restCurl * 1.12 + breathMicro * 0.8;
       let splayY = -f.side * f.splaySign * 0.08;
 
-      if (poseMode === 'RECEIVE_TENSE') {
-        // Ten fingers clamped straight & rigidly pressed together for crisp passing platform!
+      if (poseMode === 'RUN_LOOSE_FIST') {
+        // Athletic relaxed semi-closed running hand!
+        mcpX = -0.62 - f.idx * 0.06;
+        pipX = -0.78 - f.idx * 0.05;
+        splayY = 0;
+      } else if (poseMode === 'RECEIVE_TENSE') {
         mcpX = -0.08;
         pipX = -0.10;
-        splayY = f.side * f.splaySign * 0.06; // Drawn tightly inward together!
+        splayY = f.side * f.splaySign * 0.06;
       } else if (poseMode === 'SPIKE_SPLAY_WRAP') {
-        // Wide splayed athletic fingers snapping aggressively downward over the volleyball!
         const snap = Math.min(1, spikeProgress * 1.75);
         mcpX = THREE.MathUtils.lerp(0.18, -0.52, snap);
         pipX = THREE.MathUtils.lerp(-0.06, -0.62, snap);
         splayY = -f.side * f.splaySign * (0.36 - snap * 0.10);
       } else if (poseMode === 'SPIKE_WINDUP') {
-        // Cocked hand open & tense ready to whip!
         mcpX = 0.14;
         pipX = -0.12;
         splayY = -f.side * f.splaySign * 0.34;
       } else if (poseMode === 'BLOCK') {
-        // Fingers rigid & splayed wide skyward to maximize blocking area!
         mcpX = 0.10;
         pipX = -0.05;
         splayY = -f.side * f.splaySign * 0.38;
       } else if (poseMode === 'SET') {
-        // Graceful volleyball setting cradle (softly cupped open fingers!)
         mcpX = -0.22;
         pipX = -0.44;
         splayY = -f.side * f.splaySign * 0.26;
       } else if (poseMode === 'DIVE') {
-        // Outstretched desperate save hand reaching flat!
         mcpX = 0.06;
         pipX = -0.08;
         splayY = -f.side * f.splaySign * 0.12;
@@ -700,19 +697,20 @@ export class FirstPersonRig {
       f.pip.rotation.x = THREE.MathUtils.lerp(f.pip.rotation.x, pipX, lerp);
     }
 
-    // Articulated Thumb pose
     if (rig.thumb) {
       const s = rig.thumb.side;
       let tY = s * 0.48;
       let tX = -0.14 + breathMicro * 0.5;
       let tPipX = -0.22;
-      if (poseMode === 'RECEIVE_TENSE') {
-        // Thumbs pressed straight & parallel downward along platform!
+      if (poseMode === 'RUN_LOOSE_FIST') {
+        tY = s * 0.32;
+        tX = -0.34;
+        tPipX = -0.42;
+      } else if (poseMode === 'RECEIVE_TENSE') {
         tY = s * 0.14;
         tX = -0.04;
         tPipX = -0.05;
       } else if (poseMode === 'SPIKE_SPLAY_WRAP' || poseMode === 'BLOCK') {
-        // Thumb spread wide open for maximum palm coverage!
         tY = s * 0.74;
         tX = 0.08;
         tPipX = -0.12;
@@ -743,6 +741,7 @@ export class FirstPersonRig {
       isHoldingServe,
       isHoldingReceive = false,
       isRightMouseDown = false,
+      isSprinting = false,
       tossCharge = 0,
       lateralReach = 0,
       blockShift = 0,
@@ -758,8 +757,8 @@ export class FirstPersonRig {
     const targetExertion = Math.max(
       this.exertionBurst,
       tossCharge * 0.72,
-      isAirborne ? 0.62 : 0,
-      isBlocking ? 0.68 : 0,
+      isAirborne ? 0.60 : 0,
+      isBlocking ? 0.65 : 0,
       isDiving ? 0.85 : 0
     );
     const exRate = targetExertion > this.exertionLevel ? 14 : 3.2;
@@ -770,9 +769,8 @@ export class FirstPersonRig {
       this.forearmMat.userData.skinUniforms.uExertion.value = ex;
       this.handMat.userData.skinUniforms.uExertion.value = ex;
       if (this.heroGender === 'male') {
-        // Dynamically bulge procedural veins & dorsal tendons in 3D normal-mapped lighting!
-        const armNS = 0.95 + ex * 0.98;
-        const handNS = 1.05 + ex * 1.12;
+        const armNS = 0.68 + ex * 0.95;
+        const handNS = 0.74 + ex * 1.05;
         this.forearmMat.normalScale.set(armNS, armNS);
         this.handMat.normalScale.set(handNS, handNS);
       }
@@ -780,14 +778,14 @@ export class FirstPersonRig {
 
     // === 2. Living Camera-Turn & Movement Inertia Sway (Hand Sway!) ===
     const swayGain = isBlocking ? 0.35 : 1.0;
-    const targetSwayX = THREE.MathUtils.clamp(-lookDeltaX * 0.00055 - localVelX * 0.0042, -0.055, 0.055) * swayGain;
-    const targetSwayY = THREE.MathUtils.clamp(lookDeltaY * 0.00048 - Math.abs(localVelZ) * 0.0016, -0.045, 0.045) * swayGain;
-    const targetSwayZ = THREE.MathUtils.clamp(localVelZ * 0.0032, -0.032, 0.032) * swayGain;
-    const targetRotY = THREE.MathUtils.clamp(-lookDeltaX * 0.0014, -0.14, 0.14) * swayGain;
-    const targetRotX = THREE.MathUtils.clamp(-lookDeltaY * 0.0012, -0.10, 0.10) * swayGain;
-    const targetRotZ = THREE.MathUtils.clamp(-localVelX * 0.011 - lookDeltaX * 0.0008, -0.11, 0.11) * swayGain;
+    const targetSwayX = THREE.MathUtils.clamp(-lookDeltaX * 0.00062 - localVelX * 0.0048, -0.062, 0.062) * swayGain;
+    const targetSwayY = THREE.MathUtils.clamp(lookDeltaY * 0.00052 - Math.abs(localVelZ) * 0.0018, -0.048, 0.048) * swayGain;
+    const targetSwayZ = THREE.MathUtils.clamp(localVelZ * 0.0034, -0.036, 0.036) * swayGain;
+    const targetRotY = THREE.MathUtils.clamp(-lookDeltaX * 0.0016, -0.15, 0.15) * swayGain;
+    const targetRotX = THREE.MathUtils.clamp(-lookDeltaY * 0.0013, -0.11, 0.11) * swayGain;
+    const targetRotZ = THREE.MathUtils.clamp(-localVelX * 0.013 - lookDeltaX * 0.0009, -0.12, 0.12) * swayGain;
 
-    const swayLerp = Math.min(1, dt * 11.5);
+    const swayLerp = Math.min(1, dt * 10.5);
     this.swayPos.x = THREE.MathUtils.lerp(this.swayPos.x, targetSwayX, swayLerp);
     this.swayPos.y = THREE.MathUtils.lerp(this.swayPos.y, targetSwayY, swayLerp);
     this.swayPos.z = THREE.MathUtils.lerp(this.swayPos.z, targetSwayZ, swayLerp);
@@ -795,14 +793,14 @@ export class FirstPersonRig {
     this.swayRot.y = THREE.MathUtils.lerp(this.swayRot.y, targetRotY, swayLerp);
     this.swayRot.z = THREE.MathUtils.lerp(this.swayRot.z, targetRotZ, swayLerp);
 
-    // Multi-harmonic natural breathing micro-float on the whole upper-body viewmodel
-    const breathPrimary = Math.sin(time * 2.15);
-    const breathHarmonic = Math.sin(time * 4.3 + 0.6) * 0.25;
+    // Multi-harmonic calm athletic breathing float
+    const breathPrimary = Math.sin(time * 2.1);
+    const breathHarmonic = Math.sin(time * 4.2 + 0.5) * 0.22;
     const breathWave = breathPrimary + breathHarmonic;
 
     this.swayGroup.position.set(
       this.swayPos.x,
-      this.swayPos.y + breathWave * 0.0055,
+      this.swayPos.y + breathWave * 0.006,
       this.swayPos.z
     );
     this.swayGroup.rotation.set(
@@ -811,7 +809,21 @@ export class FirstPersonRig {
       this.swayRot.z
     );
 
-    // === 3. Resolve Current Animator State Machine State ===
+    // === 3. True Procedural Athletic Sprint Arm Swing Phase ===
+    const isMoving = moveSpeedRatio > 0.06 && !isAirborne && !isDiving && !isBlocking;
+    this.strideBlend = THREE.MathUtils.lerp(this.strideBlend, isMoving ? moveSpeedRatio : 0, Math.min(1, dt * 9));
+    const sprintBoost = isSprinting || moveSpeedRatio > 0.72 ? 1.35 : 1.0;
+    const strideFreq = (7.4 + moveSpeedRatio * 4.6) * (isSprinting ? 1.18 : 1.0);
+    if (this.strideBlend > 0.02) {
+      this.stridePhase += dt * strideFreq;
+    }
+
+    // Opposite-phase athletic alternating pump: Left swings forward while Right drives backward!
+    const swingSin = Math.sin(this.stridePhase);
+    const swingAmp = this.strideBlend * sprintBoost;
+    const strideBounce = Math.abs(Math.cos(this.stridePhase)) * 0.028 * swingAmp;
+
+    // === 4. Resolve Current Animator State ===
     const isReceiveReady = isCrouching || isHoldingReceive || (isRightMouseDown && !isAirborne && !isHoldingServe);
     if (this.spikeAnim > 0) this.animState = 'SPIKE';
     else if (this.setAnim > 0) this.animState = 'SET';
@@ -823,28 +835,25 @@ export class FirstPersonRig {
     else if (isAirborne) this.animState = 'SPIKE';
     else this.animState = 'IDLE';
 
-    // Subtle organic breathing + running stride bob
-    const breathY = breathWave * 0.0065;
-    const breathRot = breathWave * 0.022;
-    const bobX = Math.sin(time * 8.6) * 0.014 * moveSpeedRatio;
-    const bobY = Math.abs(Math.cos(time * 8.6)) * 0.016 * moveSpeedRatio;
-    const runSwing = Math.sin(time * 8.6) * 0.065 * moveSpeedRatio;
+    // === 5. WIDE LOW-CENTER ATHLETIC READY STANCE (Bottom-Left & Bottom-Right Corners, ~110° Bent Elbows!) ===
+    // Keeps 100% of center court & ball sightline completely unobstructed!
+    const breathY = breathWave * 0.008;
+    const breathRot = breathWave * 0.024;
+    let lx = -0.46, ly = -0.52 + breathY, lz = 0.08;
+    let rx = 0.46, ry = -0.52 + breathY, rz = 0.08;
+    let lRotX = -0.56 + breathRot, lRotY = -0.08, lRotZ = 0.14;
+    let rRotX = -0.56 + breathRot, rRotY = 0.08, rRotZ = -0.14;
+    // ~110° interior elbow angle (1.18 rad flexion from straight!) -> natural ready athlete guard!
+    let lElbowX = 1.18, lElbowY = -0.16;
+    let rElbowX = 1.18, rElbowY = 0.16;
+    let lWristX = -0.08, rWristX = -0.08;
 
-    // Default IDLE poses (Shoulder pos/rot + Elbow bend + Wrist curl)
-    let lx = -0.34, ly = -0.38 + breathY, lz = -0.06;
-    let rx = 0.34, ry = -0.38 + breathY, rz = -0.06;
-    let lRotX = 0.14 + breathRot + runSwing, lRotY = -0.22, lRotZ = 0.06;
-    let rRotX = 0.14 + breathRot - runSwing, rRotY = 0.22, rRotZ = -0.06;
-    let lElbowX = 0.34, lElbowY = -0.18;
-    let rElbowX = 0.34, rElbowY = 0.18;
-    let lWristX = -0.06, rWristX = -0.06;
-
-    // Finger pose modes for Left & Right hands
-    let leftFingerMode = 'IDLE';
-    let rightFingerMode = 'IDLE';
+    let leftFingerMode = swingAmp > 0.35 ? 'RUN_LOOSE_FIST' : 'IDLE';
+    let rightFingerMode = swingAmp > 0.35 ? 'RUN_LOOSE_FIST' : 'IDLE';
     let spikeProgress = 0;
 
     if (isBlocking) {
+      // BLOCK: Twin straight arms & open palms reaching skyward at net
       const shift = blockShift * 0.28;
       lx = -0.15 + shift;
       rx = 0.15 + shift;
@@ -856,6 +865,8 @@ export class FirstPersonRig {
       rRotX = 1.15;
       lRotY = -0.06;
       rRotY = 0.06;
+      lRotZ = 0;
+      rRotZ = 0;
       lElbowX = 0.06;
       rElbowX = 0.06;
       lElbowY = 0;
@@ -865,6 +876,7 @@ export class FirstPersonRig {
       leftFingerMode = 'BLOCK';
       rightFingerMode = 'BLOCK';
     } else if (isDiving) {
+      // DIVE: Outstretched forward floor save
       lx = -0.10;
       rx = 0.10;
       ly = -0.22;
@@ -875,6 +887,8 @@ export class FirstPersonRig {
       rRotX = 0.32;
       lRotY = -0.16;
       rRotY = 0.16;
+      lRotZ = 0;
+      rRotZ = 0;
       lElbowX = 0.04;
       rElbowX = 0.04;
       lElbowY = -0.06;
@@ -884,89 +898,112 @@ export class FirstPersonRig {
       leftFingerMode = 'DIVE';
       rightFingerMode = 'DIVE';
     } else if (isHoldingServe) {
-      lx = -0.15;
-      ly = -0.24 - tossCharge * 0.16;
-      lz = -0.28;
-      lRotX = 0.18 - tossCharge * 0.32;
-      lRotY = -0.16;
-      lElbowX = 0.22;
+      // SERVE_HOLD: Left hand holds ball low-left, right hand poised out wide
+      lx = -0.18;
+      ly = -0.30 - tossCharge * 0.14;
+      lz = -0.20;
+      lRotX = -0.06 - tossCharge * 0.26;
+      lRotY = -0.18;
+      lRotZ = 0.06;
+      lElbowX = 0.52;
       lWristX = 0.25;
 
-      rx = 0.36;
-      ry = -0.24 + tossCharge * 0.14;
-      rz = 0.04;
-      rRotX = -0.12 + tossCharge * 0.28;
-      rRotY = 0.14;
-      rElbowX = 0.45;
+      rx = 0.44;
+      ry = -0.44 + tossCharge * 0.14;
+      rz = 0.08;
+      rRotX = -0.42 + tossCharge * 0.28;
+      rRotY = 0.12;
+      rElbowX = 1.05;
       leftFingerMode = 'SET';
       rightFingerMode = tossCharge > 0.2 ? 'SPIKE_WINDUP' : 'IDLE';
     } else if (isAirborne) {
-      lx = -0.24;
-      ly = -0.14;
-      lz = -0.26;
-      lRotX = 0.52;
-      lRotY = -0.22;
-      lElbowX = 0.18;
+      // SPIKE WIND-UP (Bow-and-Arrow): Left guide arm aims upward-left, right arm cocks high-right (center clear!)
+      lx = -0.34;
+      ly = -0.22;
+      lz = -0.18;
+      lRotX = 0.34;
+      lRotY = -0.18;
+      lElbowX = 0.45;
 
-      rx = 0.30;
-      ry = 0.16;
-      rz = -0.02;
-      rRotX = 0.85;
+      rx = 0.38;
+      ry = 0.12;
+      rz = 0.04;
+      rRotX = 0.82;
       rRotY = 0.24;
       rRotZ = -0.28;
-      rElbowX = 0.92;
+      rElbowX = 1.02;
       rWristX = 0.32;
       leftFingerMode = 'IDLE';
       rightFingerMode = 'SPIKE_WINDUP';
     } else if (isReceiveReady) {
+      // BUMP PLATFORM (only when actively holding Receive / Right-Click / Crouch C!):
+      // Forearms pull smoothly into passing platform!
       const reachX = lateralReach * (isHoldingReceive ? 0.34 : 0.26);
-      lx = -0.085 + reachX;
-      rx = 0.085 + reachX;
-      ly = isHoldingReceive ? -0.24 : -0.27;
-      ry = isHoldingReceive ? -0.24 : -0.27;
-      lz = isHoldingReceive ? -0.28 : -0.24;
-      rz = isHoldingReceive ? -0.28 : -0.24;
-      lRotX = isHoldingReceive ? 0.34 : 0.26;
-      rRotX = isHoldingReceive ? 0.34 : 0.26;
+      lx = -0.095 + reachX;
+      rx = 0.095 + reachX;
+      ly = isHoldingReceive ? -0.28 : -0.32;
+      ry = isHoldingReceive ? -0.28 : -0.32;
+      lz = isHoldingReceive ? -0.24 : -0.18;
+      rz = isHoldingReceive ? -0.24 : -0.18;
+      lRotX = isHoldingReceive ? 0.26 : 0.16;
+      rRotX = isHoldingReceive ? 0.26 : 0.16;
       lRotY = -0.34 - lateralReach * 0.30;
       rRotY = 0.34 - lateralReach * 0.30;
       lRotZ = -lateralReach * 0.42;
       rRotZ = -lateralReach * 0.42;
-      lElbowX = 0.05;
-      rElbowX = 0.05;
+      lElbowX = 0.08;
+      rElbowX = 0.08;
       lElbowY = -0.14;
       rElbowY = 0.14;
-      lWristX = -0.35;
-      rWristX = -0.35;
+      lWristX = -0.34;
+      rWristX = -0.34;
       leftFingerMode = 'RECEIVE_TENSE';
       rightFingerMode = 'RECEIVE_TENSE';
     } else {
-      const reachX = lateralReach * 0.22;
-      lx += reachX + bobX;
-      rx += reachX + bobX;
-      ly -= bobY;
-      ry -= bobY;
-      lRotZ += -lateralReach * 0.26;
-      rRotZ += -lateralReach * 0.26;
+      // === LOW READY STANCE + ATHLETIC ALTERNATING SPRINT ARM SWING! ===
+      // Left arm swings forward (+) while Right arm drives backward (-) on alternating runner cadence!
+      const lSw = swingSin * swingAmp;
+      const rSw = -swingSin * swingAmp;
+
+      const reachX = lateralReach * 0.14;
+      lx += reachX + Math.abs(lSw) * 0.025;
+      rx += reachX - Math.abs(rSw) * 0.025;
+
+      // Forward-backward alternating pump along Z + subtle rhythmic lift + bounce!
+      lz += -lSw * 0.145;
+      rz += -rSw * 0.145;
+      ly += lSw * 0.058 + strideBounce;
+      ry += rSw * 0.058 + strideBounce;
+
+      // Shoulder pitch & elbow pump flexion as each arm drives forward!
+      lRotX += lSw * 0.44;
+      rRotX += rSw * 0.44;
+      lRotY += lSw * 0.14;
+      rRotY += -rSw * 0.14;
+      lRotZ += -lateralReach * 0.18 - lSw * 0.06;
+      rRotZ += -lateralReach * 0.18 + rSw * 0.06;
+
+      lElbowX += Math.max(0, lSw) * 0.26 - Math.max(0, -lSw) * 0.14;
+      rElbowX += Math.max(0, rSw) * 0.26 - Math.max(0, -rSw) * 0.14;
     }
 
-    // === 4. Overlay Active One-Shot Animations ===
+    // === 6. Overlay Fast Active Strike Animations (Whip into center ONLY on click -> retract back cleanly!) ===
     if (this.bumpAnim > 0) {
       const s = Math.sin(this.bumpAnim * Math.PI);
-      lx = THREE.MathUtils.lerp(lx, -0.075 + lateralReach * 0.28, s);
-      rx = THREE.MathUtils.lerp(rx, 0.075 + lateralReach * 0.28, s);
-      ly += s * 0.22;
-      ry += s * 0.22;
-      lz -= s * 0.16;
-      rz -= s * 0.16;
-      lRotX += s * 0.68;
-      rRotX += s * 0.68;
-      lRotY = THREE.MathUtils.lerp(lRotY, -0.32, s);
-      rRotY = THREE.MathUtils.lerp(rRotY, 0.32, s);
-      lElbowX = THREE.MathUtils.lerp(lElbowX, 0.04, s);
-      rElbowX = THREE.MathUtils.lerp(rElbowX, 0.04, s);
-      lWristX = THREE.MathUtils.lerp(lWristX, -0.42, s);
-      rWristX = THREE.MathUtils.lerp(rWristX, -0.42, s);
+      lx = THREE.MathUtils.lerp(lx, -0.085 + lateralReach * 0.28, s);
+      rx = THREE.MathUtils.lerp(rx, 0.085 + lateralReach * 0.28, s);
+      ly = THREE.MathUtils.lerp(ly, -0.14, s);
+      ry = THREE.MathUtils.lerp(ry, -0.14, s);
+      lz = THREE.MathUtils.lerp(lz, -0.32, s);
+      rz = THREE.MathUtils.lerp(rz, -0.32, s);
+      lRotX = THREE.MathUtils.lerp(lRotX, 0.72, s);
+      rRotX = THREE.MathUtils.lerp(rRotX, 0.72, s);
+      lRotY = THREE.MathUtils.lerp(lRotY, -0.34, s);
+      rRotY = THREE.MathUtils.lerp(rRotY, 0.34, s);
+      lElbowX = THREE.MathUtils.lerp(lElbowX, 0.06, s);
+      rElbowX = THREE.MathUtils.lerp(rElbowX, 0.06, s);
+      lWristX = THREE.MathUtils.lerp(lWristX, -0.40, s);
+      rWristX = THREE.MathUtils.lerp(rWristX, -0.40, s);
       leftFingerMode = 'RECEIVE_TENSE';
       rightFingerMode = 'RECEIVE_TENSE';
     }
@@ -975,25 +1012,25 @@ export class FirstPersonRig {
       const p = 1 - this.spikeAnim;
       spikeProgress = p;
       const swing = Math.sin(p * Math.PI);
-      rx = THREE.MathUtils.lerp(0.30, 0.03 + this.wristSnapDir * 0.15, swing);
-      ry = THREE.MathUtils.lerp(0.24, -0.28, p);
-      rz = -0.14 - swing * 0.34;
+      rx = THREE.MathUtils.lerp(0.36, 0.03 + this.wristSnapDir * 0.15, swing);
+      ry = THREE.MathUtils.lerp(0.24, -0.32, p);
+      rz = -0.12 - swing * 0.34;
       rRotX = THREE.MathUtils.lerp(1.18, -0.82, p);
       rRotY = 0.20 * swing + this.wristSnapDir * 0.85 * swing;
       rRotZ = -this.wristSnapDir * 0.62 * swing;
       rElbowX = THREE.MathUtils.lerp(0.95, 0.05, Math.min(1, p * 1.6));
       rWristX = THREE.MathUtils.lerp(0.35, -0.82, Math.min(1, p * 1.8));
-      ly = THREE.MathUtils.lerp(ly, -0.42, p);
-      lRotX = THREE.MathUtils.lerp(lRotX, -0.25, p);
+      ly = THREE.MathUtils.lerp(ly, -0.52, p);
+      lRotX = THREE.MathUtils.lerp(lRotX, -0.58, p);
       rightFingerMode = 'SPIKE_SPLAY_WRAP';
     }
 
     if (this.tossAnim > 0) {
       const s = Math.sin(this.tossAnim * Math.PI);
       ly += s * 0.28;
-      lz -= s * 0.14;
-      lRotX += s * 0.58;
-      lElbowX = THREE.MathUtils.lerp(lElbowX, 0.08, s);
+      lz -= s * 0.18;
+      lRotX = THREE.MathUtils.lerp(lRotX, 0.56, s);
+      lElbowX = THREE.MathUtils.lerp(lElbowX, 0.16, s);
       lWristX = THREE.MathUtils.lerp(lWristX, 0.45, s);
       leftFingerMode = 'SET';
     }
@@ -1002,37 +1039,37 @@ export class FirstPersonRig {
       const s = Math.sin(this.setAnim * Math.PI);
       lx = THREE.MathUtils.lerp(lx, -0.16, s);
       rx = THREE.MathUtils.lerp(rx, 0.16, s);
-      ly += s * 0.38;
-      ry += s * 0.38;
-      lz -= s * 0.22;
-      rz -= s * 0.22;
-      lRotX += s * 0.88;
-      rRotX += s * 0.88;
+      ly = THREE.MathUtils.lerp(ly, 0.02, s);
+      ry = THREE.MathUtils.lerp(ry, 0.02, s);
+      lz = THREE.MathUtils.lerp(lz, -0.26, s);
+      rz = THREE.MathUtils.lerp(rz, -0.26, s);
+      lRotX = THREE.MathUtils.lerp(lRotX, 0.88, s);
+      rRotX = THREE.MathUtils.lerp(rRotX, 0.88, s);
       lRotY = THREE.MathUtils.lerp(lRotY, -0.42, s);
       rRotY = THREE.MathUtils.lerp(rRotY, 0.42, s);
-      lElbowX = THREE.MathUtils.lerp(0.75, 0.08, s);
-      rElbowX = THREE.MathUtils.lerp(0.75, 0.08, s);
+      lElbowX = THREE.MathUtils.lerp(0.75, 0.12, s);
+      rElbowX = THREE.MathUtils.lerp(0.75, 0.12, s);
       lWristX = THREE.MathUtils.lerp(0.45, -0.25, s);
       rWristX = THREE.MathUtils.lerp(0.45, -0.25, s);
       leftFingerMode = 'SET';
       rightFingerMode = 'SET';
     }
 
-    // 5. Tactile Recoil Jolt & Vibration on Fast Impacts
+    // 7. Tactile Recoil Jolt & Vibration on Fast Impacts
     if (this.recoilJolt > 0.01) {
-      const vib = Math.sin(performance.now() * 0.12) * 0.024 * this.recoilJolt;
-      const pushBack = this.recoilJolt * 0.13;
+      const vib = Math.sin(performance.now() * 0.12) * 0.022 * this.recoilJolt;
+      const pushBack = this.recoilJolt * 0.12;
       lz += pushBack;
       rz += pushBack;
       lx += vib;
       rx -= vib;
-      ly -= this.recoilJolt * 0.04;
-      ry -= this.recoilJolt * 0.04;
-      lRotX -= this.recoilJolt * 0.22;
-      rRotX -= this.recoilJolt * 0.22;
+      ly -= this.recoilJolt * 0.035;
+      ry -= this.recoilJolt * 0.035;
+      lRotX -= this.recoilJolt * 0.20;
+      rRotX -= this.recoilJolt * 0.20;
     }
 
-    const lerpAmt = Math.min(1, dt * 18);
+    const lerpAmt = Math.min(1, dt * 16);
     this._targetLeftPos.set(lx, ly, lz);
     this._targetRightPos.set(rx, ry, rz);
     this.leftRig.shoulder.position.lerp(this._targetLeftPos, lerpAmt);
@@ -1052,11 +1089,9 @@ export class FirstPersonRig {
     this.rightRig.elbow.rotation.y = THREE.MathUtils.lerp(this.rightRig.elbow.rotation.y, rElbowY, lerpAmt);
     this.rightRig.wrist.rotation.x = THREE.MathUtils.lerp(this.rightRig.wrist.rotation.x, rWristX, lerpAmt);
 
-    // Update all 10 articulated fingers + thumbs!
     this._updateFingers(this.leftRig, leftFingerMode, dt, time, spikeProgress);
     this._updateFingers(this.rightRig, rightFingerMode, dt, time, spikeProgress);
 
-    // Mirror procedural joint state to optional imported external character skeleton bones if loaded!
     if (this.externalModelRoot) {
       const b = this.externalBones;
       if (b.lUpper) b.lUpper.rotation.set(lRotX, lRotY, lRotZ);
@@ -1067,7 +1102,6 @@ export class FirstPersonRig {
       if (b.rHand) b.rHand.rotation.x = rWristX;
     }
 
-    // Trigger white dive wind-slash on dive initiation!
     if (isDiving && !this.wasDiving) {
       this.slashAnim = 1.0;
       this.slashMode = 'dive';
@@ -1075,7 +1109,6 @@ export class FirstPersonRig {
     }
     this.wasDiving = isDiving;
 
-    // Spawn Semi-Transparent Arm Afterimages during Spike Swing & Dive Save!
     this._afterimageSpawnTimer -= dt;
     if (this.spikeAnim > 0.14 && this._afterimageSpawnTimer <= 0) {
       this._afterimageSpawnTimer = 0.022;
@@ -1086,7 +1119,6 @@ export class FirstPersonRig {
       this._spawnAfterimage(this.rightRig, 0xbae6fd, 0.20);
     }
 
-    // Fade & slightly trail existing afterimages
     for (const g of this.afterimages) {
       if (g.life > 0) {
         g.life = Math.max(0, g.life - dt);
@@ -1094,13 +1126,12 @@ export class FirstPersonRig {
           g.rig.shoulder.visible = false;
         } else {
           const frac = g.life / g.maxLife;
-          g.mat.opacity = frac * 0.44;
+          g.mat.opacity = frac * 0.42;
           g.rig.shoulder.position.z += dt * 0.25;
         }
       }
     }
 
-    // Animate White Wind-Pressure Slash Arc (白色風壓弧線!)
     if (this.slashAnim > 0) {
       this.slashAnim = Math.max(0, this.slashAnim - dt * (this.slashMode === 'dive' ? 4.4 : 5.6));
       if (this.slashAnim <= 0) {

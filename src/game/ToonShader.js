@@ -167,32 +167,31 @@ export function createCelMaterial(options = {}) {
 }
 
 /**
- * Dual-Gender Anime Skin Toon Shader (`createAnimeSkinMaterial`)
- * Eliminates stiff plastic/wood shading with:
- * - Warm Subsurface Scattering (SSS) terminator band (warm orange-coral / rose-pink bloodline glow!)
- * - Soft luminous Rim Light mimicking stadium lights on sweat or porcelain skin
- * - Full Tangent-Space Normal Map support (for Male procedural forearm/hand veins & tendons!)
- * - Dynamic `uExertion` uniform (0..1): intensifies Male vein/muscle contrast & sweat sheen on Jump / Charge / Perfect Spike!
- * - Female Satin Mode (`uSatinMode = 1.0`): smooth soft-shadow falloff + silky satin sheen with ZERO harsh blocky muscle shadows!
+ * Dual-Gender Smooth Anime Skin Shader (`createAnimeSkinMaterial`)
+ * - Smooth half-Lambert wrapped skin gradient (ZERO hard low-poly shadow cutoffs or plastic facets!)
+ * - Warm Subsurface Scattering (SSS) peach/coral bloodline transition across mid-shadow terminator
+ * - Soft luminous Rim Light mimicking gym lights on sweat / smooth fair skin
+ * - Full Tangent-Space Normal Map support (Male forearm veins & dorsal tendons + live exertion pop)
+ * - Female Satin Mode (`satinMode = 1.0`): luminous fair-pink porcelain smoothness + soft satin sheen
  */
 export function createAnimeSkinMaterial(options = {}) {
   const {
-    color = 0xf7c9a2,
+    color = 0xf0d2be,
     map = null,
     normalMap = null,
-    normalScale = 0.85,
-    shadowTint = 0x9b5a68,
-    sssColor = 0xf06d48,
-    sssStrength = 0.42,
-    sssWidth = 0.24,
-    rimColor = 0xffe8c4,
-    rimStrength = 0.48,
-    rimThreshold = 0.42,
-    rimSoftness = 0.22,
+    normalScale = 0.65,
+    shadowTint = 0xb57b78,
+    sssColor = 0xf27d63,
+    sssStrength = 0.34,
+    sssWidth = 0.34,
+    rimColor = 0xfff3e6,
+    rimStrength = 0.36,
+    rimThreshold = 0.48,
+    rimSoftness = 0.32,
     specStrength = 0.22,
-    specThreshold = 0.84,
-    satinMode = 0.0, // 0.0 = Male sculpted athletic cel + sweat sheen, 1.0 = Female silky porcelain satin
-    highlightBoost = 1.09,
+    specThreshold = 0.82,
+    satinMode = 0.0,
+    highlightBoost = 1.04,
   } = options;
 
   const mat = new THREE.MeshToonMaterial({
@@ -201,6 +200,7 @@ export function createAnimeSkinMaterial(options = {}) {
     normalMap,
     normalScale: new THREE.Vector2(normalScale, normalScale),
     gradientMap: getGradientMap(3),
+    flatShading: false,
   });
 
   const uniforms = {
@@ -255,44 +255,46 @@ export function createAnimeSkinMaterial(options = {}) {
 
         float ndl = dot( N, L );
         float lightLum = max( max( directLight.color.r, directLight.color.g ), directLight.color.b );
-        float litVal = ndl * smoothstep( 0.12, 0.38, lightLum );
+        float atten = smoothstep( 0.05, 0.45, lightLum );
 
-        // Exertion deepens shadow contrast slightly for athletic Male arms on jump/charge/Perfect Spike!
+        // Smooth wrapped Half-Lambert skin lighting — eliminates hard polygon steps & plastic banding!
         float ex = uExertion * ( 1.0 - uSatinMode );
-        float shadowSoft = mix( 0.09, 0.24, uSatinMode );
-        float shadowMask = smoothstep( -0.10 - shadowSoft * 0.5, 0.06 + shadowSoft, litVal );
-        float highMask = smoothstep( 0.44 - uSatinMode * 0.14, 0.58 + uSatinMode * 0.12, litVal );
+        float wrap = mix( 0.36, 0.52, uSatinMode );
+        float wrappedNdl = clamp( ( ndl + wrap ) / ( 1.0 + wrap ), 0.0, 1.0 ) * atten;
+        float smoothShade = smoothstep( 0.05, 0.88, wrappedNdl );
+        float softHighlight = smoothstep( 0.56, 0.96, wrappedNdl );
 
-        vec3 shadowCol = mix( uShadowTint, uShadowTint * 0.72, ex * 0.75 );
-        vec3 midCol = vec3( 0.97 + uSatinMode * 0.03 );
+        vec3 shadowCol = mix( uShadowTint, uShadowTint * 0.78, ex * 0.65 );
+        vec3 midCol = vec3( 0.98 + uSatinMode * 0.02 );
         vec3 highCol = vec3( uHighlightBoost );
 
-        vec3 celSkin = mix( shadowCol, midCol, shadowMask );
-        celSkin = mix( celSkin, highCol, highMask );
+        vec3 smoothSkin = mix( shadowCol, midCol, smoothShade );
+        smoothSkin = mix( smoothSkin, highCol, softHighlight * 0.65 );
 
-        // Warm Subsurface Scattering (SSS) bloodline right along the light-shadow terminator!
-        float sssGauss = exp( -pow( ( litVal - 0.03 ) / max( 0.08, uSssWidth ), 2.0 ) );
-        float sssBoost = uSssStrength * ( 1.0 + ex * 0.48 );
-        vec3 sssGlow = uSssColor * sssGauss * sssBoost;
+        // Warm Subsurface Scattering (SSS) rosy bloodline across the soft light-shadow transition!
+        float sssGauss = exp( -pow( ( wrappedNdl - 0.38 ) / max( 0.14, uSssWidth ), 2.0 ) );
+        vec3 sssGlow = uSssColor * sssGauss * uSssStrength * ( 1.0 + ex * 0.42 );
 
+        // Keep light tint neutral-warm (prevents yellow/orange muddy cast on skin!)
         vec3 lightTint = lightLum > 0.001 ? ( directLight.color / lightLum ) : vec3( 1.0 );
-        vec3 baseSkin = material.diffuseColor * ( celSkin + sssGlow * 0.55 ) * mix( vec3( 1.0 ), lightTint, 0.45 ) * min( 1.38, max( lightLum, 0.62 ) );
+        vec3 balancedLight = mix( vec3( 1.0 ), lightTint, 0.24 );
+        vec3 baseSkin = material.diffuseColor * ( smoothSkin + sssGlow * 0.36 ) * balancedLight * min( 1.24, max( lightLum * 0.72, 0.72 ) );
 
-        // Dual-mode Specular: Female velvety Satin Sheen vs Male athletic Sweat Micro-Glint!
+        // Soft organic skin specular (smooth satin sheen for Female, soft athletic sweat sheen for Male!)
         vec3 H = normalize( L + V );
         float ndh = max( dot( N, H ), 0.0 );
-        float maleSpec = smoothstep( uSpecThreshold - 0.04, uSpecThreshold + 0.03, ndh ) * ( uSpecStrength * ( 1.0 + ex * 0.65 ) );
-        float femaleSatin = pow( ndh, 14.0 ) * uSpecStrength * 1.15;
-        float specOut = mix( maleSpec, femaleSatin, uSatinMode ) * smoothstep( -0.05, 0.25, litVal );
+        float maleSheen = pow( ndh, 22.0 ) * ( uSpecStrength * ( 1.0 + ex * 0.6 ) );
+        float femaleSatin = pow( ndh, 12.0 ) * uSpecStrength * 1.15;
+        float specOut = mix( maleSheen, femaleSatin, uSatinMode ) * smoothstep( 0.15, 0.75, wrappedNdl );
 
-        // Soft Anime Rim Light along skin contours (stadium lights catching sweat / smooth skin edge!)
-        float fresnel = pow( 1.0 - max( dot( N, V ), 0.0 ), mix( 2.3, 1.9, uSatinMode ) );
+        // Soft luminous rim light along outer skin curve
+        float fresnel = pow( 1.0 - max( dot( N, V ), 0.0 ), 2.4 );
         float rimBand = smoothstep( uRimThreshold - uRimSoftness, uRimThreshold + uRimSoftness, fresnel )
-                      * smoothstep( -0.35, 0.15, ndl )
-                      * ( uRimStrength * ( 1.0 + ex * 0.35 ) );
+                      * smoothstep( -0.25, 0.35, ndl )
+                      * ( uRimStrength * ( 1.0 + ex * 0.3 ) );
 
-        reflectedLight.directDiffuse += baseSkin * RECIPROCAL_PI * 2.52
-          + ( uRimColor * rimBand + mix( lightTint, vec3( 1.0, 0.96, 0.94 ), uSatinMode ) * specOut ) * 0.58;
+        reflectedLight.directDiffuse += baseSkin * RECIPROCAL_PI * 2.45
+          + ( uRimColor * rimBand + vec3( 1.0, 0.98, 0.96 ) * specOut ) * 0.44;
         return;
       }
 
@@ -301,7 +303,7 @@ export function createAnimeSkinMaterial(options = {}) {
     );
   };
 
-  mat.customProgramCacheKey = () => `anime_skin_toon_v2_${satinMode > 0.5 ? 'f' : 'm'}`;
+  mat.customProgramCacheKey = () => `anime_skin_smooth_v3_${satinMode > 0.5 ? 'f' : 'm'}`;
   return mat;
 }
 
