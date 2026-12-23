@@ -867,18 +867,32 @@ export class FirstPersonRig {
     else if (isAirborne) this.animState = 'SPIKE';
     else this.animState = 'IDLE';
 
-    // === 5. WIDE LOW-CENTER ATHLETIC READY STANCE (Bottom-Left & Bottom-Right Corners, ~110° Bent Elbows!) ===
-    // Keeps 100% of center court & ball sightline completely unobstructed!
+    // === 5. WIDE LOW-CENTER ATHLETIC READY STANCE (Standing still: BOTH PALMS UP waiting for the ball!) ===
+    // Smoothly transitions from Palms-Up Ready Stance (standing) -> Neutral Running Swing (moving)!
+    const idlePalmUp = 1.0 - THREE.MathUtils.clamp(this.strideBlend * 2.2, 0, 1);
     const breathY = breathWave * 0.008;
     const breathRot = breathWave * 0.024;
-    let lx = -0.46, ly = -0.52 + breathY, lz = 0.08;
-    let rx = 0.46, ry = -0.52 + breathY, rz = 0.08;
-    let lRotX = -0.56 + breathRot, lRotY = -0.08, lRotZ = 0.14;
-    let rRotX = -0.56 + breathRot, rRotY = 0.08, rRotZ = -0.14;
-    // ~110° interior elbow angle (1.18 rad flexion from straight!) -> natural ready athlete guard!
-    let lElbowX = 1.18, lElbowY = -0.16, lElbowZ = 0;
-    let rElbowX = 1.18, rElbowY = 0.16, rElbowZ = 0;
-    let lWristX = -0.08, rWristX = -0.08;
+    let lx = THREE.MathUtils.lerp(-0.46, -0.40, idlePalmUp);
+    let rx = THREE.MathUtils.lerp(0.46, 0.40, idlePalmUp);
+    let ly = THREE.MathUtils.lerp(-0.52, -0.47, idlePalmUp) + breathY;
+    let ry = THREE.MathUtils.lerp(-0.52, -0.47, idlePalmUp) + breathY;
+    let lz = THREE.MathUtils.lerp(0.08, 0.04, idlePalmUp);
+    let rz = THREE.MathUtils.lerp(0.08, 0.04, idlePalmUp);
+    let lRotX = THREE.MathUtils.lerp(-0.56, -0.46, idlePalmUp) + breathRot;
+    let rRotX = THREE.MathUtils.lerp(-0.56, -0.46, idlePalmUp) + breathRot;
+    let lRotY = THREE.MathUtils.lerp(-0.08, -0.14, idlePalmUp);
+    let rRotY = THREE.MathUtils.lerp(0.08, 0.14, idlePalmUp);
+    let lRotZ = THREE.MathUtils.lerp(0.14, 0.04, idlePalmUp);
+    let rRotZ = THREE.MathUtils.lerp(-0.14, -0.04, idlePalmUp);
+    // ~110° interior elbow angle; forearms supinated (palms facing UP) when standing still waiting for the ball!
+    let lElbowX = THREE.MathUtils.lerp(1.18, 1.02, idlePalmUp);
+    let rElbowX = THREE.MathUtils.lerp(1.18, 1.02, idlePalmUp);
+    let lElbowY = -0.14;
+    let rElbowY = 0.14;
+    let lElbowZ = Math.PI * idlePalmUp;   // Left palm faces UP when standing still!
+    let rElbowZ = -Math.PI * idlePalmUp;  // Right palm faces UP when standing still!
+    let lWristX = THREE.MathUtils.lerp(-0.08, -0.14, idlePalmUp);
+    let rWristX = THREE.MathUtils.lerp(-0.08, -0.14, idlePalmUp);
 
     // Hide the non-tossing Right arm completely while holding the serve ball; restore immediately once tossed!
     this.rightRig.shoulder.visible = !isHoldingServe;
@@ -887,8 +901,8 @@ export class FirstPersonRig {
     }
     this.wasHoldingServe = Boolean(isHoldingServe);
 
-    let leftFingerMode = swingAmp > 0.35 ? 'RUN_LOOSE_FIST' : 'IDLE';
-    let rightFingerMode = swingAmp > 0.35 ? 'RUN_LOOSE_FIST' : 'IDLE';
+    let leftFingerMode = swingAmp > 0.35 ? 'RUN_LOOSE_FIST' : idlePalmUp > 0.5 ? 'SERVE_CRADLE' : 'IDLE';
+    let rightFingerMode = swingAmp > 0.35 ? 'RUN_LOOSE_FIST' : idlePalmUp > 0.5 ? 'SERVE_CRADLE' : 'IDLE';
     let spikeProgress = 0;
 
     if (isBlocking) {
@@ -910,6 +924,8 @@ export class FirstPersonRig {
       rElbowX = 0.06;
       lElbowY = 0;
       rElbowY = 0;
+      lElbowZ = 0;
+      rElbowZ = 0;
       lWristX = 0.18;
       rWristX = 0.18;
       leftFingerMode = 'BLOCK';
@@ -932,6 +948,8 @@ export class FirstPersonRig {
       rElbowX = 0.04;
       lElbowY = -0.06;
       rElbowY = 0.06;
+      lElbowZ = 0;
+      rElbowZ = 0;
       lWristX = -0.18;
       rWristX = -0.18;
       leftFingerMode = 'DIVE';
@@ -974,6 +992,8 @@ export class FirstPersonRig {
       rRotX = 0.82;
       rRotY = 0.24;
       rRotZ = -0.28;
+      lElbowZ = 0;
+      rElbowZ = 0;
       rElbowX = 1.02;
       rWristX = 0.32;
       leftFingerMode = 'IDLE';
@@ -998,6 +1018,8 @@ export class FirstPersonRig {
       rElbowX = 0.08;
       lElbowY = -0.14;
       rElbowY = 0.14;
+      lElbowZ = 0;
+      rElbowZ = 0;
       lWristX = -0.34;
       rWristX = -0.34;
       leftFingerMode = 'RECEIVE_TENSE';
@@ -1045,6 +1067,8 @@ export class FirstPersonRig {
       rRotY = THREE.MathUtils.lerp(rRotY, 0.34, s);
       lElbowX = THREE.MathUtils.lerp(lElbowX, 0.06, s);
       rElbowX = THREE.MathUtils.lerp(rElbowX, 0.06, s);
+      lElbowZ = THREE.MathUtils.lerp(lElbowZ, 0, s);
+      rElbowZ = THREE.MathUtils.lerp(rElbowZ, 0, s);
       lWristX = THREE.MathUtils.lerp(lWristX, -0.40, s);
       rWristX = THREE.MathUtils.lerp(rWristX, -0.40, s);
       leftFingerMode = 'RECEIVE_TENSE';
@@ -1062,6 +1086,7 @@ export class FirstPersonRig {
       rRotY = 0.20 * swing + this.wristSnapDir * 0.85 * swing;
       rRotZ = -this.wristSnapDir * 0.62 * swing;
       rElbowX = THREE.MathUtils.lerp(0.95, 0.05, Math.min(1, p * 1.6));
+      rElbowZ = THREE.MathUtils.lerp(rElbowZ, 0, Math.min(1, p * 2.5));
       rWristX = THREE.MathUtils.lerp(0.35, -0.82, Math.min(1, p * 1.8));
       ly = THREE.MathUtils.lerp(ly, -0.52, p);
       lRotX = THREE.MathUtils.lerp(lRotX, -0.58, p);
@@ -1095,6 +1120,8 @@ export class FirstPersonRig {
       rRotY = THREE.MathUtils.lerp(rRotY, 0.42, s);
       lElbowX = THREE.MathUtils.lerp(0.75, 0.12, s);
       rElbowX = THREE.MathUtils.lerp(0.75, 0.12, s);
+      lElbowZ = THREE.MathUtils.lerp(lElbowZ, 0, s);
+      rElbowZ = THREE.MathUtils.lerp(rElbowZ, 0, s);
       lWristX = THREE.MathUtils.lerp(0.45, -0.25, s);
       rWristX = THREE.MathUtils.lerp(0.45, -0.25, s);
       leftFingerMode = 'SET';

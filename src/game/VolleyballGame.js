@@ -1943,8 +1943,14 @@ export class VolleyballGame {
     const landedOnPlayerSide = impactPos.z >= 0;
 
     if (this.mode === 'practice') {
+      const role = this.ball.lastTouchRole;
+      const isBlockOut = role === 'block_out' || role === 'block_touch' || role === 'block';
       const msg = !inBounds
-        ? '出界 (OUT) — 用球桿準星微調落點或壓腕上旋！'
+        ? role === 'serve'
+          ? '發球出界'
+          : isBlockOut
+          ? '觸手出界'
+          : '出界 (OUT)'
         : landedOnPlayerSide
         ? '落在我方場地 — 再來一球！'
         : '漂亮界內得分 (IN)！🔥';
@@ -1956,43 +1962,57 @@ export class VolleyballGame {
 
     let winner;
     let reason;
+    let pointKind = 'point';
 
     if (!inBounds) {
       winner = this.ball.lastTouchTeam === 'player' ? 'opp' : 'player';
+      const role = this.ball.lastTouchRole;
       const isBlockOut =
-        this.ball.lastTouchRole === 'block_out' ||
-        this.ball.lastTouchRole === 'block_touch' ||
-        this.ball.lastTouchRole === 'block';
-      if (isBlockOut) {
-        reason =
-          this.ball.lastTouchTeam === 'player'
-            ? '我方攔網觸球出界 (BLOCK OUT)'
-            : '打手出界得分 (BLOCK OUT)！！🔥';
+        role === 'block_out' ||
+        role === 'block_touch' ||
+        role === 'block';
+      if (role === 'serve') {
+        pointKind = 'serve_out';
+        reason = this.ball.lastTouchTeam === 'player' ? '我方發球出界' : '對手發球出界';
+      } else if (isBlockOut) {
+        pointKind = 'block_out';
+        reason = this.ball.lastTouchTeam === 'player' ? '我方觸手出界' : '對手觸手出界';
       } else {
-        reason = this.ball.lastTouchTeam === 'player' ? '我方擊球出界 (OUT)' : '對手擊球出界 (OUT)！';
+        pointKind = 'out';
+        reason = this.ball.lastTouchTeam === 'player' ? '我方擊球出界' : '對手擊球出界';
       }
     } else if (landedOnPlayerSide) {
       winner = 'opp';
-      reason = this.ball.lastTouchTeam === 'player' ? '球未過網 / 落在我方場內' : '對手得分！';
+      const role = this.ball.lastTouchRole;
+      if (this.ball.lastTouchTeam === 'opp' && role === 'block') {
+        pointKind = 'opp_block';
+        reason = '對手攔網封殺';
+      } else {
+        reason = this.ball.lastTouchTeam === 'player' ? '球未過網 / 落在我方場內' : '對手得分！';
+      }
     } else {
       winner = 'player';
       const role = this.ball.lastTouchRole;
-      reason =
-        role === 'spike'
-          ? '漂亮切球／轉腕扣殺得分！🔥'
-          : role === 'tip'
-          ? '巧妙滾輪吊球得分！🪶'
-          : role === 'serve'
-          ? 'ACE 發球直接得分！！⚡'
-          : role === 'block'
-          ? '雙手攔網封殺得分！！✋'
-          : '界內得分！';
+      if (this.ball.lastTouchTeam === 'player' && role === 'serve' && this.rallyCount === 0) {
+        pointKind = 'ace';
+        reason = '發球直接得分！！⚡';
+      } else if (this.ball.lastTouchTeam === 'player' && role === 'block') {
+        pointKind = 'block';
+        reason = '雙手攔網封殺得分！！✋';
+      } else {
+        reason =
+          role === 'spike'
+            ? '漂亮切球／轉腕扣殺得分！🔥'
+            : role === 'tip'
+            ? '巧妙滾輪吊球得分！🪶'
+            : '界內得分！';
+      }
     }
 
-    this._awardPoint(winner, reason);
+    this._awardPoint(winner, reason, pointKind);
   }
 
-  _awardPoint(winner, reason) {
+  _awardPoint(winner, reason, pointKind = 'point') {
     if (this.phase === 'POINT_PAUSE' || this.phase === 'MATCH_OVER') return;
 
     this.flow.recordRallyEnd(this.rallyCount);
@@ -2006,28 +2026,32 @@ export class VolleyballGame {
       this.playerScore++;
       this.servingTeam = 'player';
 
-      // Track detailed MVP Match Stats!
+      // Track detailed MVP Match Stats (ONLY on genuine player-scored plays, NEVER opponent serve/block outs!)
       if (wasPlayerHumanScorer) {
         this.flow.recordPlayerDirectPoint();
-        if (touchRole === 'serve' && this.rallyCount === 0) {
+        if (pointKind === 'ace') {
           this.flow.recordServiceAce();
-        } else if (touchRole === 'block') {
+        } else if (pointKind === 'block') {
           this.flow.recordMonsterBlock();
         } else if (touchRole === 'spike' || touchRole === 'tip') {
           this.flow.recordSpikeScore();
         }
       }
 
-      const isAce = touchRole === 'serve' && this.rallyCount === 0;
-      const isBlock = touchRole === 'block';
-      const big = isBlock || isAce || this.playerScore >= this.targetScore - 1;
+      const big = pointKind === 'block' || pointKind === 'ace' || this.playerScore >= this.targetScore - 1;
       this.audio.playWhistle(false);
       this.audio.playCheer(true, big);
       this.court.triggerCrowdCheer(big ? 1.45 : 1.05);
 
-      if (isAce) {
+      if (pointKind === 'serve_out') {
+        this._showBanner('發球出界', reason, '#f97316', '橘黑隊得分');
+      } else if (pointKind === 'block_out') {
+        this._showBanner('觸手出界', reason, '#f97316', '橘黑隊得分');
+      } else if (pointKind === 'out') {
+        this._showBanner('出界 (OUT)', reason, '#f97316', '橘黑隊得分');
+      } else if (pointKind === 'ace') {
         this._showBanner('SERVICE ACE!', '發球直接得分！！⚡', '#facc15', 'ACE POINT');
-      } else if (isBlock) {
+      } else if (pointKind === 'block') {
         this._showBanner('MONSTER BLOCK!', '銅牆鐵壁・攔網封殺！！✋', '#fb923c', 'SHUT DOWN');
       } else {
         this._showBanner('POINT!', reason || '橘黑隊得分！🔥', '#f97316', '橘黑隊得分');
@@ -2039,8 +2063,13 @@ export class VolleyballGame {
       this.audio.playCheer(false, false);
       this.court.triggerCrowdCheer(0.65);
 
-      const oppBlock = touchRole === 'block' && this.ball.lastTouchTeam === 'opp';
-      if (oppBlock) {
+      if (pointKind === 'serve_out') {
+        this._showBanner('發球出界', reason, '#38bdf8', '藍白隊得分');
+      } else if (pointKind === 'block_out') {
+        this._showBanner('觸手出界', reason, '#38bdf8', '藍白隊得分');
+      } else if (pointKind === 'out') {
+        this._showBanner('出界 (OUT)', reason, '#38bdf8', '藍白隊得分');
+      } else if (pointKind === 'opp_block') {
         this._showBanner('BLOCKED!', '對手攔網封殺', '#38bdf8', '藍白隊得分');
       } else {
         this._showBanner('POINT LOST', reason || '藍白隊得分', '#38bdf8', '藍白隊得分');
