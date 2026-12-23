@@ -660,7 +660,12 @@ export class FirstPersonRig {
       let pipX = -f.restCurl * 1.12 + breathMicro * 0.8;
       let splayY = -f.side * f.splaySign * 0.08;
 
-      if (poseMode === 'RUN_LOOSE_FIST') {
+      if (poseMode === 'SERVE_CRADLE') {
+        // Open palm gently cradling the underside of the volleyball!
+        mcpX = -0.20;
+        pipX = -0.26;
+        splayY = -f.side * f.splaySign * 0.24;
+      } else if (poseMode === 'RUN_LOOSE_FIST') {
         // Athletic relaxed semi-closed running hand!
         mcpX = -0.62 - f.idx * 0.06;
         pipX = -0.78 - f.idx * 0.05;
@@ -702,7 +707,11 @@ export class FirstPersonRig {
       let tY = s * 0.48;
       let tX = -0.14 + breathMicro * 0.5;
       let tPipX = -0.22;
-      if (poseMode === 'RUN_LOOSE_FIST') {
+      if (poseMode === 'SERVE_CRADLE') {
+        tY = s * 0.62;
+        tX = -0.18;
+        tPipX = -0.24;
+      } else if (poseMode === 'RUN_LOOSE_FIST') {
         tY = s * 0.32;
         tX = -0.34;
         tPipX = -0.42;
@@ -725,10 +734,25 @@ export class FirstPersonRig {
     }
   }
 
+  /**
+   * Returns the exact world-space position sitting directly ON TOP of the outstretched left hand
+   * so the held volleyball stays physically locked onto the hand with zero floating or sideways lag!
+   */
+  getServeHandBallPosition(out = new THREE.Vector3(), ballRadius = 0.105) {
+    if (!this.leftRig || !this.leftRig.wrist) return out;
+    this.camera.updateMatrixWorld(true);
+    this.leftRig.wrist.updateMatrixWorld(true);
+    const palmHalfH = this.heroGender === 'female' ? 0.011 : 0.015;
+    out.set(0, 0, -0.058);
+    this.leftRig.wrist.localToWorld(out);
+    out.y += palmHalfH + ballRadius;
+    return out;
+  }
+
   update(dt, state) {
     this.bumpAnim = Math.max(0, this.bumpAnim - dt * 4.5);
     this.spikeAnim = Math.max(0, this.spikeAnim - dt * 5.2);
-    this.tossAnim = Math.max(0, this.tossAnim - dt * 3.8);
+    this.tossAnim = Math.max(0, this.tossAnim - dt * 5.4);
     this.setAnim = Math.max(0, this.setAnim - dt * 4.2);
     this.recoilJolt = Math.max(0, this.recoilJolt - dt * 6.5);
     this.exertionBurst = Math.max(0, this.exertionBurst - dt * 1.45);
@@ -739,6 +763,7 @@ export class FirstPersonRig {
       isBlocking,
       isDiving,
       isHoldingServe,
+      isServeTossPhase = false,
       isHoldingReceive = false,
       isRightMouseDown = false,
       isSprinting = false,
@@ -810,10 +835,17 @@ export class FirstPersonRig {
     );
 
     // === 3. True Procedural Athletic Sprint Arm Swing Phase ===
-    const isMoving = moveSpeedRatio > 0.06 && !isAirborne && !isDiving && !isBlocking;
-    this.strideBlend = THREE.MathUtils.lerp(this.strideBlend, isMoving ? moveSpeedRatio : 0, Math.min(1, dt * 9));
-    const sprintBoost = isSprinting || moveSpeedRatio > 0.72 ? 1.35 : 1.0;
-    const strideFreq = (7.4 + moveSpeedRatio * 4.6) * (isSprinting ? 1.18 : 1.0);
+    // Immediately kicks into lively arm swing the moment the serve ball is tossed!
+    const effectiveMoveRatio =
+      isServeTossPhase && !isAirborne ? Math.max(moveSpeedRatio, 0.58) : moveSpeedRatio;
+    const isMoving = effectiveMoveRatio > 0.06 && !isAirborne && !isDiving && !isBlocking && !isHoldingServe;
+    this.strideBlend = THREE.MathUtils.lerp(
+      this.strideBlend,
+      isMoving ? effectiveMoveRatio : 0,
+      Math.min(1, dt * (isServeTossPhase ? 14 : 9))
+    );
+    const sprintBoost = isSprinting || effectiveMoveRatio > 0.72 || isServeTossPhase ? 1.35 : 1.0;
+    const strideFreq = (7.4 + effectiveMoveRatio * 4.6) * (isSprinting || isServeTossPhase ? 1.18 : 1.0);
     if (this.strideBlend > 0.02) {
       this.stridePhase += dt * strideFreq;
     }
@@ -844,9 +876,16 @@ export class FirstPersonRig {
     let lRotX = -0.56 + breathRot, lRotY = -0.08, lRotZ = 0.14;
     let rRotX = -0.56 + breathRot, rRotY = 0.08, rRotZ = -0.14;
     // ~110° interior elbow angle (1.18 rad flexion from straight!) -> natural ready athlete guard!
-    let lElbowX = 1.18, lElbowY = -0.16;
-    let rElbowX = 1.18, rElbowY = 0.16;
+    let lElbowX = 1.18, lElbowY = -0.16, lElbowZ = 0;
+    let rElbowX = 1.18, rElbowY = 0.16, rElbowZ = 0;
     let lWristX = -0.08, rWristX = -0.08;
+
+    // Hide the non-tossing Right arm completely while holding the serve ball; restore immediately once tossed!
+    this.rightRig.shoulder.visible = !isHoldingServe;
+    if (isHoldingServe && !this.wasHoldingServe) {
+      this.leftRig.elbow.rotation.z = Math.PI;
+    }
+    this.wasHoldingServe = Boolean(isHoldingServe);
 
     let leftFingerMode = swingAmp > 0.35 ? 'RUN_LOOSE_FIST' : 'IDLE';
     let rightFingerMode = swingAmp > 0.35 ? 'RUN_LOOSE_FIST' : 'IDLE';
@@ -898,24 +937,28 @@ export class FirstPersonRig {
       leftFingerMode = 'DIVE';
       rightFingerMode = 'DIVE';
     } else if (isHoldingServe) {
-      // SERVE_HOLD: Left hand holds ball low-left, right hand poised out wide
-      lx = -0.18;
-      ly = -0.30 - tossCharge * 0.14;
-      lz = -0.20;
-      lRotX = -0.06 - tossCharge * 0.26;
-      lRotY = -0.18;
-      lRotZ = 0.06;
-      lElbowX = 0.52;
-      lWristX = 0.25;
+      // SERVE_HOLD: Single tossing Left hand extended cleanly forward, palm flat UP cradling the volleyball!
+      // Right arm is completely hidden out of view until the moment the ball is tossed!
+      lx = -0.16;
+      ly = -0.34 - tossCharge * 0.09;
+      lz = -0.02;
+      lRotX = -0.10 - tossCharge * 0.16;
+      lRotY = -0.09;
+      lRotZ = 0.0;
+      lElbowX = 0.18;
+      lElbowY = -0.06;
+      lElbowZ = Math.PI; // Supinated forearm: palm flat UP holding the volleyball solidly on top!
+      lWristX = -0.08;   // Flat open cradle parallel to floor
 
-      rx = 0.44;
-      ry = -0.44 + tossCharge * 0.14;
-      rz = 0.08;
-      rRotX = -0.42 + tossCharge * 0.28;
+      // Keep right arm tucked away while hidden so when it reappears on toss it swings cleanly up from below!
+      rx = 0.56;
+      ry = -0.88;
+      rz = 0.34;
+      rRotX = -0.85;
       rRotY = 0.12;
-      rElbowX = 1.05;
-      leftFingerMode = 'SET';
-      rightFingerMode = tossCharge > 0.2 ? 'SPIKE_WINDUP' : 'IDLE';
+      rElbowX = 1.15;
+      leftFingerMode = 'SERVE_CRADLE';
+      rightFingerMode = 'IDLE';
     } else if (isAirborne) {
       // SPIKE WIND-UP (Bow-and-Arrow): Left guide arm aims upward-left, right arm cocks high-right (center clear!)
       lx = -0.34;
@@ -1026,13 +1069,16 @@ export class FirstPersonRig {
     }
 
     if (this.tossAnim > 0) {
+      // Quick upward palm-toss flick on Left hand while Right hand immediately begins approach swing!
       const s = Math.sin(this.tossAnim * Math.PI);
-      ly += s * 0.28;
-      lz -= s * 0.18;
-      lRotX = THREE.MathUtils.lerp(lRotX, 0.56, s);
-      lElbowX = THREE.MathUtils.lerp(lElbowX, 0.16, s);
-      lWristX = THREE.MathUtils.lerp(lWristX, 0.45, s);
-      leftFingerMode = 'SET';
+      lx = THREE.MathUtils.lerp(lx, -0.16, s);
+      ly = THREE.MathUtils.lerp(ly, -0.12, s);
+      lz = THREE.MathUtils.lerp(lz, -0.14, s);
+      lRotX = THREE.MathUtils.lerp(lRotX, 0.52, s);
+      lElbowX = THREE.MathUtils.lerp(lElbowX, 0.12, s);
+      lElbowZ = THREE.MathUtils.lerp(lElbowZ, Math.PI, s);
+      lWristX = THREE.MathUtils.lerp(lWristX, -0.38, s);
+      leftFingerMode = 'SERVE_CRADLE';
     }
 
     if (this.setAnim > 0) {
@@ -1080,6 +1126,7 @@ export class FirstPersonRig {
     this.leftRig.shoulder.rotation.z = THREE.MathUtils.lerp(this.leftRig.shoulder.rotation.z, lRotZ, lerpAmt);
     this.leftRig.elbow.rotation.x = THREE.MathUtils.lerp(this.leftRig.elbow.rotation.x, lElbowX, lerpAmt);
     this.leftRig.elbow.rotation.y = THREE.MathUtils.lerp(this.leftRig.elbow.rotation.y, lElbowY, lerpAmt);
+    this.leftRig.elbow.rotation.z = THREE.MathUtils.lerp(this.leftRig.elbow.rotation.z, lElbowZ, lerpAmt);
     this.leftRig.wrist.rotation.x = THREE.MathUtils.lerp(this.leftRig.wrist.rotation.x, lWristX, lerpAmt);
 
     this.rightRig.shoulder.rotation.x = THREE.MathUtils.lerp(this.rightRig.shoulder.rotation.x, rRotX, lerpAmt);
@@ -1087,6 +1134,7 @@ export class FirstPersonRig {
     this.rightRig.shoulder.rotation.z = THREE.MathUtils.lerp(this.rightRig.shoulder.rotation.z, rRotZ, lerpAmt);
     this.rightRig.elbow.rotation.x = THREE.MathUtils.lerp(this.rightRig.elbow.rotation.x, rElbowX, lerpAmt);
     this.rightRig.elbow.rotation.y = THREE.MathUtils.lerp(this.rightRig.elbow.rotation.y, rElbowY, lerpAmt);
+    this.rightRig.elbow.rotation.z = THREE.MathUtils.lerp(this.rightRig.elbow.rotation.z, rElbowZ, lerpAmt);
     this.rightRig.wrist.rotation.x = THREE.MathUtils.lerp(this.rightRig.wrist.rotation.x, rWristX, lerpAmt);
 
     this._updateFingers(this.leftRig, leftFingerMode, dt, time, spikeProgress);

@@ -882,8 +882,11 @@ export class VolleyballGame {
   // Compute exact serve toss start & velocity (~1m further back than before!)
   _computeServeTossVector(chargeRatio, isShortFloat = false) {
     const fwd = new THREE.Vector3(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw));
-    const startPos = this.camera.position.clone().addScaledVector(fwd, 0.48);
-    startPos.y = this.player.pos.y + 1.38;
+    const startPos = this.rig.getServeHandBallPosition(new THREE.Vector3(), PHYSICS.BALL_RADIUS);
+    if (startPos.lengthSq() < 0.01) {
+      startPos.copy(this.camera.position).addScaledVector(fwd, 0.48);
+      startPos.y = this.player.pos.y + 1.38;
+    }
 
     if (isShortFloat) {
       // Right-Click / R Float Toss inherits player's real movement velocity (慣性拋球)
@@ -2354,13 +2357,7 @@ export class VolleyballGame {
       if (this.isChargingToss) {
         this.tossCharge = Math.min(1.0, this.tossCharge + dt * 1.05);
       }
-      const fwd = new THREE.Vector3(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw));
-      const right = new THREE.Vector3(Math.cos(this.player.yaw), 0, -Math.sin(this.player.yaw));
-      this.ball.pos
-        .copy(this.camera.position)
-        .addScaledVector(fwd, 0.58)
-        .addScaledVector(right, -0.14);
-      this.ball.pos.y -= 0.28 + this.tossCharge * 0.14;
+      // Ball position is locked physically onto the tossing palm right after rig.update()!
     } else {
       this.isChargingToss = false;
       this.tossCharge = 0;
@@ -2501,6 +2498,7 @@ export class VolleyballGame {
       isBlocking: this.player.isBlocking,
       isDiving: this.player.isDiving,
       isHoldingServe: this.phase === 'PLAYER_SERVE_HOLD',
+      isServeTossPhase: this.phase === 'PLAYER_SERVE_TOSS',
       isHoldingReceive: this.player.isHoldingReceive,
       isRightMouseDown: this.player.mouseButtons.right,
       isSprinting: this.player.isSprinting || shiftHeld,
@@ -2514,6 +2512,13 @@ export class VolleyballGame {
       lookDeltaY: lookSway.dy,
       time: this.elapsed,
     });
+
+    // Physically lock held serve ball directly ON TOP of the tossing hand AFTER rig transforms update (zero lag!)
+    if (this.phase === 'PLAYER_SERVE_HOLD') {
+      this.rig.getServeHandBallPosition(this.ball.pos, PHYSICS.BALL_RADIUS);
+      this.ball.mesh.position.copy(this.ball.pos);
+      this.ball.shadowMesh.position.set(this.ball.pos.x, 0.012, this.ball.pos.z);
+    }
 
     this.court.update(dt);
     this._updateSparks(dt);
