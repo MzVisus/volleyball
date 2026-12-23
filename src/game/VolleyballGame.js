@@ -402,6 +402,7 @@ export class VolleyballGame {
     };
     this.player.onApproachJump = (ratio) => {
       const bonusPct = Math.round(ratio * 20);
+      this.rig.triggerExertion(0.65 + ratio * 0.35);
       this._showGrade('助跑起跳', `球速 +${bonusPct}%`, '#facc15');
     };
     this.player.onKnockdown = (dur) => {
@@ -1018,7 +1019,8 @@ export class VolleyballGame {
       wristLabel = '⬇ 壓腕急墜釘地板！';
     }
 
-    this.rig.triggerSpike(wristDir);
+    const isPerfectSpike = timing.grade === 'perfect';
+    this.rig.triggerSpike(wristDir, isPerfectSpike);
     if (wristLabel) {
       this.reticle.flashWrist(wristLabel);
     }
@@ -1069,7 +1071,6 @@ export class VolleyballGame {
       -totalTopSpin * spinBoost
     );
 
-    const isPerfectSpike = timing.grade === 'perfect';
     const trailColor = isPerfectSpike
       ? 0xff5200
       : wristDir !== 0
@@ -1249,6 +1250,7 @@ export class VolleyballGame {
     this.audio.setBgmPhase('rally');
     if (timing.grade === 'perfect') {
       this.audio.playPerfectFlash();
+      this.rig.triggerExertion(1.0);
     }
     if (isPerfectPowerServe) {
       this.hitstopTimer = 0.04;
@@ -2483,6 +2485,13 @@ export class VolleyballGame {
       0,
       1
     );
+    const lookSway = this.player.consumeLookSwayDelta();
+    const cosY = Math.cos(this.player.yaw);
+    const sinY = Math.sin(this.player.yaw);
+    // Project world velocity onto camera-local Right (X) & Forward (Z) axes for natural hand inertia!
+    const localVelX = this.player.vel.x * cosY - this.player.vel.z * sinY;
+    const localVelZ = -this.player.vel.x * sinY - this.player.vel.z * cosY;
+
     this.rig.update(dt, {
       isCrouching: this.player.isCrouching,
       isAirborne: !this.player.isGrounded,
@@ -2490,10 +2499,15 @@ export class VolleyballGame {
       isDiving: this.player.isDiving,
       isHoldingServe: this.phase === 'PLAYER_SERVE_HOLD',
       isHoldingReceive: this.player.isHoldingReceive,
+      isRightMouseDown: this.player.mouseButtons.right,
       tossCharge: this.tossCharge,
       lateralReach: this.reticle.lateralReach,
       blockShift: this.player.blockShift,
       moveSpeedRatio,
+      localVelX,
+      localVelZ,
+      lookDeltaX: lookSway.dx,
+      lookDeltaY: lookSway.dy,
       time: this.elapsed,
     });
 

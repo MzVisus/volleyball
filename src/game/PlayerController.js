@@ -60,6 +60,8 @@ export class PlayerController {
     this.blockShift = 0;
     this.manualLookTimer = 0;
     this._prevMoveDir = new THREE.Vector3();
+    this._swayAccumDx = 0;
+    this._swayAccumDy = 0;
 
     this.mouseHistory = [];
 
@@ -118,6 +120,8 @@ export class PlayerController {
 
       const dx = rawDx;
       const dy = rawDy;
+      this._swayAccumDx = THREE.MathUtils.clamp(this._swayAccumDx + dx, -140, 140);
+      this._swayAccumDy = THREE.MathUtils.clamp(this._swayAccumDy + dy, -140, 140);
 
       const now = performance.now();
       this.mouseHistory.push({ t: now, dx, dy });
@@ -486,6 +490,13 @@ export class PlayerController {
     const euler = new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ');
     dir.applyEuler(euler).normalize();
     return dir;
+  }
+
+  consumeLookSwayDelta() {
+    const out = { dx: this._swayAccumDx, dy: this._swayAccumDy };
+    this._swayAccumDx *= 0.25;
+    this._swayAccumDy *= 0.25;
+    return out;
   }
 
   getHandWorldPosition() {
