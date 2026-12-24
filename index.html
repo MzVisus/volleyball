@@ -114,6 +114,30 @@
       <button class="drill-btn" data-drill="serve">F4 發球</button>
     </div>
 
+    <!-- Live Anime Hero Portrait Status Box (Bottom Right, above Key Hints!) -->
+    <div id="hero-portrait-box">
+      <div class="portrait-frame">
+        <canvas id="hero-portrait-canvas" width="160" height="160"></canvas>
+        <span class="portrait-num" id="portrait-num">#10</span>
+      </div>
+      <div class="portrait-meta">
+        <div class="portrait-name" id="portrait-name">ACE 主角</div>
+        <div class="portrait-mood" id="portrait-mood">😏 自信微笑</div>
+      </div>
+    </div>
+
+    <!-- Dramatic Anime Eye/Expression Side Cut-In Banner (Perfect Spike / Monster Block / Mine!) -->
+    <div id="anime-cutin" class="hidden" aria-hidden="true">
+      <div class="cutin-strip">
+        <canvas id="cutin-canvas" width="460" height="124"></canvas>
+        <div class="cutin-text">
+          <div id="cutin-kicker">ACE #10</div>
+          <div id="cutin-shout">PERFECT SPIKE!!</div>
+          <div id="cutin-sub">全力一擊！</div>
+        </div>
+      </div>
+    </div>
+
     <!-- Compact Key Hint Bar (Bottom Right) -->
     <div id="key-hints">
       <div><kbd>WASD</kbd> 自動加速助跑 <kbd>Space</kbd> 跳 <kbd>E</kbd> 攔網 <kbd>F</kbd> 魚躍 <kbd>C</kbd> 低重心</div>
@@ -302,8 +326,11 @@
         </div>
 
         <div class="custom-section">
-          <div class="custom-label">臉部表情 <span>FACE</span></div>
-          <div class="chip-row" id="cust-face-style"></div>
+          <div class="custom-label">臉部表情（即時預覽） <span>EXPRESSION</span></div>
+          <div class="expr-preview-row">
+            <canvas id="title-portrait-preview" width="128" height="128"></canvas>
+            <div class="chip-row" id="cust-face-style"></div>
+          </div>
         </div>
 
         <div class="custom-section">

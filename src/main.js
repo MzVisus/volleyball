@@ -1,5 +1,6 @@
 import { VolleyballGame } from './game/VolleyballGame.js';
 import { FLOW_STATE } from './game/GameFlowManager.js';
+import { drawHeroPortrait } from './game/AnimePortraitRenderer.js';
 import {
   ANIME_EYE_COLORS,
   ANIME_HAIR_COLORS,
@@ -25,6 +26,7 @@ const custHairStyleEl = document.getElementById('cust-hair-style');
 const custHairColorEl = document.getElementById('cust-hair-color');
 const custSkinToneEl = document.getElementById('cust-skin-tone');
 const custFaceStyleEl = document.getElementById('cust-face-style');
+const titlePortraitPreview = document.getElementById('title-portrait-preview');
 const custEyeColorEl = document.getElementById('cust-eye-color');
 const custJerseyEl = document.getElementById('cust-jersey-preset');
 const custHeroNum = document.getElementById('cust-hero-num');
@@ -182,6 +184,9 @@ function syncHeroUI(profile) {
   });
   if (custHeroNum && document.activeElement !== custHeroNum) {
     custHeroNum.value = String(p.number);
+  }
+  if (titlePortraitPreview) {
+    drawHeroPortrait(titlePortraitPreview, p, p.faceStyle);
   }
 }
 

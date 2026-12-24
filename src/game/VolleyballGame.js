@@ -16,6 +16,7 @@ import { AIController } from './AIController.js';
 import { CharacterMesh } from './CharacterMesh.js';
 import { HERO_JERSEY_PRESETS } from './CharacterModelLibrary.js';
 import { GameFlowManager, FLOW_STATE } from './GameFlowManager.js';
+import { drawHeroPortrait, drawAnimeCutIn, EXPRESSION_META } from './AnimePortraitRenderer.js';
 
 export class VolleyballGame {
   constructor(container) {
@@ -77,7 +78,7 @@ export class VolleyballGame {
     this.heroGender = 'male'; // Locked Hero gender ('male' | 'female')
     this.heroProfile = {
       gender: 'male',
-      skinHex: '#f7c9a2',
+      skinHex: '#eed0bc',
       hairStyle: 'spiky',
       hairColor: '#181c2a',
       faceStyle: 'confident',
@@ -89,6 +90,9 @@ export class VolleyballGame {
     this.onHeroChange = null;
     this.lastHumanHitRole = null;
     this.showcaseWarmupBoostTimer = 0;
+    this.portraitMood = null;
+    this.portraitMoodTimer = 0;
+    this._cutinTimeout = null;
 
     // 3D Live Hero Showcase (Title Screen Warm-Up & End-of-Match MVP Close-Up!)
     this.heroShowcase = new CharacterMesh(this.scene, {
@@ -184,7 +188,18 @@ export class VolleyballGame {
       gradeDetail: document.getElementById('grade-detail'),
       mangaLines: document.getElementById('manga-speed-lines'),
       mangaSvg: document.getElementById('manga-speed-svg'),
+      portraitBox: document.getElementById('hero-portrait-box'),
+      portraitCanvas: document.getElementById('hero-portrait-canvas'),
+      portraitNum: document.getElementById('portrait-num'),
+      portraitName: document.getElementById('portrait-name'),
+      portraitMood: document.getElementById('portrait-mood'),
+      cutinRoot: document.getElementById('anime-cutin'),
+      cutinCanvas: document.getElementById('cutin-canvas'),
+      cutinKicker: document.getElementById('cutin-kicker'),
+      cutinShout: document.getElementById('cutin-shout'),
+      cutinSub: document.getElementById('cutin-sub'),
     };
+    this._renderHeroPortrait();
 
     this.toastTimer = 0;
     this.bannerTimer = 0;
@@ -407,6 +422,7 @@ export class VolleyballGame {
     };
     this.player.onKnockdown = (dur) => {
       this.audio.playCrowdGasp();
+      this.triggerPortraitMood('sweat', 2.4);
       this._showToast(`💥 球速太快被震倒在地！起身緩衝 ${dur.toFixed(1)}s（按 C 低重心可穩穩撐住）`, '#fb7185');
     };
     this.player.onTacticKey = (k) => this._handleTacticKey(k);
@@ -479,6 +495,23 @@ export class VolleyballGame {
         this.teamTouches = 0;
         this._updateTouchDots();
         this._spawnSparks(this.ball.pos, team === 'player' ? 0xfacc15 : 0xf43f5e, 16);
+        if (team === 'player') {
+          const sOpt = this.ai.setter?.mesh?.options || {};
+          this.triggerAnimeCutIn(
+            {
+              gender: sOpt.gender || 'male',
+              hairColor: sOpt.hairColor || 0x181c2a,
+              eyeColor: sOpt.eyeColor || '#0284c7',
+              skinHex: sOpt.skinHex || '#eed0bc',
+            },
+            'fierce',
+            `隊友攔網 #${sOpt.number || 2}`,
+            'SHUT DOWN!!',
+            label || '阿翔銅牆鐵壁攔網！✋',
+            '#38bdf8'
+          );
+          this.triggerPortraitMood('fierce', 1.8);
+        }
       } else {
         this._registerTouch(team, role);
       }
@@ -549,9 +582,14 @@ export class VolleyballGame {
     this.hud.banner.classList.add('hidden');
     this.hud.toast.classList.add('hidden');
     this.hud.hitGrade.classList.add('hidden');
+    if (this.hud.cutinRoot) this.hud.cutinRoot.classList.add('hidden');
     this.rig.root.visible = false;
     this.heroShowcase.root.visible = true;
     this.heroShowcase.root.position.set(0, 0, 1.5);
+    this.heroShowcase.setExpression(this.heroProfile.faceStyle || 'confident');
+    this.portraitMood = null;
+    this.portraitMoodTimer = 0;
+    this._renderHeroPortrait();
     this.showcaseBall.visible = true;
     this.audio.setMatchPoint(false);
     this.audio.setBgmPhase('intro');
@@ -593,30 +631,42 @@ export class VolleyballGame {
   setHeroProfile(partial = {}) {
     const prevGender = this.heroProfile.gender;
     const next = { ...this.heroProfile, ...partial };
-    // Auto-adapt default hair style when toggling Male <-> Female unless explicitly specified
+    // Auto-adapt default hair style & skin when toggling Male <-> Female unless explicitly specified
     if (partial.gender && partial.gender !== prevGender && !partial.hairStyle) {
       next.hairStyle = partial.gender === 'female' ? 'long' : 'spiky';
+    }
+    if (partial.gender && partial.gender !== prevGender && !partial.skinHex) {
+      if (next.skinHex === '#eed0bc' || next.skinHex === '#fff0ea') {
+        next.skinHex = partial.gender === 'female' ? '#fff0ea' : '#eed0bc';
+      }
     }
     this.heroProfile = next;
     this.heroGender = next.gender === 'female' ? 'female' : 'male';
 
     const pal = HERO_JERSEY_PRESETS[next.jerseyPreset] || HERO_JERSEY_PRESETS.orange_black;
-    this.heroShowcase.rebuildAppearance({
-      name: `ACE #${next.number}`,
-      number: next.number,
-      team: 'player',
-      gender: this.heroGender,
-      skinHex: next.skinHex,
-      hairStyle: next.hairStyle,
-      hairColor: next.hairColor,
-      faceStyle: next.faceStyle,
-      eyeColor: next.eyeColor,
-      customPalette: pal,
-      heightScale: this.heroGender === 'female' ? 0.97 : 1.03,
-      hideTag: true,
-    });
-    // Trigger an energetic stretch/ready warm-up showcase burst on change!
-    this.showcaseWarmupBoostTimer = 1.6;
+    const onlyExpressionChanged =
+      Object.keys(partial).length === 1 && Object.prototype.hasOwnProperty.call(partial, 'faceStyle');
+
+    if (onlyExpressionChanged && this.heroShowcase) {
+      // Instant live 3D face expression texture swap (no mesh flicker!)
+      this.heroShowcase.setExpression(next.faceStyle);
+    } else {
+      this.heroShowcase.rebuildAppearance({
+        name: `ACE #${next.number}`,
+        number: next.number,
+        team: 'player',
+        gender: this.heroGender,
+        skinHex: next.skinHex,
+        hairStyle: next.hairStyle,
+        hairColor: next.hairColor,
+        faceStyle: next.faceStyle,
+        eyeColor: next.eyeColor,
+        customPalette: pal,
+        heightScale: this.heroGender === 'female' ? 0.97 : 1.03,
+        hideTag: true,
+      });
+      this.showcaseWarmupBoostTimer = 1.4;
+    }
 
     // Sync customized skin tone, jersey sleeve colors & gender proportions onto First-Person Arms!
     this.rig.setHeroAppearance({
@@ -626,7 +676,62 @@ export class VolleyballGame {
       jerseyAccent: pal.accent,
     });
 
+    this._renderHeroPortrait();
     if (this.onHeroChange) this.onHeroChange(this.heroProfile);
+  }
+
+  _renderHeroPortrait(overrideExpr = null) {
+    const expr = overrideExpr || this.portraitMood || this.heroProfile.faceStyle || 'confident';
+    const meta = EXPRESSION_META[expr] || EXPRESSION_META.confident;
+    if (this.hud?.portraitCanvas) {
+      drawHeroPortrait(this.hud.portraitCanvas, this.heroProfile, expr);
+    }
+    if (this.hud?.portraitNum) {
+      this.hud.portraitNum.textContent = `#${this.heroProfile.number || 10}`;
+    }
+    if (this.hud?.portraitName) {
+      this.hud.portraitName.textContent = this.heroProfile.gender === 'female' ? 'ACE 女主角' : 'ACE 男主角';
+    }
+    if (this.hud?.portraitMood) {
+      this.hud.portraitMood.textContent = `${meta.icon} ${meta.label}`;
+      this.hud.portraitMood.style.color = meta.accent;
+    }
+    if (this.hud?.portraitBox) {
+      this.hud.portraitBox.classList.remove('mood-fierce', 'mood-sweat');
+      if (expr === 'fierce') {
+        void this.hud.portraitBox.offsetWidth;
+        this.hud.portraitBox.classList.add('mood-fierce');
+      } else if (expr === 'sweat') {
+        void this.hud.portraitBox.offsetWidth;
+        this.hud.portraitBox.classList.add('mood-sweat');
+      }
+    }
+  }
+
+  triggerPortraitMood(expr, duration = 2.0) {
+    this.portraitMood = expr;
+    this.portraitMoodTimer = duration;
+    this._renderHeroPortrait(expr);
+  }
+
+  triggerAnimeCutIn(profile, expr, kicker, shout, sub, accent = '#f97316') {
+    const el = this.hud?.cutinRoot;
+    if (!el || this.mode === 'menu') return;
+    if (this.hud.cutinCanvas) {
+      drawAnimeCutIn(this.hud.cutinCanvas, profile || this.heroProfile, expr || 'fierce');
+    }
+    if (this.hud.cutinKicker) this.hud.cutinKicker.textContent = kicker;
+    if (this.hud.cutinShout) this.hud.cutinShout.textContent = shout;
+    if (this.hud.cutinSub) this.hud.cutinSub.textContent = sub;
+    el.style.setProperty('--cutin-accent', accent);
+    el.classList.remove('hidden', 'active');
+    void el.offsetWidth;
+    el.classList.add('active');
+    clearTimeout(this._cutinTimeout);
+    this._cutinTimeout = setTimeout(() => {
+      el.classList.add('hidden');
+      el.classList.remove('active');
+    }, 1260);
   }
 
   setHeroGender(gender = 'male') {
@@ -763,6 +868,15 @@ export class VolleyballGame {
       this._setActiveTacticUI(3);
       this._showToast('3 中路快攻', '#facc15');
       this.ai.setter.mesh.showCallout('中路快攻⚡', 1.2, 'rgba(250, 204, 21, 0.95)');
+      this.triggerPortraitMood('fierce', 1.8);
+      this.triggerAnimeCutIn(
+        this.heroProfile,
+        'fierce',
+        `ACE #${this.heroProfile.number} • TACTIC CALL`,
+        'QUICK ATTACK!!',
+        '給我閃電快攻！！⚡',
+        '#facc15'
+      );
     } else if (num === 4) {
       this.tactic = TACTICS.BACK_ROW;
       this._setActiveTacticUI(4);
@@ -773,6 +887,15 @@ export class VolleyballGame {
       this.hud.tactic5.classList.add('active');
       this._showToast('5 我來！隊友閃開', '#34d399');
       this.ai.libero.mesh.showCallout('讓給你！', 1.3, 'rgba(52, 211, 153, 0.95)');
+      this.triggerPortraitMood('fierce', 2.2);
+      this.triggerAnimeCutIn(
+        this.heroProfile,
+        'fierce',
+        `ACE #${this.heroProfile.number}`,
+        'MINE!! 我來！！',
+        '這球交給我來！！🔥',
+        '#34d399'
+      );
     }
   }
 
@@ -1099,6 +1222,15 @@ export class VolleyballGame {
       this._triggerMangaSpeedLines();
       this._spawnSparks(this.ball.pos, 0xff5200, 18);
       this._spawnSparks(this.ball.pos, 0xffffff, 10);
+      this.triggerPortraitMood('fierce', 2.4);
+      this.triggerAnimeCutIn(
+        this.heroProfile,
+        'fierce',
+        `ACE #${this.heroProfile.number}`,
+        'PERFECT SPIKE!!',
+        wristLabel || '全力一擊釘地板！！🔥',
+        '#f97316'
+      );
     }
 
     const approachTag = this.player.jumpApproachRatio > 0.45 ? ' +助跑' : '';
@@ -1809,8 +1941,18 @@ export class VolleyballGame {
         this.court.triggerCrowdCheer(1.3);
         this.hitstopTimer = 0.04;
         this._triggerMangaSpeedLines();
+        this.triggerPortraitMood('fierce', 2.4);
+        this.triggerAnimeCutIn(
+          this.heroProfile,
+          'fierce',
+          `ACE #${this.heroProfile.number}`,
+          'MONSTER BLOCK!!',
+          '銅牆鐵壁封殺！！✋',
+          '#facc15'
+        );
       } else if (res.kind === 'head' || res.kind === 'outside_hand') {
         this.audio.playCrowdGasp();
+        this.triggerPortraitMood('sweat', 1.8);
       }
       this._spawnSparks(this.ball.pos, res.colorHex, res.isCleanStuff ? 22 : 14);
       // Heavy speed-scaled block impact vibration + airborne recoil off the net!
@@ -2045,16 +2187,30 @@ export class VolleyballGame {
 
       if (pointKind === 'serve_out') {
         this._showBanner('發球出界', reason, '#f97316', '橘黑隊得分');
+        this.triggerPortraitMood('confident', 1.8);
       } else if (pointKind === 'block_out') {
         this._showBanner('觸手出界', reason, '#f97316', '橘黑隊得分');
+        this.triggerPortraitMood('confident', 1.8);
       } else if (pointKind === 'out') {
         this._showBanner('出界 (OUT)', reason, '#f97316', '橘黑隊得分');
+        this.triggerPortraitMood('confident', 1.8);
       } else if (pointKind === 'ace') {
         this._showBanner('SERVICE ACE!', '發球直接得分！！⚡', '#facc15', 'ACE POINT');
+        this.triggerPortraitMood('fierce', 2.4);
+        this.triggerAnimeCutIn(
+          this.heroProfile,
+          'fierce',
+          `ACE #${this.heroProfile.number}`,
+          'SERVICE ACE!!',
+          '無人能擋發球得分！！⚡',
+          '#facc15'
+        );
       } else if (pointKind === 'block') {
         this._showBanner('MONSTER BLOCK!', '銅牆鐵壁・攔網封殺！！✋', '#fb923c', 'SHUT DOWN');
+        this.triggerPortraitMood('fierce', 2.4);
       } else {
         this._showBanner('POINT!', reason || '橘黑隊得分！🔥', '#f97316', '橘黑隊得分');
+        this.triggerPortraitMood('confident', 2.0);
       }
     } else {
       this.oppScore++;
@@ -2062,6 +2218,7 @@ export class VolleyballGame {
       this.audio.playWhistle(false);
       this.audio.playCheer(false, false);
       this.court.triggerCrowdCheer(0.65);
+      this.triggerPortraitMood('sweat', 2.2);
 
       if (pointKind === 'serve_out') {
         this._showBanner('發球出界', reason, '#38bdf8', '藍白隊得分');
@@ -2128,6 +2285,7 @@ export class VolleyballGame {
 
     this.heroShowcase.root.visible = true;
     this.heroShowcase.root.position.set(hx, 0, hz);
+    this.heroShowcase.setExpression(playerWon ? 'fierce' : 'sweat');
     this.heroShowcase.pose = playerWon ? 'victory' : 'defeat';
     this.heroShowcase.poseTimer = 999;
     this.showcaseBall.visible = false;
@@ -2666,6 +2824,13 @@ export class VolleyballGame {
     if (this.gradeTimer > 0) {
       this.gradeTimer -= dt;
       if (this.gradeTimer <= 0) this.hud.hitGrade.classList.add('hidden');
+    }
+    if (this.portraitMoodTimer > 0) {
+      this.portraitMoodTimer -= dt;
+      if (this.portraitMoodTimer <= 0) {
+        this.portraitMood = null;
+        this._renderHeroPortrait();
+      }
     }
   }
 

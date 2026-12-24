@@ -2600,6 +2600,214 @@ html, body {
   gap: 8px;
 }
 
+/* ==================== HUD LIVE HERO PORTRAIT BOX (Bottom Right) ==================== */
+#hero-portrait-box {
+  position: absolute;
+  right: 16px;
+  bottom: 68px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 7px;
+  background: linear-gradient(135deg, rgba(9, 13, 22, 0.9), rgba(20, 29, 52, 0.86));
+  border: 2.5px solid #090d16;
+  border-left: 5px solid #f97316;
+  border-radius: 9px;
+  transform: skewX(-6deg);
+  box-shadow: 4px 4px 0 rgba(9, 13, 22, 0.85), 0 8px 20px rgba(0, 0, 0, 0.45);
+  transition: border-left-color 0.2s ease, transform 0.16s ease, box-shadow 0.2s ease;
+}
+
+#hero-portrait-box > * {
+  transform: skewX(6deg);
+}
+
+#hero-portrait-box.mood-fierce {
+  border-left-color: #facc15;
+  box-shadow: 4px 4px 0 #090d16, 0 0 22px rgba(249, 115, 22, 0.72);
+  animation: portraitPop 0.28s ease-out;
+}
+
+#hero-portrait-box.mood-sweat {
+  border-left-color: #38bdf8;
+  box-shadow: 4px 4px 0 #090d16, 0 0 18px rgba(56, 189, 248, 0.65);
+  animation: portraitShake 0.35s ease-in-out;
+}
+
+@keyframes portraitPop {
+  0% { transform: skewX(-6deg) scale(1); }
+  45% { transform: skewX(-6deg) scale(1.1); }
+  100% { transform: skewX(-6deg) scale(1); }
+}
+
+@keyframes portraitShake {
+  0%, 100% { transform: skewX(-6deg) translateX(0); }
+  25% { transform: skewX(-6deg) translateX(-4px); }
+  55% { transform: skewX(-6deg) translateX(4px); }
+  80% { transform: skewX(-6deg) translateX(-2px); }
+}
+
+.portrait-frame {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 2px solid #090d16;
+  box-shadow: 0 0 0 1.5px rgba(250, 204, 21, 0.5);
+  flex-shrink: 0;
+}
+
+#hero-portrait-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.portrait-num {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  background: rgba(9, 13, 22, 0.88);
+  color: #facc15;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+}
+
+.portrait-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 82px;
+}
+
+.portrait-name {
+  font-size: 11px;
+  font-weight: 900;
+  color: #f8fafc;
+  letter-spacing: 0.04em;
+}
+
+.portrait-mood {
+  font-size: 12px;
+  font-weight: 900;
+  color: #facc15;
+  white-space: nowrap;
+}
+
+/* ==================== ANIME EYE / EXPRESSION SIDE CUT-IN BANNER ==================== */
+#anime-cutin {
+  --cutin-accent: #f97316;
+  position: fixed;
+  top: 20%;
+  left: 0;
+  z-index: 28;
+  pointer-events: none;
+  transform: translateX(-115%) skewY(-2.5deg);
+  opacity: 0;
+}
+
+#anime-cutin.active {
+  animation: animeCutinSlide 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes animeCutinSlide {
+  0% {
+    transform: translateX(-110%) skewY(-2.5deg);
+    opacity: 0;
+  }
+  12% {
+    transform: translateX(0%) skewY(-2.5deg);
+    opacity: 1;
+  }
+  80% {
+    transform: translateX(10px) skewY(-2.5deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(-115%) skewY(-2.5deg);
+    opacity: 0;
+  }
+}
+
+.cutin-strip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: min(520px, 84vw);
+  height: 112px;
+  overflow: hidden;
+  background: #090d16;
+  border-top: 4px solid #090d16;
+  border-bottom: 4px solid #090d16;
+  border-right: 8px solid var(--cutin-accent);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.65), 0 0 24px rgba(249, 115, 22, 0.45);
+}
+
+#cutin-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cutin-text {
+  position: relative;
+  z-index: 2;
+  margin-left: auto;
+  padding: 6px 22px 6px 12px;
+  text-align: right;
+  background: linear-gradient(90deg, transparent 0%, rgba(9, 13, 22, 0.72) 28%, rgba(9, 13, 22, 0.94) 100%);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+#cutin-kicker {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: #facc15;
+}
+
+#cutin-shout {
+  font-size: 28px;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1.05;
+  color: #ffffff;
+  -webkit-text-stroke: 1.8px #090d16;
+  text-shadow: 3px 3px 0 #090d16, 0 0 14px var(--cutin-accent);
+}
+
+#cutin-sub {
+  font-size: 13px;
+  font-weight: 800;
+  color: #fde68a;
+  margin-top: 2px;
+}
+
+/* Title Customizer Live Expression Preview Thumbnail */
+.expr-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#title-portrait-preview {
+  width: 58px;
+  height: 58px;
+  border-radius: 8px;
+  border: 2px solid #090d16;
+  box-shadow: 0 0 0 1.5px rgba(250, 204, 21, 0.55), 3px 3px 0 #090d16;
+  flex-shrink: 0;
+}
+
 @media (max-width: 1040px) {
   .title-stage-grid {
     grid-template-columns: 280px 1fr 295px;

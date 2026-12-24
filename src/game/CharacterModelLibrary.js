@@ -51,10 +51,10 @@ export const HERO_HAIR_STYLES = [
 ];
 
 export const HERO_FACE_STYLES = [
-  { id: 'confident', label: '自信笑' },
-  { id: 'fierce', label: '王牌銳眼' },
-  { id: 'cool', label: '冷靜酷帥' },
-  { id: 'cheerful', label: '元氣大眼' },
+  { id: 'fierce', label: '🔥 熱血燃燒' },
+  { id: 'confident', label: '😏 自信微笑' },
+  { id: 'cool', label: '⚡ 專注冷靜' },
+  { id: 'sweat', label: '💦 流汗緊張' },
 ];
 
 export const HERO_JERSEY_PRESETS = {
@@ -238,113 +238,321 @@ export function createNumberPlateTexture(team, numberText, isLibero = false) {
   return tex;
 }
 
-export function createAnimeFaceTexture(skinHex = '#f7c9a2', eyeHex = '#b45309', isFemale = false, faceStyle = 'confident') {
+export function createWrapJerseyTexture(team, numberText, isLibero = false, customPalette = null) {
+  const pal = customPalette || TEAM_PALETTES[team] || TEAM_PALETTES.player;
+  const bg = isLibero && pal.liberoMain ? pal.liberoMain : pal.main;
+  const stripe = isLibero && pal.liberoAccent ? pal.liberoAccent : pal.accent;
+  const numFill = isLibero && pal.liberoNumFill ? pal.liberoNumFill : pal.numFill;
+
+  const w = 1024;
+  const h = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = skinHex;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
 
-  // Soft anime cheek blush
-  const blushAlpha = faceStyle === 'cheerful' ? 0.34 : isFemale ? 0.26 : 0.15;
-  ctx.fillStyle = `rgba(251, 113, 133, ${blushAlpha})`;
+  // Subtle athletic fabric contour gradient
+  const sideGrad = ctx.createLinearGradient(0, 0, w, 0);
+  sideGrad.addColorStop(0.0, 'rgba(0,0,0,0.06)');
+  sideGrad.addColorStop(0.25, 'rgba(0,0,0,0.14)');
+  sideGrad.addColorStop(0.50, 'rgba(255,255,255,0.05)');
+  sideGrad.addColorStop(0.75, 'rgba(0,0,0,0.14)');
+  sideGrad.addColorStop(1.0, 'rgba(0,0,0,0.06)');
+  ctx.fillStyle = sideGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Side flank stripes
+  ctx.fillStyle = stripe;
+  ctx.fillRect(w * 0.225, 0, w * 0.05, h);
+  ctx.fillRect(w * 0.725, 0, w * 0.05, h);
+  ctx.fillStyle = pal.trim;
+  ctx.fillRect(w * 0.220, 0, 5, h);
+  ctx.fillRect(w * 0.275, 0, 5, h);
+  ctx.fillRect(w * 0.720, 0, 5, h);
+  ctx.fillRect(w * 0.775, 0, 5, h);
+
+  // Collar & yoke
+  ctx.fillStyle = stripe;
+  ctx.fillRect(0, 0, w, 46);
+  ctx.fillStyle = pal.trim;
+  ctx.fillRect(0, 46, w, 10);
+
+  // Front V-neck at u = 0.50
+  ctx.fillStyle = stripe;
   ctx.beginPath();
-  ctx.ellipse(82, 162, 18, 9, 0, 0, Math.PI * 2);
-  ctx.ellipse(174, 162, 18, 9, 0, 0, Math.PI * 2);
+  ctx.moveTo(w * 0.44, 46);
+  ctx.lineTo(w * 0.56, 46);
+  ctx.lineTo(w * 0.50, 108);
+  ctx.closePath();
   ctx.fill();
 
-  // Expressive anime eyes (placed on front hemisphere of sphere UV: u ≈ 0.5)
-  const drawEye = (cx, isLeft) => {
-    const cy = 136;
-    const rx = faceStyle === 'cheerful' ? 20 : faceStyle === 'cool' ? 15 : isFemale ? 18 : 16;
-    const ry = faceStyle === 'cheerful' ? 22 : faceStyle === 'fierce' ? 14 : faceStyle === 'cool' ? 13 : isFemale ? 20 : 15;
+  const drawNum = (cx, cy, fontSize) => {
+    const numStr = String(numberText);
+    ctx.font = `900 ${fontSize}px "Segoe UI", "Noto Sans TC", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 14;
+    ctx.strokeStyle = pal.numStroke;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(numStr, cx, cy);
+    ctx.fillStyle = numFill;
+    ctx.fillText(numStr, cx, cy);
+  };
 
-    // Sclera
+  const numStr = String(numberText);
+  drawNum(w * 0.50, 265, numStr.length > 1 ? 156 : 176);
+  const backSize = numStr.length > 1 ? 186 : 208;
+  drawNum(0, 255, backSize);
+  drawNum(w, 255, backSize);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+export function createAnimeFaceTexture(
+  skinHex = '#eed0bc',
+  eyeHex = '#b45309',
+  isFemale = false,
+  faceStyle = 'confident',
+  transparentBg = false
+) {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (transparentBg) {
+    ctx.clearRect(0, 0, size, size);
+  } else {
+    ctx.fillStyle = skinHex;
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  const expr = faceStyle === 'cheerful' ? 'confident' : faceStyle || 'confident';
+
+  // Soft anime cheek blush
+  const blushAlpha = isFemale ? 0.34 : expr === 'fierce' ? 0.24 : 0.18;
+  const drawBlush = (bx, by) => {
+    const g = ctx.createRadialGradient(bx, by, 4, bx, by, 44);
+    g.addColorStop(0, `rgba(251, 113, 133, ${blushAlpha})`);
+    g.addColorStop(1, 'rgba(251, 113, 133, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(bx, by, 46, 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  drawBlush(148, 316);
+  drawBlush(364, 316);
+
+  // Expressive High-Contrast 2D Anime Eyes (Large, unmistakable!)
+  const drawEye = (cx, isLeft) => {
+    const cy = 248;
+    let rx = isFemale ? 52 : 48;
+    let ry = isFemale ? 56 : 46;
+    if (expr === 'fierce') {
+      rx = isFemale ? 54 : 50;
+      ry = isFemale ? 48 : 40;
+    } else if (expr === 'cool') {
+      rx = 48;
+      ry = isFemale ? 42 : 34;
+    } else if (expr === 'sweat') {
+      rx = 52;
+      ry = 58;
+    }
+
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Colored Iris
-    ctx.fillStyle = eyeHex;
+    ctx.save();
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 2, rx * 0.68, ry * 0.78, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.14)';
+    ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 0.42);
+
+    const irisRx = expr === 'sweat' ? rx * 0.48 : rx * 0.68;
+    const irisRy = expr === 'sweat' ? ry * 0.52 : ry * 0.78;
+    const irisY = expr === 'fierce' ? cy + 2 : cy + 4;
+    const irisGrad = ctx.createLinearGradient(cx, irisY - irisRy, cx, irisY + irisRy);
+    irisGrad.addColorStop(0.0, '#0f172a');
+    irisGrad.addColorStop(0.28, eyeHex);
+    irisGrad.addColorStop(0.82, eyeHex);
+    irisGrad.addColorStop(1.0, '#fef08a');
+    ctx.fillStyle = irisGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx, irisY, irisRx, irisRy, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Dark pupil
-    ctx.fillStyle = '#0b0f19';
+    ctx.fillStyle = '#090d16';
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 3, rx * 0.32, ry * 0.38, 0, 0, Math.PI * 2);
+    ctx.ellipse(
+      cx,
+      irisY + 2,
+      irisRx * (expr === 'sweat' ? 0.36 : 0.46),
+      irisRy * (expr === 'sweat' ? 0.36 : 0.46),
+      0,
+      0,
+      Math.PI * 2
+    );
     ctx.fill();
 
-    // Crisp anime catchlight sparkles
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(cx - 5, cy - 5, faceStyle === 'cheerful' ? 5.5 : 4.5, 0, Math.PI * 2);
-    ctx.arc(cx + 5, cy + 6, 2.4, 0, Math.PI * 2);
+    ctx.arc(cx - irisRx * 0.40, irisY - irisRy * 0.36, isFemale ? 11 : 9, 0, Math.PI * 2);
+    ctx.arc(cx + irisRx * 0.35, irisY + irisRy * 0.34, isFemale ? 5.5 : 4.5, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
 
-    // Bold upper eyelash arc
+    // Bold Upper Eyelash
     ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = isFemale || faceStyle === 'cheerful' ? 6 : 5;
+    ctx.lineWidth = isFemale ? 13 : 11;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(cx, cy + 2, rx + 1, Math.PI * 1.08, Math.PI * 1.92);
+    if (expr === 'fierce') {
+      const outerX = cx + (isLeft ? -rx - 6 : rx + 6);
+      const innerX = cx + (isLeft ? rx - 2 : -rx + 2);
+      ctx.moveTo(outerX, cy - ry * 0.58);
+      ctx.quadraticCurveTo(cx, cy - ry * 1.05, innerX, cy - ry * 0.12);
+    } else if (expr === 'cool') {
+      ctx.moveTo(cx - rx - 4, cy - ry * 0.48);
+      ctx.quadraticCurveTo(cx, cy - ry * 0.82, cx + rx + 4, cy - ry * 0.48);
+    } else {
+      ctx.arc(cx, cy + 4, rx + 2, Math.PI * 1.06, Math.PI * 1.94);
+    }
+    ctx.stroke();
+
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 2, rx * 0.82, Math.PI * 0.22, Math.PI * 0.78);
     ctx.stroke();
 
     // Expressive Anime Eyebrows
-    ctx.strokeStyle = '#1e1b2e';
-    ctx.lineWidth = faceStyle === 'fierce' ? 5.2 : 3.8;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = expr === 'fierce' ? 12 : isFemale ? 8 : 10;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    if (faceStyle === 'fierce') {
-      const innerY = cy - ry - 5;
-      const outerY = cy - ry - 15;
-      ctx.moveTo(cx - (isLeft ? 16 : -16), outerY);
-      ctx.lineTo(cx + (isLeft ? 14 : -14), innerY);
-    } else if (faceStyle === 'cool') {
-      ctx.moveTo(cx - 16, cy - ry - 9);
-      ctx.lineTo(cx + 16, cy - ry - 9);
+    if (expr === 'fierce') {
+      const ox = cx + (isLeft ? -52 : 52);
+      const ix = cx + (isLeft ? 44 : -44);
+      ctx.moveTo(ox, cy - ry - 32);
+      ctx.lineTo(ix, cy - ry - 4);
+    } else if (expr === 'cool') {
+      ctx.moveTo(cx - 48, cy - ry - 18);
+      ctx.lineTo(cx + 48, cy - ry - 18);
+    } else if (expr === 'sweat') {
+      const ox = cx + (isLeft ? -48 : 48);
+      const ix = cx + (isLeft ? 42 : -42);
+      ctx.moveTo(ox, cy - ry - 10);
+      ctx.quadraticCurveTo(cx, cy - ry - 26, ix, cy - ry - 32);
     } else {
-      ctx.arc(cx, cy - ry + 2, 18, Math.PI * 1.2, Math.PI * 1.8);
+      ctx.moveTo(cx - 46, cy - ry - 16);
+      ctx.quadraticCurveTo(cx, cy - ry - 34, cx + 46, cy - ry - 18);
     }
     ctx.stroke();
   };
 
-  drawEye(94, true);
-  drawEye(162, false);
+  drawEye(172, true);
+  drawEye(340, false);
 
-  // Expressive mouth by faceStyle
-  ctx.strokeStyle = '#7c4a3a';
-  ctx.lineWidth = 3.4;
+  // Subtle Anime Nose Shadow
+  ctx.fillStyle = 'rgba(130, 74, 60, 0.55)';
+  ctx.beginPath();
+  ctx.moveTo(256, 294);
+  ctx.lineTo(249, 314);
+  ctx.lineTo(260, 312);
+  ctx.closePath();
+  ctx.fill();
+
+  // Dynamic Expressive Mouth
+  ctx.strokeStyle = '#1e1418';
   ctx.lineCap = 'round';
-  if (faceStyle === 'cheerful') {
-    ctx.fillStyle = '#f43f5e';
+  ctx.lineJoin = 'round';
+  if (expr === 'fierce') {
+    // Passionate open shouting mouth (熱血燃燒張嘴大喊!)
+    ctx.fillStyle = '#9f1239';
+    ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.arc(128, 174, 13, 0.08 * Math.PI, 0.92 * Math.PI);
+    ctx.moveTo(206, 356);
+    ctx.quadraticCurveTo(256, 336, 306, 356);
+    ctx.quadraticCurveTo(298, 418, 256, 420);
+    ctx.quadraticCurveTo(214, 418, 206, 356);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(216, 356);
+    ctx.quadraticCurveTo(256, 344, 296, 356);
+    ctx.lineTo(290, 372);
+    ctx.quadraticCurveTo(256, 366, 222, 372);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fb7185';
+    ctx.beginPath();
+    ctx.ellipse(256, 404, 28, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(206, 356);
+    ctx.quadraticCurveTo(256, 336, 306, 356);
+    ctx.quadraticCurveTo(298, 418, 256, 420);
+    ctx.quadraticCurveTo(214, 418, 206, 356);
+    ctx.stroke();
+  } else if (expr === 'cool') {
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(222, 372);
+    ctx.quadraticCurveTo(256, 370, 290, 368);
+    ctx.stroke();
+  } else if (expr === 'sweat') {
+    ctx.fillStyle = '#ffffff';
+    ctx.lineWidth = 6.5;
+    ctx.beginPath();
+    ctx.roundRect(210, 356, 92, 32, 12);
+    ctx.fill();
+    ctx.stroke();
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(214, 372);
+    ctx.lineTo(298, 372);
+    ctx.stroke();
+
+    // Classic Blue Anime Sweat Drop!
+    const sx = 414;
+    const sy = 204;
+    const swGrad = ctx.createLinearGradient(sx, sy - 42, sx, sy + 42);
+    swGrad.addColorStop(0.0, '#e0f2fe');
+    swGrad.addColorStop(0.45, '#38bdf8');
+    swGrad.addColorStop(1.0, '#0284c7');
+    ctx.fillStyle = swGrad;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - 44);
+    ctx.bezierCurveTo(sx + 28, sy - 4, sx + 26, sy + 36, sx, sy + 38);
+    ctx.bezierCurveTo(sx - 26, sy + 36, sx - 28, sy - 4, sx, sy - 44);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-  } else if (faceStyle === 'cool') {
+    ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(116, 178);
-    ctx.lineTo(140, 176);
-    ctx.stroke();
-  } else if (faceStyle === 'fierce') {
-    ctx.beginPath();
-    ctx.moveTo(114, 179);
-    ctx.quadraticCurveTo(128, 175, 144, 170);
-    ctx.stroke();
+    ctx.ellipse(sx - 7, sy + 6, 4.5, 11, -0.25, 0, Math.PI * 2);
+    ctx.fill();
   } else {
+    // Confident smirk (勾起嘴角微笑!)
+    ctx.lineWidth = 7.5;
     ctx.beginPath();
-    ctx.arc(128, 172, 11, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.moveTo(212, 372);
+    ctx.quadraticCurveTo(260, 386, 306, 354);
     ctx.stroke();
   }
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.arc(128, 174, 11, Math.PI * 0.12, Math.PI * 0.88);
-  ctx.stroke();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
