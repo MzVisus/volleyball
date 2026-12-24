@@ -10,7 +10,7 @@ import {
 /**
  * Smooth Spline-Sculpted Lathe Helper (ZERO blocky cube look, welded 360° smooth normals!)
  */
-function createSmoothLathe(profile, radialSegs = 26, axialSteps = 18, scaleX = 1.0, scaleZ = 1.0) {
+function createSmoothLathe(profile, radialSegs = 28, axialSteps = 20, scaleX = 1.0, scaleZ = 1.0) {
   const ctrl = profile.map(([r, y]) => new THREE.Vector2(Math.max(0.002, r), y));
   const curve = new THREE.SplineCurve(ctrl);
   const pts = curve.getPoints(axialSteps);
@@ -71,12 +71,14 @@ function createTagSprite(text, bgHex = '#0f172a') {
 }
 
 /**
- * Smooth Athletic Cel-Shaded Anime Court Character (v2 — ZERO Blocky Cubes + Visible 2D Anime Face Layer!)
- * - Athletic V-taper sculpted torso (Spline LatheGeometry with wraparound front+back jersey numbers!)
- * - Rounded deltoid shoulders, tapered athletic forearms, sculpted thighs/calves & sleek court shoes
- * - 50% finer razor-clean outlines (ZERO thick jagged black blobs from afar!)
- * - High-contrast 512×512 curved 2D Anime Facial Expression Decal (clearly visible below parted bangs!)
- * - Live `setExpression(faceStyle)` support ('fierce' | 'confident' | 'cool' | 'sweat')!
+ * Smooth Athletic Cel-Shaded Anime Court Character (v3)
+ * 1. GUARANTEED VISIBLE 512×512 2D Anime Face Decal on front +Z face (hovering cleanly OUTSIDE head mesh,
+ *    with hair crown tilted back & bangs shortened/raised +25% so eyes & eyebrows are NEVER covered!)
+ * 2. Pronounced Athletic V-Taper Torso (broad shoulders, cinched waist, feminine curve for Female)
+ *    + Sculpted 2-Segment Articulated Arms (Upper Arm + Elbow + Forearm + Hand)
+ *    + Sculpted 2-Segment Articulated Legs (Muscular Thigh + Knee + Athletic Calf + Slim Ankle + Sneaker)
+ * 3. Authentic Volleyball Ready Stance (Feet shoulder-width, knees bent, torso forward 15°, bent arms at waist!)
+ *    + Open-Face Title Showcase poses (ZERO crossed arms blocking face!)
  */
 export class CharacterMesh {
   constructor(scene, options) {
@@ -111,7 +113,7 @@ export class CharacterMesh {
   }
 
   /**
-   * Instantly swap the 2D anime facial expression texture on this 3D character without rebuilding geometry!
+   * Instantly redraw and apply the 512×512 2D anime facial expression texture onto the character's face!
    */
   setExpression(faceStyle = 'confident') {
     this.currentExpression = faceStyle;
@@ -121,7 +123,9 @@ export class CharacterMesh {
     const skinHex = this.options.skinHex || (isFemale ? '#fff0ea' : '#eed0bc');
     const eyeColor = this.options.eyeColor || '#b45309';
     if (this.faceDecalMat.map) this.faceDecalMat.map.dispose();
-    this.faceDecalMat.map = createAnimeFaceTexture(skinHex, eyeColor, isFemale, faceStyle, true);
+    const nextTex = createAnimeFaceTexture(skinHex, eyeColor, isFemale, faceStyle, true);
+    nextTex.needsUpdate = true;
+    this.faceDecalMat.map = nextTex;
     this.faceDecalMat.needsUpdate = true;
   }
 
@@ -179,11 +183,10 @@ export class CharacterMesh {
     const skinColor = new THREE.Color(skinHex).getHex();
     const activeHairStyle = hairStyle || (isFemale ? 'long' : 'spiky');
 
-    // 50% Finer, Clean Crisp Anime Outlines (eliminates thick jagged black blocks at distance!)
-    const outlineOpt = { color: 0x161420, thickness: 0.0078, distanceScale: 0.0010 };
-    const fineOutline = { color: 0x161420, thickness: 0.0062, distanceScale: 0.0008 };
+    // Crisp fine anime outlines (50% finer, zero jagged thick blocks!)
+    const outlineOpt = { color: 0x161420, thickness: 0.0072, distanceScale: 0.0009 };
+    const fineOutline = { color: 0x161420, thickness: 0.0056, distanceScale: 0.0007 };
 
-    // Smooth Soft-Gradient Anime Skin Material!
     const skinMat = createAnimeSkinMaterial({
       color: skinColor,
       shadowTint: isFemale ? 0xcfa0aa : 0xab7a74,
@@ -229,33 +232,32 @@ export class CharacterMesh {
       rimStrength: 0.24,
     });
 
-    // === 1. ATHLETIC V-TAPER SCULPTED TORSO (ZERO Cube Look!) ===
+    // === 1. PRONOUNCED ATHLETIC V-TAPER TORSO (倒三角寬肩收腰 / 女生合身柔美腰線!) ===
     const torsoProfile = isFemale
       ? [
-          [0.145, 0.00], // Hips/hem
-          [0.132, 0.14], // Tapered athletic waist
-          [0.148, 0.30], // Ribcage
-          [0.172, 0.44], // Bust/chest curve
-          [0.178, 0.54], // Athletic shoulders
-          [0.088, 0.59], // Collar neckline
+          [0.156, 0.00], // Athletic hip hem
+          [0.112, 0.16], // Graceful cinched feminine waist!
+          [0.146, 0.32], // Fitted ribcage
+          [0.184, 0.45], // Sculpted chest contour
+          [0.192, 0.54], // Athletic shoulders
+          [0.084, 0.60], // Collar neckline
         ]
       : [
-          [0.158, 0.00], // Athletic waist/hem
-          [0.156, 0.15], // Trim core
-          [0.184, 0.34], // Expanding lats (倒三角!)
-          [0.214, 0.50], // Broad athletic chest & shoulders!
-          [0.205, 0.58], // Trapezius curve
-          [0.098, 0.63], // Collar neckline
+          [0.146, 0.00], // Trim athletic hip hem
+          [0.132, 0.14], // Tight athletic waist (明顯收腰!)
+          [0.178, 0.32], // Expanding lats (倒三角線條!)
+          [0.238, 0.50], // Broad athletic chest & shoulders!
+          [0.228, 0.58], // Trapezius upper shoulder curve
+          [0.098, 0.64], // Collar neckline
         ];
     const torsoGeo = createSmoothLathe(
       torsoProfile,
-      28,
-      20,
-      isFemale ? 1.12 : 1.18,
+      30,
+      22,
+      isFemale ? 1.12 : 1.24,
       isFemale ? 0.68 : 0.66
     );
-    // Rotate Lathe by Math.PI so u=0.50 (front chest number & V-neck) faces +Z cleanly, and u=0/1 faces -Z back!
-    torsoGeo.rotateY(Math.PI);
+    torsoGeo.rotateY(Math.PI); // u = 0.50 (Front Chest Number & V-neck) points cleanly +Z!
     this.torso = new THREE.Mesh(torsoGeo, jerseyWrapMat);
     this.torso.position.y = 0.87;
     this.torso.castShadow = true;
@@ -264,9 +266,9 @@ export class CharacterMesh {
 
     // Smooth sculpted athletic shorts / pelvis
     const pelvisProfile = isFemale
-      ? [[0.140, 0.00], [0.162, 0.11], [0.155, 0.22], [0.142, 0.26]]
-      : [[0.155, 0.00], [0.174, 0.12], [0.168, 0.23], [0.156, 0.27]];
-    const pelvisGeo = createSmoothLathe(pelvisProfile, 26, 12, isFemale ? 1.14 : 1.16, 0.72);
+      ? [[0.142, 0.00], [0.168, 0.11], [0.162, 0.21], [0.148, 0.26]]
+      : [[0.146, 0.00], [0.168, 0.11], [0.160, 0.22], [0.146, 0.26]];
+    const pelvisGeo = createSmoothLathe(pelvisProfile, 26, 12, isFemale ? 1.16 : 1.14, 0.72);
     const pelvis = new THREE.Mesh(pelvisGeo, shortsMat);
     pelvis.position.y = 0.64;
     pelvis.castShadow = true;
@@ -275,18 +277,17 @@ export class CharacterMesh {
 
     // Sculpted Athletic Neck
     const neck = new THREE.Mesh(
-      new THREE.CylinderGeometry(isFemale ? 0.048 : 0.058, isFemale ? 0.056 : 0.068, 0.14, 18),
+      new THREE.CylinderGeometry(isFemale ? 0.046 : 0.056, isFemale ? 0.054 : 0.068, 0.14, 18),
       skinMat
     );
-    neck.position.y = isFemale ? 1.49 : 1.53;
+    neck.position.y = isFemale ? 1.50 : 1.54;
     this.bodyGroup.add(neck);
 
-    // === 2. SCULPTED ANIME HEAD + HIGH-CONTRAST 2D FACIAL EXPRESSION LAYER (NEVER Blocked by Bangs!) ===
+    // === 2. HEAD + CRYSTAL-CLEAR 512×512 2D FACE OVERLAY + HIGH-RAISED SHORT BANGS (+25%!) ===
     this.head = new THREE.Group();
-    this.head.position.y = isFemale ? 1.66 : 1.70;
+    this.head.position.y = isFemale ? 1.67 : 1.71;
 
-    // Gently egg-tapered anime head silhouette (slightly narrower jaw/chin than forehead!)
-    const headR = isFemale ? 0.152 : 0.156;
+    const headR = isFemale ? 0.154 : 0.158;
     const headGeo = new THREE.SphereGeometry(headR, 28, 22);
     headGeo.scale(0.95, 1.04, 0.96);
     headGeo.computeVertexNormals();
@@ -295,104 +296,104 @@ export class CharacterMesh {
     addInvertedHullOutline(headMesh, fineOutline);
     this.head.add(headMesh);
 
-    // Dedicated Curved Front 2D Anime Face Overlay (100% readable eyes, brows, mouth & sweat drop!)
-    // Covers front ~100° horizontally & ~96° vertically, hovering 0.003m cleanly over front face!
+    // Dedicated Curved Front 2D Anime Face Decal Layer (+Z FRONT!)
+    // Hovering cleanly 0.008m OUTSIDE head surface (never z-fights, never swallowed by hair crown!)
     const faceTex = createAnimeFaceTexture(skinHex, eyeColor, isFemale, faceStyle, true);
     this.faceDecalMat = new THREE.MeshBasicMaterial({
       map: faceTex,
       transparent: true,
-      alphaTest: 0.02,
+      alphaTest: 0.04,
       depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
+      side: THREE.FrontSide,
     });
     const facePatchGeo = new THREE.SphereGeometry(
-      headR + 0.0035,
-      24,
-      18,
-      Math.PI * 0.22, // Centered around +Z after -PI/2 rotation!
-      Math.PI * 0.56,
-      Math.PI * 0.24,
-      Math.PI * 0.54
+      headR + 0.0085,
+      26,
+      20,
+      Math.PI * 0.18, // Centered on phi = PI/2 -> exact +Z FRONT!
+      Math.PI * 0.64,
+      Math.PI * 0.25, // Starts clearly at upper forehead down to chin!
+      Math.PI * 0.58
     );
     facePatchGeo.scale(0.95, 1.04, 0.96);
     const facePatch = new THREE.Mesh(facePatchGeo, this.faceDecalMat);
-    facePatch.rotation.y = 0; // SphereGeometry phi=PI/2 points along +Z!
+    facePatch.renderOrder = 4; // Always draws crisp above skin & outline!
     this.head.add(facePatch);
 
-    // Sculpted Smooth Hair Crown (high enough so eyebrows & eyes stay 100% clear!)
-    const crownGeo = new THREE.SphereGeometry(headR * 1.06, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.56);
-    crownGeo.scale(0.98, 1.04, 1.02);
+    // Sculpted Hair Crown: tilted cleanly BACKWARD & cut to upper 38% cap so forehead/brows/eyes stay 100% OPEN!
+    const crownGeo = new THREE.SphereGeometry(headR * 1.06, 26, 16, 0, Math.PI * 2, 0, Math.PI * 0.42);
+    crownGeo.scale(0.99, 1.03, 1.03);
     const crown = new THREE.Mesh(crownGeo, hairMat);
-    crown.position.y = 0.022;
+    crown.position.set(0, 0.032, -0.012);
+    crown.rotation.x = -0.34; // Tilts hairline UP in front and DOWN in back — 100% open face!
     addInvertedHullOutline(crown, fineOutline);
     this.head.add(crown);
 
-    // Parted Swept Anime Bangs (High brow framing — NEVER covers eyes or expressions!)
+    // Shortened & Raised Parted Bangs (+25% higher — frames hairline cleanly ABOVE eyebrows!)
     [-1, 1].forEach((side) => {
-      const strand = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.125, 10), hairMat);
-      strand.position.set(side * 0.068, 0.112, 0.118);
-      strand.rotation.z = side * 0.52;
-      strand.rotation.x = 0.35;
-      addInvertedHullOutline(strand, { ...fineOutline, thickness: 0.0045 });
+      const strand = new THREE.Mesh(new THREE.ConeGeometry(0.040, 0.088, 10), hairMat);
+      strand.position.set(side * 0.082, 0.136, 0.106);
+      strand.rotation.z = side * 0.62;
+      strand.rotation.x = 0.24;
+      addInvertedHullOutline(strand, { ...fineOutline, thickness: 0.0038 });
       this.head.add(strand);
     });
-    const centerForelock = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.078, 8), hairMat);
-    centerForelock.position.set(0.008, 0.128, 0.128);
-    centerForelock.rotation.x = 0.42;
+    const centerForelock = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.056, 8), hairMat);
+    centerForelock.position.set(0.006, 0.148, 0.114);
+    centerForelock.rotation.x = 0.28;
     centerForelock.rotation.z = -0.14;
     this.head.add(centerForelock);
 
-    // Back / Side Hair Styles (Smooth tapered anime hair silhouettes!)
+    // Back / Side Hair Styles
     if (activeHairStyle === 'long') {
       const backHairGeo = createSmoothLathe(
-        [[0.075, 0], [0.125, 0.16], [0.145, 0.36], [0.115, 0.44]],
+        [[0.078, 0], [0.128, 0.16], [0.148, 0.36], [0.118, 0.44]],
         18,
         12,
         1.15,
         0.52
       );
       const backHair = new THREE.Mesh(backHairGeo, hairMat);
-      backHair.position.set(0, -0.34, -0.105);
+      backHair.position.set(0, -0.34, -0.108);
       addInvertedHullOutline(backHair, fineOutline);
       this.head.add(backHair);
 
       [-1, 1].forEach((side) => {
-        const lock = new THREE.Mesh(new THREE.ConeGeometry(0.030, 0.28, 10), hairMat);
-        lock.position.set(side * 0.142, -0.06, 0.035);
-        lock.rotation.z = side * 0.10;
+        const lock = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.26, 10), hairMat);
+        lock.position.set(side * 0.146, -0.06, 0.018);
+        lock.rotation.z = side * 0.08;
         lock.rotation.x = Math.PI;
-        addInvertedHullOutline(lock, { ...fineOutline, thickness: 0.0045 });
+        addInvertedHullOutline(lock, { ...fineOutline, thickness: 0.004 });
         this.head.add(lock);
       });
     } else if (activeHairStyle === 'ponytail') {
-      const nape = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 12), hairMat);
+      const nape = new THREE.Mesh(new THREE.SphereGeometry(0.128, 16, 12), hairMat);
       nape.scale.set(1.0, 0.85, 0.72);
-      nape.position.set(0, -0.01, -0.085);
+      nape.position.set(0, 0.0, -0.088);
       this.head.add(nape);
 
       const tie = new THREE.Mesh(
         new THREE.TorusGeometry(0.040, 0.012, 10, 16),
         createCelMaterial({ color: 0xfacc15, bands: 2 })
       );
-      tie.position.set(0, 0.09, -0.148);
+      tie.position.set(0, 0.095, -0.148);
       tie.rotation.x = 0.55;
       this.head.add(tie);
 
       const tail = new THREE.Mesh(new THREE.ConeGeometry(0.072, 0.38, 14), hairMat);
-      tail.position.set(0, -0.04, -0.225);
+      tail.position.set(0, -0.035, -0.228);
       tail.rotation.x = -0.34;
       addInvertedHullOutline(tail, fineOutline);
       this.head.add(tail);
     } else if (activeHairStyle === 'twintail') {
-      const nape = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), hairMat);
+      const nape = new THREE.Mesh(new THREE.SphereGeometry(0.122, 16, 12), hairMat);
       nape.scale.set(1.0, 0.82, 0.7);
-      nape.position.set(0, -0.01, -0.08);
+      nape.position.set(0, 0.0, -0.082);
       this.head.add(nape);
 
       [-1, 1].forEach((side) => {
         const tail = new THREE.Mesh(new THREE.ConeGeometry(0.054, 0.35, 14), hairMat);
-        tail.position.set(side * 0.19, -0.05, -0.06);
+        tail.position.set(side * 0.19, -0.045, -0.062);
         tail.rotation.z = side * 0.32;
         tail.rotation.x = -0.16;
         addInvertedHullOutline(tail, fineOutline);
@@ -407,142 +408,164 @@ export class CharacterMesh {
         0.78
       );
       const bobBack = new THREE.Mesh(bobGeo, hairMat);
-      bobBack.position.set(0, -0.14, -0.05);
+      bobBack.position.set(0, -0.14, -0.056);
       addInvertedHullOutline(bobBack, fineOutline);
       this.head.add(bobBack);
     } else {
-      // 'spiky': Sculpted shonen layered hair + dynamic side spikes + ahoge cowlick!
       const nape = new THREE.Mesh(new THREE.SphereGeometry(0.135, 18, 14), hairMat);
       nape.scale.set(1.02, 0.92, 0.78);
-      nape.position.set(0, -0.01, -0.075);
+      nape.position.set(0, 0.0, -0.080);
       addInvertedHullOutline(nape, fineOutline);
       this.head.add(nape);
 
       const ahoge = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.115, 10), hairMat);
-      ahoge.position.set(0.02, 0.21, 0.01);
+      ahoge.position.set(0.02, 0.215, -0.005);
       ahoge.rotation.z = -0.45;
-      addInvertedHullOutline(ahoge, { ...fineOutline, thickness: 0.004 });
+      addInvertedHullOutline(ahoge, { ...fineOutline, thickness: 0.0038 });
       this.head.add(ahoge);
 
       [-1, 1].forEach((side) => {
         const spike = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.115, 10), hairMat);
-        spike.position.set(side * 0.158, 0.088, -0.01);
+        spike.position.set(side * 0.158, 0.098, -0.022);
         spike.rotation.z = -side * 0.96;
-        addInvertedHullOutline(spike, { ...fineOutline, thickness: 0.0045 });
+        addInvertedHullOutline(spike, { ...fineOutline, thickness: 0.004 });
         this.head.add(spike);
       });
     }
     this.bodyGroup.add(this.head);
 
-    // === 3. SMOOTH ATHLETIC ARMS (Deltoid Shoulders + Tapered Forearms + Rounded Hands!) ===
-    const shoulderX = isFemale ? 0.215 : 0.262;
+    // === 3. SCULPTED 2-SEGMENT ARTICULATED ARMS (Deltoid + Bicep -> Elbow Pivot -> Muscular Forearm + Hand!) ===
+    const shoulderX = isFemale ? 0.228 : 0.285;
     const shoulderY = isFemale ? 1.38 : 1.43;
     const makeArm = (side) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(side * shoulderX, shoulderY, 0);
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * shoulderX, shoulderY, 0);
 
-      // Rounded deltoid / jersey sleeve cap
+      // Rounded deltoid shoulder cap
       const deltoid = new THREE.Mesh(
-        new THREE.SphereGeometry(isFemale ? 0.056 : 0.068, 18, 14),
+        new THREE.SphereGeometry(isFemale ? 0.058 : 0.074, 20, 14),
         jerseySolidMat
       );
+      deltoid.scale.set(1.06, 0.96, 1.0);
       addInvertedHullOutline(deltoid, fineOutline);
-      pivot.add(deltoid);
+      shoulder.add(deltoid);
 
       const sleeve = new THREE.Mesh(
-        new THREE.CylinderGeometry(isFemale ? 0.050 : 0.062, isFemale ? 0.044 : 0.054, 0.15, 18),
+        new THREE.CylinderGeometry(isFemale ? 0.052 : 0.066, isFemale ? 0.044 : 0.056, 0.155, 20),
         jerseySolidMat
       );
-      sleeve.position.y = -0.08;
+      sleeve.position.y = -0.075;
       addInvertedHullOutline(sleeve, fineOutline);
-      pivot.add(sleeve);
+      shoulder.add(sleeve);
 
-      // Smooth tapered athletic arm (bicep -> forearm taper -> wrist)
-      const armProfile = isFemale
-        ? [[0.024, 0.0], [0.030, 0.16], [0.036, 0.34], [0.038, 0.46]]
-        : [[0.032, 0.0], [0.042, 0.16], [0.048, 0.34], [0.050, 0.46]];
-      const armGeo = createSmoothLathe(armProfile, 20, 14);
-      const limb = new THREE.Mesh(armGeo, skinMat);
-      limb.position.y = -0.58;
-      limb.castShadow = true;
-      addInvertedHullOutline(limb, fineOutline);
-      pivot.add(limb);
+      // Sculpted Upper Arm (bicep bulge tapering into elbow!)
+      const upperProfile = isFemale
+        ? [[0.033, 0.0], [0.039, 0.12], [0.042, 0.22], [0.040, 0.28]]
+        : [[0.042, 0.0], [0.054, 0.12], [0.057, 0.21], [0.052, 0.28]];
+      const upperMesh = new THREE.Mesh(createSmoothLathe(upperProfile, 22, 12), skinMat);
+      upperMesh.position.y = -0.29;
+      upperMesh.castShadow = true;
+      addInvertedHullOutline(upperMesh, fineOutline);
+      shoulder.add(upperMesh);
 
-      // Smooth rounded hand!
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(isFemale ? 0.032 : 0.040, 14, 12), skinMat);
-      hand.scale.set(0.85, 1.32, 0.68);
-      hand.position.y = -0.61;
-      addInvertedHullOutline(hand, { ...fineOutline, thickness: 0.0045 });
-      pivot.add(hand);
+      // Articulated Elbow Pivot -> Muscular Forearm + Hand!
+      const elbow = new THREE.Group();
+      elbow.position.y = -0.295;
+      shoulder.add(elbow);
 
-      return pivot;
+      const elbowSphere = new THREE.Mesh(new THREE.SphereGeometry(isFemale ? 0.033 : 0.043, 14, 10), skinMat);
+      elbow.add(elbowSphere);
+
+      const forearmProfile = isFemale
+        ? [[0.022, 0.0], [0.028, 0.11], [0.036, 0.23], [0.034, 0.29]]
+        : [[0.030, 0.0], [0.040, 0.11], [0.051, 0.22], [0.046, 0.29]];
+      const forearmMesh = new THREE.Mesh(createSmoothLathe(forearmProfile, 22, 14), skinMat);
+      forearmMesh.position.y = -0.29;
+      forearmMesh.castShadow = true;
+      addInvertedHullOutline(forearmMesh, fineOutline);
+      elbow.add(forearmMesh);
+
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(isFemale ? 0.030 : 0.039, 14, 12), skinMat);
+      hand.scale.set(0.84, 1.34, 0.65);
+      hand.position.y = -0.32;
+      addInvertedHullOutline(hand, { ...fineOutline, thickness: 0.004 });
+      elbow.add(hand);
+
+      shoulder.userData.elbow = elbow;
+      return shoulder;
     };
     this.leftArm = makeArm(-1);
     this.rightArm = makeArm(1);
+    this.leftElbow = this.leftArm.userData.elbow;
+    this.rightElbow = this.rightArm.userData.elbow;
     this.bodyGroup.add(this.leftArm, this.rightArm);
 
-    // === 4. SMOOTH ATHLETIC LEGS (Sculpted Thighs -> Knee Pads -> Calves -> Court Shoes!) ===
-    const hipX = isFemale ? 0.105 : 0.122;
+    // === 4. SCULPTED 2-SEGMENT ARTICULATED LEGS (Muscular Thigh -> Knee Pivot -> Calf -> Slim Ankle -> Sneaker!) ===
+    const hipX = isFemale ? 0.115 : 0.132;
     const makeLeg = (side) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(side * hipX, 0.69, 0);
+      const hip = new THREE.Group();
+      hip.position.set(side * hipX, 0.69, 0);
 
-      // Smooth tapered thigh -> knee -> athletic calf -> ankle
-      const legProfile = isFemale
-        ? [
-            [0.033, 0.00], // Ankle
-            [0.048, 0.16], // Sculpted calf
-            [0.043, 0.30], // Knee
-            [0.062, 0.48], // Thigh
-            [0.068, 0.62], // Upper thigh
-          ]
-        : [
-            [0.039, 0.00], // Ankle
-            [0.058, 0.17], // Athletic calf muscle
-            [0.050, 0.31], // Knee
-            [0.072, 0.49], // Athletic quad
-            [0.078, 0.62], // Upper thigh
-          ];
-      const legGeo = createSmoothLathe(legProfile, 22, 16);
-      const leg = new THREE.Mesh(legGeo, skinMat);
-      leg.position.y = -0.62;
-      leg.castShadow = true;
-      addInvertedHullOutline(leg, fineOutline);
-      pivot.add(leg);
+      // Sculpted Muscular Thigh (full athletic quad tapering cleanly to knee!)
+      const thighProfile = isFemale
+        ? [[0.045, 0.0], [0.062, 0.14], [0.072, 0.28], [0.074, 0.34]]
+        : [[0.052, 0.0], [0.074, 0.15], [0.086, 0.28], [0.088, 0.34]];
+      const thighMesh = new THREE.Mesh(createSmoothLathe(thighProfile, 24, 14), skinMat);
+      thighMesh.position.y = -0.34;
+      thighMesh.castShadow = true;
+      addInvertedHullOutline(thighMesh, fineOutline);
+      hip.add(thighMesh);
 
-      // Sleek rounded volleyball knee pad
-      const kneeR = isFemale ? 0.048 : 0.056;
+      // Articulated Knee Pivot -> Knee Pad + Sculpted Calf + Slim Ankle + Sneaker!
+      const knee = new THREE.Group();
+      knee.position.y = -0.34;
+      hip.add(knee);
+
+      const kneeR = isFemale ? 0.049 : 0.057;
       const kneePad = new THREE.Mesh(
-        new THREE.CylinderGeometry(kneeR, kneeR * 0.94, 0.125, 18),
+        new THREE.CylinderGeometry(kneeR, kneeR * 0.92, 0.125, 20),
         kneePadMat
       );
-      kneePad.position.y = -0.31;
-      addInvertedHullOutline(kneePad, { ...fineOutline, thickness: 0.0048 });
-      pivot.add(kneePad);
+      kneePad.position.y = -0.015;
+      addInvertedHullOutline(kneePad, { ...fineOutline, thickness: 0.0044 });
+      knee.add(kneePad);
 
-      // High athletic white crew socks
+      // Sculpted Calf (pronounced athletic gastrocnemius bulge tapering to slim ankle!)
+      const calfProfile = isFemale
+        ? [[0.029, 0.00], [0.036, 0.08], [0.052, 0.21], [0.047, 0.30], [0.044, 0.33]]
+        : [[0.034, 0.00], [0.042, 0.08], [0.064, 0.21], [0.056, 0.30], [0.051, 0.33]];
+      const calfMesh = new THREE.Mesh(createSmoothLathe(calfProfile, 24, 14), skinMat);
+      calfMesh.position.y = -0.33;
+      calfMesh.castShadow = true;
+      addInvertedHullOutline(calfMesh, fineOutline);
+      knee.add(calfMesh);
+
+      // Athletic crew sock
       const sock = new THREE.Mesh(
-        new THREE.CylinderGeometry(isFemale ? 0.043 : 0.050, isFemale ? 0.036 : 0.042, 0.14, 18),
+        new THREE.CylinderGeometry(isFemale ? 0.041 : 0.048, isFemale ? 0.032 : 0.037, 0.135, 20),
         sockMat
       );
-      sock.position.y = -0.55;
-      pivot.add(sock);
+      sock.position.y = -0.24;
+      knee.add(sock);
 
-      // Sleek sculpted rounded court sneaker!
-      const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.062, 16, 12), shoeMat);
-      shoe.scale.set(0.92, 0.72, 1.75);
-      shoe.position.set(0, -0.635, 0.042);
+      // Sleek rounded court shoe
+      const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.062, 18, 12), shoeMat);
+      shoe.scale.set(0.92, 0.72, 1.78);
+      shoe.position.set(0, -0.335, 0.044);
       addInvertedHullOutline(shoe, fineOutline);
-      pivot.add(shoe);
+      knee.add(shoe);
 
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.022, 0.09), shoeAccentMat);
-      stripe.position.set(0, -0.63, 0.03);
-      pivot.add(stripe);
+      stripe.position.set(0, -0.33, 0.032);
+      knee.add(stripe);
 
-      return pivot;
+      hip.userData.knee = knee;
+      return hip;
     };
     this.leftLeg = makeLeg(-1);
     this.rightLeg = makeLeg(1);
+    this.leftKnee = this.leftLeg.userData.knee;
+    this.rightKnee = this.rightLeg.userData.knee;
     this.bodyGroup.add(this.leftLeg, this.rightLeg);
   }
 
@@ -590,84 +613,161 @@ export class CharacterMesh {
       if (this.poseTimer <= 0) this.pose = 'idle';
     }
 
-    const stride = isAirborne ? 0.35 : Math.sin(time * 11) * Math.min(0.65, speed * 0.14);
+    const moveFactor = THREE.MathUtils.clamp(speed / 4.2, 0, 1);
+    const stride = isAirborne ? 0.35 : Math.sin(time * 11) * Math.min(0.68, speed * 0.14);
+    const breath = Math.sin(time * 2.8) * 0.02;
 
-    let lX = -stride * 0.6;
-    let rX = stride * 0.6;
-    let lZ = 0.12;
-    let rZ = -0.12;
-    let lLegX = stride;
-    let rLegX = -stride;
-    let bodyTiltX = 0;
-    let bodyDropY = 0;
-    let headTiltX = 0;
+    // === DEFAULT ATHLETIC VOLLEYBALL READY STANCE (ZERO Stiff Attention / Pants-Seam Hands!) ===
+    // Note on Z sign: for hanging arms, Left Arm (-X side) uses NEGATIVE Z to lift OUTWARD;
+    // Right Arm (+X side) uses POSITIVE Z to lift OUTWARD!
+    let lX = THREE.MathUtils.lerp(-0.22, -stride * 0.65, moveFactor);
+    let rX = THREE.MathUtils.lerp(-0.22, stride * 0.65, moveFactor);
+    let lZ = THREE.MathUtils.lerp(-0.26, -0.18, moveFactor); // Arms comfortably OUT away from thighs!
+    let rZ = THREE.MathUtils.lerp(0.26, 0.18, moveFactor);
+    let lElbowX = THREE.MathUtils.lerp(-1.05, -0.85 - Math.max(0, stride) * 0.4, moveFactor); // Bent ready elbows at waist!
+    let rElbowX = THREE.MathUtils.lerp(-1.05, -0.85 - Math.max(0, -stride) * 0.4, moveFactor);
+
+    // Shoulder-width stance, knees bent, torso leaned forward ~15° (0.26 rad)!
+    let lLegX = THREE.MathUtils.lerp(-0.34, stride, moveFactor);
+    let rLegX = THREE.MathUtils.lerp(-0.34, -stride, moveFactor);
+    let lLegZ = THREE.MathUtils.lerp(-0.11, -0.04, moveFactor);
+    let rLegZ = THREE.MathUtils.lerp(0.11, 0.04, moveFactor);
+    let lKneeX = THREE.MathUtils.lerp(0.62, Math.max(0.12, -stride * 0.9 + 0.25), moveFactor);
+    let rKneeX = THREE.MathUtils.lerp(0.62, Math.max(0.12, stride * 0.9 + 0.25), moveFactor);
+    let bodyTiltX = THREE.MathUtils.lerp(0.26, 0.18, moveFactor); // Athletic ~15° forward lean!
+    let bodyDropY = THREE.MathUtils.lerp(-0.08 + breath, -0.03 + Math.abs(stride) * 0.04, moveFactor);
+    let headTiltX = -bodyTiltX * 0.82; // Keep head level looking straight at the ball & camera!
 
     if (this.pose === 'dive') {
       lX = -2.25;
       rX = -2.25;
-      lZ = -0.15;
-      rZ = 0.15;
-      bodyTiltX = 1.18;
-      bodyDropY = -0.52;
+      lZ = 0.08;
+      rZ = -0.08;
+      lElbowX = -0.08;
+      rElbowX = -0.08;
+      lLegX = 0.25;
+      rLegX = 0.12;
+      lKneeX = 0.35;
+      rKneeX = 0.25;
+      bodyTiltX = 1.15;
+      bodyDropY = -0.48;
+      headTiltX = -0.65;
     } else if (this.pose === 'block') {
-      lX = -2.95;
-      rX = -2.95;
-      lZ = -0.05;
-      rZ = 0.05;
+      lX = -2.92;
+      rX = -2.92;
+      lZ = -0.06;
+      rZ = 0.06;
+      lElbowX = -0.06;
+      rElbowX = -0.06;
+      lLegX = -0.06;
+      rLegX = -0.06;
+      lKneeX = 0.12;
+      rKneeX = 0.12;
+      bodyTiltX = 0.04;
+      bodyDropY = 0;
+      headTiltX = -0.08;
     } else if (this.pose === 'spike') {
-      lX = -1.2;
-      rX = -2.6;
-      rZ = -0.25;
+      lX = -1.25;
+      rX = -2.65;
+      lZ = -0.25;
+      rZ = 0.28;
+      lElbowX = -0.45;
+      rElbowX = -0.35;
+      lLegX = 0.22;
+      rLegX = -0.15;
+      lKneeX = 0.65;
+      rKneeX = 0.45;
+      bodyTiltX = 0.12;
+      bodyDropY = 0;
+      headTiltX = -0.10;
     } else if (this.pose === 'set') {
-      lX = -2.2;
-      rX = -2.2;
-      lZ = 0.35;
-      rZ = -0.35;
-    } else if (this.pose === 'bump') {
-      lX = -1.05;
-      rX = -1.05;
+      lX = -2.05;
+      rX = -2.05;
       lZ = -0.32;
       rZ = 0.32;
-    } else if (this.pose === 'warmup_dribble') {
-      const beat = Math.sin(time * 5.8);
-      bodyDropY = -0.06 + Math.abs(beat) * 0.05;
-      bodyTiltX = 0.09;
-      rX = -0.82 + beat * 0.42;
-      rZ = -0.14;
-      lX = -0.35 + Math.sin(time * 2.9) * 0.12;
-      lZ = 0.24;
-      lLegX = 0.14;
-      rLegX = -0.14;
-    } else if (this.pose === 'warmup_stretch') {
-      const sw = Math.sin(time * 3.1);
-      bodyDropY = Math.sin(time * 6.2) * 0.03;
-      lX = -2.15 + sw * 0.32;
-      rX = -2.15 - sw * 0.32;
-      lZ = 0.45;
-      rZ = -0.45;
-      headTiltX = -0.06;
-    } else if (this.pose === 'victory') {
-      const hop = Math.abs(Math.sin(time * 5.2));
-      bodyDropY = hop * 0.28;
-      bodyTiltX = -0.08;
-      lX = -2.65 - hop * 0.32;
-      rX = -2.65 - hop * 0.32;
-      lZ = 0.42 + Math.sin(time * 10.4) * 0.14;
-      rZ = -0.42 - Math.sin(time * 10.4) * 0.14;
-      lLegX = hop * 0.28;
-      rLegX = -hop * 0.22;
-      headTiltX = -0.12;
-    } else if (this.pose === 'defeat') {
-      const thump = Math.max(0, Math.sin(time * 4.2)) * 0.18;
-      bodyDropY = -0.46;
-      bodyTiltX = 0.44 + thump * 0.25;
+      lElbowX = -0.78;
+      rElbowX = -0.78;
+      bodyTiltX = 0.12;
+      bodyDropY = -0.04;
+      headTiltX = -0.22;
+    } else if (this.pose === 'bump') {
       lX = -0.95;
-      rX = -1.05 - thump;
-      lZ = 0.16;
-      rZ = -0.16;
-      lLegX = 1.15;
-      rLegX = 1.25;
-      headTiltX = 0.46;
+      rX = -0.95;
+      lZ = 0.24;
+      rZ = -0.24;
+      lElbowX = -0.06;
+      rElbowX = -0.06;
+      lLegX = -0.42;
+      rLegX = -0.42;
+      lKneeX = 0.78;
+      rKneeX = 0.78;
+      bodyTiltX = 0.32;
+      bodyDropY = -0.14;
+      headTiltX = -0.28;
+    } else if (this.pose === 'warmup_dribble') {
+      // Title Showcase #1: Rhythmic side-front volleyball patting — face 100% OPEN & visible!
+      const beat = Math.sin(time * 5.6);
+      bodyDropY = -0.07 + Math.abs(beat) * 0.04;
+      bodyTiltX = 0.16;
+      rX = -0.58 + beat * 0.34;
+      rZ = 0.24; // Outward right — never crosses face!
+      rElbowX = -0.78 - beat * 0.22;
+      lX = -0.20 + Math.sin(time * 2.8) * 0.08;
+      lZ = -0.28; // Outward left at waist!
+      lElbowX = -0.98;
+      lLegX = -0.26;
+      rLegX = -0.22;
+      lKneeX = 0.48;
+      rKneeX = 0.42;
+      headTiltX = -0.14;
+    } else if (this.pose === 'warmup_stretch') {
+      // Title Showcase #2: Confident Low Athletic Ready Bounce — arms low at waist sides, face 100% UNOBSTRUCTED!
+      const sw = Math.sin(time * 3.4);
+      bodyDropY = -0.07 + Math.abs(sw) * 0.035;
+      bodyTiltX = 0.18;
+      lX = -0.28 + sw * 0.12;
+      rX = -0.28 - sw * 0.12;
+      lZ = -0.32; // Open outward waist guard!
+      rZ = 0.32;
+      lElbowX = -1.12;
+      rElbowX = -1.12;
+      lLegX = -0.28;
+      rLegX = -0.28;
+      lKneeX = 0.54;
+      rKneeX = 0.54;
+      headTiltX = -0.16;
+    } else if (this.pose === 'victory') {
+      // MVP Victory Cheer: Both fists thrust outward-upward skyward (V-shape, face 100% visible!)
+      const hop = Math.abs(Math.sin(time * 5.2));
+      bodyDropY = hop * 0.26;
+      bodyTiltX = -0.06;
+      lX = -2.65 - hop * 0.25;
+      rX = -2.65 - hop * 0.25;
+      lZ = -0.45 - Math.sin(time * 10.4) * 0.12; // Outward V-victory!
+      rZ = 0.45 + Math.sin(time * 10.4) * 0.12;
+      lElbowX = -0.22;
+      rElbowX = -0.22;
+      lLegX = hop * 0.22;
+      rLegX = -hop * 0.18;
+      lKneeX = hop * 0.35;
+      rKneeX = hop * 0.25;
+      headTiltX = -0.10;
+    } else if (this.pose === 'defeat') {
+      // MVP Defeat: Dramatic Sports-Anime Kneel on court!
+      const thump = Math.max(0, Math.sin(time * 4.2)) * 0.16;
+      bodyDropY = -0.44;
+      bodyTiltX = 0.42 + thump * 0.20;
+      lX = -0.82;
+      rX = -0.92 - thump;
+      lZ = -0.22;
+      rZ = 0.22;
+      lElbowX = -0.55;
+      rElbowX = -0.62;
+      lLegX = -0.95;
+      rLegX = -0.85;
+      lKneeX = 1.95;
+      rKneeX = 1.85;
+      headTiltX = 0.34;
     }
 
     const lerp = Math.min(1, dt * 14);
@@ -691,12 +791,20 @@ export class CharacterMesh {
     if (!this.leftArm || !this.rightArm || !this.leftLeg || !this.rightLeg) return;
     this.leftLeg.rotation.x = THREE.MathUtils.lerp(this.leftLeg.rotation.x, lLegX, lerp);
     this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, rLegX, lerp);
+    this.leftLeg.rotation.z = THREE.MathUtils.lerp(this.leftLeg.rotation.z, lLegZ, lerp);
+    this.rightLeg.rotation.z = THREE.MathUtils.lerp(this.rightLeg.rotation.z, rLegZ, lerp);
+    if (this.leftKnee) this.leftKnee.rotation.x = THREE.MathUtils.lerp(this.leftKnee.rotation.x, lKneeX, lerp);
+    if (this.rightKnee) this.rightKnee.rotation.x = THREE.MathUtils.lerp(this.rightKnee.rotation.x, rKneeX, lerp);
+
     this.bodyGroup.rotation.x = THREE.MathUtils.lerp(this.bodyGroup.rotation.x, bodyTiltX, lerp);
     this.bodyGroup.position.y = THREE.MathUtils.lerp(this.bodyGroup.position.y, bodyDropY, lerp);
     this.leftArm.rotation.x = THREE.MathUtils.lerp(this.leftArm.rotation.x, lX, lerp);
     this.rightArm.rotation.x = THREE.MathUtils.lerp(this.rightArm.rotation.x, rX, lerp);
     this.leftArm.rotation.z = THREE.MathUtils.lerp(this.leftArm.rotation.z, lZ, lerp);
     this.rightArm.rotation.z = THREE.MathUtils.lerp(this.rightArm.rotation.z, rZ, lerp);
+    if (this.leftElbow) this.leftElbow.rotation.x = THREE.MathUtils.lerp(this.leftElbow.rotation.x, lElbowX, lerp);
+    if (this.rightElbow) this.rightElbow.rotation.x = THREE.MathUtils.lerp(this.rightElbow.rotation.x, rElbowX, lerp);
+
     if (this.head) {
       this.head.rotation.x = THREE.MathUtils.lerp(this.head.rotation.x, headTiltX, lerp);
     }

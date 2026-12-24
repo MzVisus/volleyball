@@ -111,6 +111,8 @@ export class VolleyballGame {
     });
     this.heroShowcase.root.position.set(0, 0, 1.5);
     this.showcaseBall = this._createShowcaseBall();
+    this.ball.mesh.visible = false;
+    this.ball.shadowMesh.visible = false;
     this.rig.root.visible = false; // Hidden during TITLE & MATCH_RESULT 3rd-person showcase
 
     this.mvpCameraState = {
@@ -224,10 +226,11 @@ export class VolleyballGame {
       rimStrength: 0.45,
       specStrength: 0.2,
     });
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), mat);
+    const r = PHYSICS.BALL_RADIUS;
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 22, 16), mat);
     ball.castShadow = true;
-    addInvertedHullOutline(ball, { color: 0x090d16, thickness: 0.011, distanceScale: 0 });
-    ball.position.set(0.32, 0.72, 1.88);
+    addInvertedHullOutline(ball, { color: 0x090d16, thickness: 0.008, distanceScale: 0 });
+    ball.position.set(0.32, r + 0.018, 1.88);
     this.scene.add(ball);
     return ball;
   }
@@ -531,6 +534,8 @@ export class VolleyballGame {
     this.mvpCameraState.active = false;
     this.heroShowcase.root.visible = false;
     this.showcaseBall.visible = false;
+    this.ball.mesh.visible = true;
+    this.ball.shadowMesh.visible = true;
     this.rig.root.visible = true;
     this.player.isGameActive = true;
     this.playerScore = 0;
@@ -558,6 +563,8 @@ export class VolleyballGame {
     this.mvpCameraState.active = false;
     this.heroShowcase.root.visible = false;
     this.showcaseBall.visible = false;
+    this.ball.mesh.visible = true;
+    this.ball.shadowMesh.visible = true;
     this.rig.root.visible = true;
     this.player.isGameActive = true;
     this.playerScore = 0;
@@ -584,6 +591,8 @@ export class VolleyballGame {
     this.hud.hitGrade.classList.add('hidden');
     if (this.hud.cutinRoot) this.hud.cutinRoot.classList.add('hidden');
     this.rig.root.visible = false;
+    this.ball.mesh.visible = false;
+    this.ball.shadowMesh.visible = false;
     this.heroShowcase.root.visible = true;
     this.heroShowcase.root.position.set(0, 0, 1.5);
     this.heroShowcase.setExpression(this.heroProfile.faceStyle || 'confident');
@@ -2495,13 +2504,13 @@ export class VolleyballGame {
       const heroFaceYaw = Math.atan2(camX - heroPos.x, camZ - heroPos.z) * 0.6;
       this.heroShowcase.update(dt, heroPos, heroFaceYaw, 0, false, this.elapsed);
 
-      // Animate bouncing showcase volleyball synchronized with warmup_dribble!
+      // Animate bouncing showcase volleyball cleanly kissing floor surface (NEVER sinks into floor!)
       this.showcaseBall.visible = !isStretch;
       if (!isStretch) {
-        const bounce = Math.abs(Math.sin(this.elapsed * 5.8 * 0.5 + 0.3));
-        const bx = heroPos.x + Math.cos(heroFaceYaw) * 0.34 + Math.sin(heroFaceYaw) * 0.42;
-        const bz = heroPos.z - Math.sin(heroFaceYaw) * 0.34 + Math.cos(heroFaceYaw) * 0.42;
-        this.showcaseBall.position.set(bx, 0.11 + bounce * 0.86, bz);
+        const bounce = Math.abs(Math.sin(this.elapsed * 5.6 * 0.5 + 0.3));
+        const bx = heroPos.x + Math.cos(heroFaceYaw) * 0.36 + Math.sin(heroFaceYaw) * 0.42;
+        const bz = heroPos.z - Math.sin(heroFaceYaw) * 0.36 + Math.cos(heroFaceYaw) * 0.42;
+        this.showcaseBall.position.set(bx, 0.018 + PHYSICS.BALL_RADIUS + bounce * 0.78, bz);
         this.showcaseBall.rotation.x += dt * 4.5;
         this.showcaseBall.rotation.y += dt * 2.2;
       }

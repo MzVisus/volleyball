@@ -124,7 +124,7 @@ export class BallPhysics {
     this.scene = scene;
     this.audio = audio;
 
-    this.pos = new THREE.Vector3(0, 1.5, 6);
+    this.pos = new THREE.Vector3(0, PHYSICS.BALL_RADIUS + 0.02, 5.5);
     this.vel = new THREE.Vector3(0, 0, 0);
     this.omega = new THREE.Vector3(0, 0, 0);
     this.active = false;
@@ -163,9 +163,10 @@ export class BallPhysics {
       emissiveIntensity: 0.14,
     });
     this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.position.copy(this.pos);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
-    addInvertedHullOutline(this.mesh, { color: 0x090d16, thickness: 0.015, distanceScale: 0.0028 });
+    addInvertedHullOutline(this.mesh, { color: 0x090d16, thickness: 0.012, distanceScale: 0.0022 });
     scene.add(this.mesh);
 
     // Outer Aura Halo around the ball (color shifts with spin/power!)
@@ -877,8 +878,9 @@ export class BallPhysics {
         this.vel.z *= -0.55;
       }
 
-      if (this.pos.y <= r) {
-        this.pos.y = r;
+      const floorMinY = 0.018 + r;
+      if (this.pos.y <= floorMinY) {
+        this.pos.y = floorMinY;
         const impactPos = this.pos.clone();
         const preSpeed = this.vel.length();
         const preVy = Math.abs(this.vel.y);
@@ -1256,6 +1258,10 @@ export class BallPhysics {
   }
 
   syncVisuals() {
+    const floorMinY = 0.018 + PHYSICS.BALL_RADIUS;
+    if (this.pos.y < floorMinY) {
+      this.pos.y = floorMinY;
+    }
     this.mesh.position.copy(this.pos);
     this.shadowMesh.position.set(this.pos.x, 0.012, this.pos.z);
     const heightScale = THREE.MathUtils.clamp(1.2 - this.pos.y * 0.09, 0.4, 1.2);
