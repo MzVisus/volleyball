@@ -4,6 +4,39 @@ import { TEAM_PALETTES, characterModels, applyVrmMaterialStyling } from './Chara
 
 const FLOOR_SURFACE_Y = 0.018;
 
+/**
+ * Forward-kinematics-verified VRM 1.0 normalized arm poses.
+ * Layout: [upper.x, upper.y, upper.z,  lower.x, lower.y, lower.z,  hand.x, hand.y, hand.z]
+ * (left arm; right arm is mirrored: y/z negated for upper+hand, y/z negated for lower).
+ *  - bump*  : straight forearms (bend 0°), upper arm ~47° forward & squeezed inward, wrists crossed at body midline,
+ *             forearm twist (lower.x + hand.x ≈ 3.05 rad) turns the flat inner forearm UP as the passing platform.
+ *  - set*   : upper arm ~120° forward-up, elbow flared out & bent ~64°, palms ~15cm above/in front of the forehead
+ *             forming a triangle; *Pop* = elbows extended ~29° + wrist snap.
+ *  - bow*   : airborne bow-and-arrow. Left arm straight 80° forward-up (bone space), right elbow high above the
+ *             shoulder & pulled behind the head with forearm cocked back.
+ *  - swing* : right arm whips forward-down; left arm pulls to the ribs.
+ */
+const ARM_POSES = {
+  bumpL: [0, -1.8, -0.23, 1.68, 0, 0, 1.37, 0, 0],
+  bumpR: [0, 1.8, 0.23, 1.68, 0, 0, 1.37, 0, 0],
+  bumpLiftL: [0, -1.8, -0.05, 1.68, 0, 0, 1.37, 0, 0],
+  bumpLiftR: [0, 1.8, 0.05, 1.68, 0, 0, 1.37, 0, 0],
+  setL: [1.23, 0.73, 0.92, 0, 1.12, 0.09, -1.36, -0.07, 0.6],
+  setR: [1.23, -0.73, -0.92, 0, -1.12, -0.09, -1.36, 0.07, -0.6],
+  setPopL: [1.23, 0.73, 0.92, 0, 0.5, 0.09, -0.62, -0.07, 0.6],
+  setPopR: [1.23, -0.73, -0.92, 0, -0.5, -0.09, -0.62, 0.07, -0.6],
+  bowL: [0, -1.37, -0.17, 1.4, 0, 0, -1.09, 0, 0.4],
+  bowR: [0.67, -0.5, -0.67, 0.09, -0.84, -0.1, -0.7, 0.5, -0.41],
+  swingR: [0.03, 1.17, -0.06, -1.19, -0.07, -0.15, -0.44, -0.29, -0.5],
+  swingPullL: [0.15, -0.65, -0.88, -0.12, -1.31, -0.15, -0.83, -0.5, -0.5],
+};
+
+function blendArm(a, b, t) {
+  const out = new Array(9);
+  for (let i = 0; i < 9; i++) out[i] = a[i] + (b[i] - a[i]) * t;
+  return out;
+}
+
 function createTagSprite(text, bgHex = '#0f172a') {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -334,6 +367,19 @@ export class CharacterMesh {
     this.vrm.scene.position.y += FLOOR_SURFACE_Y;
     this.bodyGroup.add(vrm.scene);
 
+    // Measure real (scaled) thigh & shin lengths so crouch hip-drop keeps the soles exactly on the floor
+    this.root.updateMatrixWorld(true);
+    {
+      const hr = vrm.humanoid;
+      const pUp = hr?.getRawBoneNode('leftUpperLeg')?.getWorldPosition(new THREE.Vector3());
+      const pLo = hr?.getRawBoneNode('leftLowerLeg')?.getWorldPosition(new THREE.Vector3());
+      const pFt = hr?.getRawBoneNode('leftFoot')?.getWorldPosition(new THREE.Vector3());
+      if (pUp && pLo && pFt) {
+        this.legThigh = pUp.distanceTo(pLo);
+        this.legShin = pLo.distanceTo(pFt);
+      }
+    }
+
     // Collect Face meshes with morph targets for open-eye safeguard
     this.faceMeshes = [];
     vrm.scene.traverse((obj) => {
@@ -504,9 +550,30 @@ export class CharacterMesh {
     tex.needsUpdate = true;
   }
 
+  /**
+   * Exact vertical drop of the hips for a given thigh/knee flexion so both shoe soles stay planted on the floor
+   * (thigh.x < 0 = thigh forward, knee.x > 0 = knee flexion).
+   */
+  _legDrop(thighX, kneeX) {
+    const T = this.legThigh || 0.4;
+    const S = this.legShin || 0.46;
+    const t = -thighX;
+    const net = kneeX + thighX;
+    return Math.max(0, T + S - (T * Math.cos(t) + S * Math.cos(net)));
+  }
+
+  /** Knee flexion that gives the same hip drop for a given thigh angle (keeps the back foot on the floor in a lunge). */
+  _kneeForDrop(thighX, drop) {
+    const T = this.legThigh || 0.4;
+    const S = this.legShin || 0.46;
+    const c = THREE.MathUtils.clamp((T + S - drop - T * Math.cos(-thighX)) / S, -1, 1);
+    return Math.acos(c) - thighX;
+  }
+
   triggerPose(pose, duration = 0.45) {
     this.pose = pose;
     this.poseTimer = duration;
+    this.poseDuration = duration;
   }
 
   update(dt, pos, facingYaw, speed, isAirborne, time, lookTargetPos = null) {
@@ -524,6 +591,11 @@ export class CharacterMesh {
       this.poseTimer -= dt;
       if (this.poseTimer <= 0) this.pose = 'idle';
     }
+    // Normalized progress (0 → 1) of the current timed action (drives bump thrust / set pop)
+    const pp =
+      this.poseDuration > 0 && this.poseTimer > 0
+        ? THREE.MathUtils.clamp(1 - this.poseTimer / this.poseDuration, 0, 1)
+        : 0;
 
     if (!this.vrm) return;
 
@@ -630,10 +702,65 @@ export class CharacterMesh {
     let rFootZ = THREE.MathUtils.lerp(baseStanceZ * 0.86, 0.025, moveFactor);
     let bodyX = weightShift * shiftAmp;
     let bodyY = THREE.MathUtils.lerp(
-      (isFemale ? -0.060 : -0.078) + breath * 0.008,
+      -this._legDrop(baseThighX, baseKneeX) + breath * 0.008,
       -0.025 + Math.abs(stride) * 0.04,
       moveFactor
     );
+    let lHandY = 0;
+    let lHandZ = 0;
+    let rHandY = 0;
+    let rHandZ = 0;
+
+    // Pose helpers: write a verified 9-value arm array into the working target variables
+    const setArmL = (a) => {
+      lArmX = a[0];
+      lArmY = a[1];
+      lArmZ = a[2];
+      lElbowX = a[3];
+      lElbowY = a[4];
+      lElbowZ = a[5];
+      lHandX = a[6];
+      lHandY = a[7];
+      lHandZ = a[8];
+    };
+    const setArmR = (a) => {
+      rArmX = a[0];
+      rArmY = a[1];
+      rArmZ = a[2];
+      rElbowX = a[3];
+      rElbowY = a[4];
+      rElbowZ = a[5];
+      rHandX = a[6];
+      rHandY = a[7];
+      rHandZ = a[8];
+    };
+    // Airborne bow-and-arrow (shared by 'spike_charge' and the generic airborne fallback)
+    const applyBowPose = () => {
+      spineX = -0.22;
+      chestX = -0.18;
+      spineY = -0.3;
+      spineZ = 0.03;
+      headX = -0.1;
+      headY = 0.25;
+      setArmL(ARM_POSES.bowL);
+      setArmR(ARM_POSES.bowR);
+      lLegX = 0.22;
+      rLegX = 0.16;
+      lLegY = 0;
+      rLegY = 0;
+      lLegZ = 0.07;
+      rLegZ = -0.07;
+      lKneeX = 1.0;
+      rKneeX = 0.95;
+      lFootX = 0.3;
+      rFootX = 0.3;
+      lFootY = 0;
+      rFootY = 0;
+      lFootZ = 0;
+      rFootZ = 0;
+      bodyX = 0;
+      bodyY = 0;
+    };
 
     if (this.pose === 'title_hero' || this.pose === 'warmup_dribble' || this.pose === 'warmup_stretch') {
       // === STATE 1: TITLE / CHARACTER SELECT HEROIC STAR POSE (Upright, proud, arms lowered 72-75 deg!) ===
@@ -745,64 +872,35 @@ export class CharacterMesh {
       bodyX = 0;
       bodyY = -0.36;
     } else if (this.pose === 'spike_charge') {
-      // === STATE 3A (HIGHEST IN-MATCH PRIORITY): AIRBORNE 140° BOW-AND-ARROW COCK (空中拉弓蓄力!) ===
-      // Verified 3D coords: Left wrist high-forward (+0.35, 1.77, +0.25) pointing at ball,
-      // Right elbow high-back (-0.27, 1.53, -0.17) & Right wrist behind head (-0.14, 1.64, -0.35)!
-      spineX = -0.22;
-      chestX = -0.18;
-      spineY = -0.34;
-      spineZ = 0.06;
-      headX = -0.14;
-      headY = 0.28;
-      lArmZ = 0.86;
-      lArmY = -0.78;
-      lArmX = 0;
-      lElbowY = -0.18;
-      lElbowX = 0;
-      lElbowZ = 0;
-      rArmZ = -0.92; // ~142 deg up from hanging!
-      rArmY = -0.68; // Drawn back behind head!
-      rArmX = -0.45;
-      rElbowY = -0.95;
-      rElbowZ = -0.55;
-      rElbowX = 0;
-      lLegX = 0.28;
-      rLegX = 0.22;
-      lLegZ = 0.07;
-      rLegZ = -0.07;
-      lKneeX = 1.18;
-      rKneeX = 1.08;
-      lFootX = 0.36;
-      rFootX = 0.36;
-      bodyX = 0;
-      bodyY = 0;
+      // === STATE 3A (HIGHEST IN-MATCH PRIORITY): AIRBORNE BOW-AND-ARROW (空中反弓拉弓蓄力!) ===
+      // Verified FK: torso arched back ~23deg + coiled right; LEFT guide arm straight, 80deg forward-up (bone space)
+      // pointing at the ball with open palm; RIGHT arm elbow high above shoulder & drawn behind the head,
+      // forearm cocked back; knees hooked backward.
+      applyBowPose();
     } else if (this.pose === 'spike_swing' || this.pose === 'spike') {
-      // === STATE 3B (HIGHEST IN-MATCH PRIORITY): EXPLOSIVE SPIKE SNAP-DOWN FOLLOW-THROUGH! ===
-      // Verified 3D coords: Right arm whips forward-downward to (-0.31, 1.19, +0.41) with torso pike!
-      spineX = 0.32;
+      // === STATE 3B (HIGHEST IN-MATCH PRIORITY): EXPLOSIVE SPIKE SNAP-DOWN ===
+      // Torso crunches forward (pike), RIGHT arm whips from behind the head forward-down,
+      // LEFT arm pulls to the ribs to drive torso rotation.
+      spineX = 0.30;
       chestX = 0.22;
       spineY = 0.28;
-      spineZ = -0.07;
-      headX = -0.18;
-      headY = -0.22;
-      lArmZ = -1.24; // Left arm pulled tightly down to ribs for torque!
-      lArmY = -0.18;
-      lArmX = 0.15;
-      lElbowY = -1.10;
-      rArmZ = 0.45; // Right arm slashes forward-downward!
-      rArmY = 1.15;
-      rArmX = 0;
-      rElbowY = 0.12;
-      rElbowZ = 0;
-      rHandX = 0.25;
+      spineZ = -0.05;
+      headX = -0.15;
+      headY = -0.20;
+      setArmL(ARM_POSES.swingPullL);
+      setArmR(ARM_POSES.swingR);
       lLegX = -0.30;
       rLegX = -0.24;
+      lLegY = 0;
+      rLegY = 0;
       lLegZ = 0.07;
       rLegZ = -0.07;
       lKneeX = 0.40;
       rKneeX = 0.34;
       lFootX = 0.25;
       rFootX = 0.25;
+      lFootZ = 0;
+      rFootZ = 0;
       bodyX = 0;
       bodyY = 0;
     } else if (this.pose === 'block') {
@@ -850,74 +948,68 @@ export class CharacterMesh {
       bodyX = 0;
       bodyY = -0.36;
     } else if (this.pose === 'set') {
-      // === STATE 4C: OVERHEAD SET ===
-      spineX = 0.06;
-      chestX = 0.04;
+      // === STATE 4C: OVERHEAD SET (高手舉球) — staggered lunge, forehead triangle hands, spring-up wrist snap ===
+      const pop = THREE.MathUtils.clamp((pp - 0.38) / 0.34, 0, 1);
+      const popS = isAirborne ? 1 : pop * pop * (3 - 2 * pop);
+      spineX = THREE.MathUtils.lerp(0.08, 0.03, popS);
+      chestX = THREE.MathUtils.lerp(0.06, 0.02, popS);
+      spineY = 0;
       spineZ = 0;
-      headX = -0.24;
-      lArmZ = 0.68;
-      rArmZ = -0.68;
-      lArmY = -0.72;
-      rArmY = 0.72;
-      lArmX = 0;
-      rArmX = 0;
-      lElbowY = -0.85;
-      rElbowY = 0.85;
-      lLegZ = 0.09;
-      rLegZ = -0.09;
+      headX = -0.20;
+      // Hands ~15cm above & in front of forehead; thumbs/index form the triangle; wrist cocked back then snaps up
+      setArmL(blendArm(ARM_POSES.setL, ARM_POSES.setPopL, popS));
+      setArmR(blendArm(ARM_POSES.setR, ARM_POSES.setPopR, popS));
+      // Lunge: left foot forward, right foot back; legs spring straight as the ball is released
+      const frontThigh = THREE.MathUtils.lerp(-0.50, -0.22, popS);
+      const frontKnee = THREE.MathUtils.lerp(0.80, 0.30, popS);
+      const backThigh = THREE.MathUtils.lerp(0.10, 0.04, popS);
+      const drop = isAirborne ? 0 : this._legDrop(frontThigh, frontKnee);
+      const backKnee = isAirborne ? 0.30 : this._kneeForDrop(backThigh, drop);
+      lLegX = frontThigh;
+      lKneeX = frontKnee;
+      lFootX = -(frontThigh + frontKnee);
+      rLegX = backThigh;
+      rKneeX = backKnee;
+      rFootX = -(backThigh + backKnee);
+      lLegY = 0;
+      rLegY = 0;
+      lLegZ = 0.05;
+      rLegZ = -0.05;
+      lFootZ = 0;
+      rFootZ = 0;
       bodyX = 0;
-      bodyY = isAirborne ? 0 : -0.04;
+      bodyY = -drop;
     } else if (this.pose === 'bump') {
-      // === STATE 4D: UNDERHAND DIG / BUMP ===
-      spineX = 0.22;
-      chestX = 0.16;
+      // === STATE 4D: UNDERHAND BUMP (低手墊球) — deep squat, straight forearm platform, upward leg thrust ===
+      const th = THREE.MathUtils.clamp((pp - 0.30) / 0.45, 0, 1);
+      const thrust = th * th * (3 - 2 * th);
+      const thigh = THREE.MathUtils.lerp(-0.59, -0.18, thrust);
+      const knee = THREE.MathUtils.lerp(0.79, 0.26, thrust);
+      spineX = THREE.MathUtils.lerp(0.30, 0.18, thrust);
+      chestX = THREE.MathUtils.lerp(0.20, 0.12, thrust);
+      spineY = 0;
       spineZ = 0;
       headX = -0.28;
-      lArmZ = -0.82;
-      rArmZ = 0.82;
-      lArmY = -0.95;
-      rArmY = 0.95;
-      lArmX = 0;
-      rArmX = 0;
-      lElbowY = -0.12;
-      rElbowY = 0.12;
-      lHandX = 2.6;
-      rHandX = 2.6;
-      lLegX = -0.44;
-      rLegX = -0.44;
-      lLegZ = 0.13;
-      rLegZ = -0.13;
-      lKneeX = 0.82;
-      rKneeX = 0.82;
-      lFootX = -0.32;
-      rFootX = -0.32;
-      lFootZ = -0.11;
-      rFootZ = 0.11;
+      // Both arms straight (lowerArm bend = 0), upper arms ~47deg forward & squeezed inward, wrists crossed in front
+      setArmL(blendArm(ARM_POSES.bumpL, ARM_POSES.bumpLiftL, thrust));
+      setArmR(blendArm(ARM_POSES.bumpR, ARM_POSES.bumpLiftR, thrust));
+      lLegX = thigh;
+      rLegX = thigh;
+      lKneeX = knee;
+      rKneeX = knee;
+      lFootX = -(thigh + knee);
+      rFootX = -(thigh + knee);
+      lLegY = 0;
+      rLegY = 0;
+      lLegZ = 0.07;
+      rLegZ = -0.07;
+      lFootZ = 0;
+      rFootZ = 0;
       bodyX = 0;
-      bodyY = -0.12;
+      bodyY = isAirborne ? 0 : -this._legDrop(thigh, knee);
     } else if (isAirborne) {
-      // === AUTO AIRBORNE FALLBACK: Bow-and-Arrow Athletic Air Form ===
-      spineX = -0.18;
-      chestX = -0.14;
-      spineY = -0.26;
-      headX = -0.12;
-      lArmZ = 0.80;
-      lArmY = -0.72;
-      lArmX = 0;
-      lElbowY = -0.18;
-      rArmZ = -0.88;
-      rArmY = -0.58;
-      rArmX = -0.38;
-      rElbowY = -0.85;
-      rElbowZ = -0.48;
-      lLegX = 0.22;
-      rLegX = 0.18;
-      lKneeX = 1.02;
-      rKneeX = 0.94;
-      lFootX = 0.30;
-      rFootX = 0.30;
-      bodyX = 0;
-      bodyY = 0;
+      // === AUTO AIRBORNE FALLBACK: any jump (before the swing click) = Bow-and-Arrow ===
+      applyBowPose();
     }
 
     // === 3D Head (`neck` + `head`) & VRM Eye (`vrm.lookAt`) Ball Tracking during Match ===
@@ -982,11 +1074,13 @@ export class CharacterMesh {
     }
     if (b.lHand) {
       b.lHand.rotation.x = THREE.MathUtils.lerp(b.lHand.rotation.x, lHandX, lerp);
-      b.lHand.rotation.z = THREE.MathUtils.lerp(b.lHand.rotation.z, 0, lerp);
+      b.lHand.rotation.y = THREE.MathUtils.lerp(b.lHand.rotation.y, lHandY, lerp);
+      b.lHand.rotation.z = THREE.MathUtils.lerp(b.lHand.rotation.z, lHandZ, lerp);
     }
     if (b.rHand) {
       b.rHand.rotation.x = THREE.MathUtils.lerp(b.rHand.rotation.x, rHandX, lerp);
-      b.rHand.rotation.z = THREE.MathUtils.lerp(b.rHand.rotation.z, 0, lerp);
+      b.rHand.rotation.y = THREE.MathUtils.lerp(b.rHand.rotation.y, rHandY, lerp);
+      b.rHand.rotation.z = THREE.MathUtils.lerp(b.rHand.rotation.z, rHandZ, lerp);
     }
 
     if (b.lUpperLeg) {

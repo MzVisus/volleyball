@@ -3,6 +3,31 @@ import { VRMUtils } from '@pixiv/three-vrm';
 import { characterModels, applyVrmMaterialStyling } from './CharacterModelLibrary.js';
 
 /**
+ * Forward-kinematics-verified FPS viewmodel arm poses (VRM 1.0 normalized bones, camera-space framing).
+ * Layout: [upper.x, upper.y, upper.z,  lower.x, lower.y, lower.z,  hand.x, hand.y, hand.z]
+ */
+const FPV = {
+  // Straight arms pressed together low-centre (bend 0°); forearm twist turns the flat inner forearm UP
+  bumpL: [-0.84, 0.87, -1.93, 0, 0, 0, -0.65, 0.3, -0.03],
+  bumpR: [-0.84, -0.87, 1.93, 0, 0, 0, -0.65, -0.3, 0.03],
+  // Overhead-set triangle: hands high at the upper-left / upper-right of the view
+  setL: [0.75, -0.27, 0.7, 1.42, 1.16, 0.15, -1.1, 0.28, 0.5],
+  setR: [1.49, -0.37, -0.65, 0.67, -1.18, 0.09, -1.11, -0.14, -0.5],
+  // Airborne bow: left straight arm pointing 80° forward-up at ball (-0.37, +0.11), right hand cocked high-right (+0.51, +0.51)
+  bowL: [0, -1.25, 0.31, -0.24, 0, 0, -0.24, 0, 0],
+  bowR: [-0.46, 0.65, -0.06, -0.1, 1.18, -0.1, -0.36, -0.53, -0.47],
+  // Snap-down: right arm whips straight across the centre reticle, left pulls down to the ribs
+  swingR: [-0.12, 1.82, 0.13, 0.75, -0.07, -0.1, -0.46, 0.02, -0.5],
+  pullL: [0.02, 0.25, -1.08, 0.55, -1.32, -0.15, -0.85, -0.5, -0.5],
+};
+
+function blendArm(a, b, t) {
+  const out = new Array(9);
+  for (let i = 0; i < 9; i++) out[i] = a[i] + (b[i] - a[i]) * t;
+  return out;
+}
+
+/**
  * Pure `@pixiv/three-vrm` First-Person Arms Viewmodel
  * - Instantiates the Hero's actual VRM model under Main Camera, hides Head/Face/Hair/Legs,
  *   and positions the shoulders cleanly behind/below the camera so ONLY the real VRoid Left & Right
@@ -317,150 +342,118 @@ export class FirstPersonRig {
         b.rUpperRaw.scale.setScalar(isHoldingServe ? 0.0001 : 1.0);
       }
 
-      // === Verified Camera-Space Viewmodel Framing (lowerArm.x = 0 ALWAYS -> ZERO elbow twist!) ===
-      // 1. STANDING IDLE (無跑動): Both forearms PARALLEL at waist height, PALMS 97% FLAT UP (hand.x = 3.05)!
-      //    Verified NDC: L(-0.33, -0.58) & R(+0.33, -0.58), palmCam = (0, +0.97, 0)!
-      // 2. RUNNING / SPRINTING (跑動時): 90° VERTICAL BLADE HANDS (hand.x = -1.57, palmCam = 99% inward!)
-      let lUpZ = THREE.MathUtils.lerp(-0.40 + swingSin * 0.24, -0.35, idlePalmUp);
-      let rUpZ = THREE.MathUtils.lerp(0.40 + swingSin * 0.24, 0.35, idlePalmUp);
-      let lUpY = THREE.MathUtils.lerp(-1.15 - swingSin * 0.34, -1.25, idlePalmUp);
-      let rUpY = THREE.MathUtils.lerp(1.15 - swingSin * 0.34, 1.25, idlePalmUp);
-      let lUpX = 0;
-      let rUpX = 0;
-      let lLowY = THREE.MathUtils.lerp(-0.35 - Math.max(0, swingSin) * 0.26, -0.22, idlePalmUp);
-      let rLowY = THREE.MathUtils.lerp(0.35 + Math.max(0, -swingSin) * 0.26, 0.22, idlePalmUp);
-      let lLowZ = THREE.MathUtils.lerp(0.16, 0.14, idlePalmUp);
-      let rLowZ = THREE.MathUtils.lerp(-0.16, -0.14, idlePalmUp);
-      let lLowX = 0;
-      let rLowX = 0;
-      // Clean wrist/palm twist ONLY on hand bone: Standing = Palms Flat UP (-3.05), Running = 90° Blade Hand (-1.57)!
-      let lHandX = THREE.MathUtils.lerp(-1.57, -3.05, idlePalmUp);
-      let rHandX = THREE.MathUtils.lerp(-1.57, -3.05, idlePalmUp);
-      let lHandZ = 0;
-      let rHandZ = 0;
+      // === Forward-kinematics-verified viewmodel poses (arrays: upper xyz | lower xyz | hand xyz) ===
+      // IDLE   : forearms parallel at waist, palms flat UP (hand.x = -3.05).
+      // RUN    : 90deg vertical blade hands (hand.x = -1.57) with alternating sprinter pump.
+      // BUMP   : both arms STRAIGHT & pressed together low-centre, forearms form the tilted platform (follows mouse).
+      // SET    : both hands raised to the upper-left / upper-right of the screen in an overhead-set triangle.
+      // BOW    : airborne - LEFT hand points forward-up at the ball, RIGHT hand cocked high behind the head.
+      // SWING  : RIGHT hand whips from behind the head straight across the centre reticle.
+      let L = [
+        0,
+        THREE.MathUtils.lerp(-1.15 - swingSin * 0.34, -1.25, idlePalmUp),
+        THREE.MathUtils.lerp(-0.4 + swingSin * 0.24, -0.35, idlePalmUp),
+        0,
+        THREE.MathUtils.lerp(-0.35 - Math.max(0, swingSin) * 0.26, -0.22, idlePalmUp),
+        THREE.MathUtils.lerp(0.16, 0.14, idlePalmUp),
+        THREE.MathUtils.lerp(-1.57, -3.05, idlePalmUp),
+        0,
+        0,
+      ];
+      let R = [
+        0,
+        THREE.MathUtils.lerp(1.15 - swingSin * 0.34, 1.25, idlePalmUp),
+        THREE.MathUtils.lerp(0.4 + swingSin * 0.24, 0.35, idlePalmUp),
+        0,
+        THREE.MathUtils.lerp(0.35 + Math.max(0, -swingSin) * 0.26, 0.22, idlePalmUp),
+        THREE.MathUtils.lerp(-0.16, -0.14, idlePalmUp),
+        THREE.MathUtils.lerp(-1.57, -3.05, idlePalmUp),
+        0,
+        0,
+      ];
+      let bumpMode = false;
 
       if (isHoldingServe) {
         // Single Left Hand clearly extended forward-left, palm flat UP cradling the volleyball!
-        lUpZ = -0.24 - tossCharge * 0.14;
-        lUpY = -1.34;
-        lLowY = -0.16;
-        lLowZ = 0.14;
-        lHandX = -3.08; // Palm 100% flat UP!
-        lHandZ = 0.04;
+        L[2] = -0.24 - tossCharge * 0.14;
+        L[1] = -1.34;
+        L[4] = -0.16;
+        L[5] = 0.14;
+        L[6] = -3.08;
+        L[8] = 0.04;
       } else if (isBlocking) {
         // Twin straight arms & open hands thrust clearly UP in front of view!
-        lUpZ = 0.56;
-        rUpZ = -0.56;
-        lUpY = -1.26;
-        rUpY = 1.26;
-        lLowY = -0.06;
-        rLowY = 0.06;
-        lLowZ = 0.08;
-        rLowZ = -0.08;
-        lHandX = -0.15;
-        rHandX = -0.15;
+        L = [0, -1.26, 0.56, 0, -0.06, 0.08, -0.15, 0, 0];
+        R = [0, 1.26, -0.56, 0, 0.06, -0.08, -0.15, 0, 0];
       } else if (isDiving) {
-        lUpZ = -0.08;
-        rUpZ = 0.08;
-        lUpY = -1.46;
-        rUpY = 1.46;
-        lLowY = -0.04;
-        rLowY = 0.04;
-        lLowZ = 0.06;
-        rLowZ = -0.06;
-        lHandX = -2.65;
-        rHandX = -2.65;
-      } else if (isReceiveReady || this.bumpAnim > 0) {
-        // Both forearms sweep INWARD & UPWARD right toward the center reticle as a clear bumping platform!
-        const lift = Math.sin(this.bumpAnim * Math.PI) * 0.42;
-        lUpZ = -0.24 + lift;
-        rUpZ = 0.24 - lift;
-        lUpY = -1.46 - lateralReach * 0.24;
-        rUpY = 1.46 - lateralReach * 0.24;
-        lLowY = -0.10;
-        rLowY = 0.10;
-        lLowZ = 0.10 + lift * 0.25;
-        rLowZ = -0.10 - lift * 0.25;
-        lHandX = -2.85; // Palms/forearms flat UP as passing platform!
-        rHandX = -2.85;
+        L = [0, -1.46, -0.08, 0, -0.04, 0.06, -2.65, 0, 0];
+        R = [0, 1.46, 0.08, 0, 0.04, -0.06, -2.65, 0, 0];
       } else if (this.spikeAnim > 0) {
-        // === HIGHEST PRIORITY: EXPLOSIVE SPIKE SNAP-DOWN FROM BEHIND HEAD THROUGH CENTER RETICLE! ===
+        // === HIGHEST PRIORITY: bow -> explosive snap-down through the CENTER reticle ===
         const p = 1 - this.spikeAnim;
-        const across = Math.sin(Math.min(1, p * 1.25) * Math.PI);
-        rUpZ = THREE.MathUtils.lerp(-0.72, 0.44, p);
-        rUpY = THREE.MathUtils.lerp(0.86, 1.76, across) + this.wristSnapDir * 0.18;
-        rLowY = THREE.MathUtils.lerp(0.92, 0.08, Math.min(1, p * 1.6));
-        rLowZ = THREE.MathUtils.lerp(-0.18, 0.14, p);
-        rHandX = 0.18;
-        // Left balancing arm pulls sharply down toward ribs for realistic mid-air pike torque!
-        lUpZ = THREE.MathUtils.lerp(0.28, -0.52, Math.min(1, p * 1.4));
-        lUpY = THREE.MathUtils.lerp(-1.32, -0.92, Math.min(1, p * 1.4));
-        lLowY = -0.62;
-        lHandX = -1.2;
-      } else if (isAirborne) {
-        // === HIGHEST PRIORITY: AIRBORNE BOW-AND-ARROW COCK POSE (空中拉弓蓄力!) ===
-        // Verified NDC: Left guide hand (-0.32, +0.13) pointing at ball, Right cocked hand (+0.39, +0.45)!
-        lUpZ = 0.32;
-        lUpY = -1.32;
-        lLowY = -0.12;
-        lLowZ = 0.10;
-        lHandX = -0.25;
-
-        rUpZ = -0.68;
-        rUpY = 0.78;
-        rLowY = 0.92;
-        rLowZ = -0.10;
-        rHandX = 0;
+        const sR = THREE.MathUtils.smoothstep(p, 0.0, 0.62);
+        const sL = THREE.MathUtils.smoothstep(p, 0.0, 0.70);
+        R = blendArm(FPV.bowR, FPV.swingR, sR);
+        R[1] += this.wristSnapDir * 0.18 * sR;
+        L = blendArm(FPV.bowL, FPV.pullL, sL);
+      } else if (isAirborne && this.setAnim <= 0) {
+        // === AIRBORNE BOW-AND-ARROW: left hand points forward-up at ball, right hand cocked behind head ===
+        L = FPV.bowL.slice();
+        R = FPV.bowR.slice();
+      } else if (this.setAnim > 0) {
+        // Overhead set: hands rise to the upper-left / upper-right forming the triangle, wrists snap up
+        const s = THREE.MathUtils.clamp(Math.sin(this.setAnim * Math.PI) * 1.25, 0, 1);
+        L = blendArm(L, FPV.setL, s);
+        R = blendArm(R, FPV.setR, s);
+        const snap = THREE.MathUtils.clamp((0.5 - this.setAnim) * 4, 0, 1) * s;
+        L[6] += 0.45 * snap;
+        R[6] += 0.45 * snap;
+      } else if (isReceiveReady || this.bumpAnim > 0) {
+        // === LOW BUMP: straight, pressed-together forearm platform low in the centre ===
+        bumpMode = true;
+        L = FPV.bumpL.slice();
+        R = FPV.bumpR.slice();
       } else if (this.tossAnim > 0) {
         const s = Math.sin(this.tossAnim * Math.PI);
-        lUpZ = THREE.MathUtils.lerp(lUpZ, 0.34, s);
-        lUpY = THREE.MathUtils.lerp(lUpY, -1.36, s);
-        lLowY = THREE.MathUtils.lerp(lLowY, -0.12, s);
-        lLowZ = THREE.MathUtils.lerp(lLowZ, 0.24, s);
-        lHandX = -3.05;
-      } else if (this.setAnim > 0) {
-        const s = Math.sin(this.setAnim * Math.PI);
-        lUpZ = THREE.MathUtils.lerp(lUpZ, 0.38, s);
-        rUpZ = THREE.MathUtils.lerp(rUpZ, -0.38, s);
-        lUpY = THREE.MathUtils.lerp(lUpY, -1.38, s);
-        rUpY = THREE.MathUtils.lerp(rUpY, 1.38, s);
-        lLowY = THREE.MathUtils.lerp(lLowY, -0.32, s);
-        rLowY = THREE.MathUtils.lerp(rLowY, 0.32, s);
-        lLowZ = THREE.MathUtils.lerp(lLowZ, 0.28, s);
-        rLowZ = THREE.MathUtils.lerp(rLowZ, -0.28, s);
-        lHandX = -1.85;
-        rHandX = -1.85;
+        L[2] = THREE.MathUtils.lerp(L[2], 0.34, s);
+        L[1] = THREE.MathUtils.lerp(L[1], -1.36, s);
+        L[4] = THREE.MathUtils.lerp(L[4], -0.12, s);
+        L[5] = THREE.MathUtils.lerp(L[5], 0.24, s);
+        L[6] = -3.05;
       }
 
+      // Platform follows the mouse sideways (yaw + platform roll tilt) + upward thrust when the ball is struck
+      const bumpLift = bumpMode ? Math.sin(this.bumpAnim * Math.PI) : 0;
+      const yawTarget = bumpMode ? -0.26 * lateralReach : 0;
+      const tiltTarget = bumpMode ? -0.18 * lateralReach : 0;
+      this.bumpYaw = THREE.MathUtils.lerp(this.bumpYaw || 0, yawTarget, Math.min(1, dt * 16));
+      this.bumpTilt = THREE.MathUtils.lerp(this.bumpTilt || 0, tiltTarget, Math.min(1, dt * 16));
+      this.vrm.scene.rotation.y = Math.PI + this.bumpYaw;
+      this.swayGroup.position.y += bumpLift * 0.06;
+      this.swayGroup.position.z -= bumpLift * 0.1;
+      this.swayGroup.rotation.x += bumpLift * 0.1;
+      this.swayGroup.rotation.z += this.bumpTilt;
+
       const lerp = Math.min(1, dt * 20);
-      if (b.lUpper) {
-        b.lUpper.rotation.x = THREE.MathUtils.lerp(b.lUpper.rotation.x, lUpX, lerp);
-        b.lUpper.rotation.y = THREE.MathUtils.lerp(b.lUpper.rotation.y, lUpY, lerp);
-        b.lUpper.rotation.z = THREE.MathUtils.lerp(b.lUpper.rotation.z, lUpZ, lerp);
-      }
-      if (b.rUpper) {
-        b.rUpper.rotation.x = THREE.MathUtils.lerp(b.rUpper.rotation.x, rUpX, lerp);
-        b.rUpper.rotation.y = THREE.MathUtils.lerp(b.rUpper.rotation.y, rUpY, lerp);
-        b.rUpper.rotation.z = THREE.MathUtils.lerp(b.rUpper.rotation.z, rUpZ, lerp);
-      }
-      if (b.lLower) {
-        b.lLower.rotation.x = THREE.MathUtils.lerp(b.lLower.rotation.x, lLowX, lerp);
-        b.lLower.rotation.y = THREE.MathUtils.lerp(b.lLower.rotation.y, lLowY, lerp);
-        b.lLower.rotation.z = THREE.MathUtils.lerp(b.lLower.rotation.z, lLowZ, lerp);
-      }
-      if (b.rLower) {
-        b.rLower.rotation.x = THREE.MathUtils.lerp(b.rLower.rotation.x, rLowX, lerp);
-        b.rLower.rotation.y = THREE.MathUtils.lerp(b.rLower.rotation.y, rLowY, lerp);
-        b.rLower.rotation.z = THREE.MathUtils.lerp(b.rLower.rotation.z, rLowZ, lerp);
-      }
-      if (b.lHand) {
-        b.lHand.rotation.x = THREE.MathUtils.lerp(b.lHand.rotation.x, lHandX, lerp);
-        b.lHand.rotation.z = THREE.MathUtils.lerp(b.lHand.rotation.z, lHandZ, lerp);
-      }
-      if (b.rHand) {
-        b.rHand.rotation.x = THREE.MathUtils.lerp(b.rHand.rotation.x, rHandX, lerp);
-        b.rHand.rotation.z = THREE.MathUtils.lerp(b.rHand.rotation.z, rHandZ, lerp);
-      }
+      const drive = (upper, lower, hand, a) => {
+        if (upper) {
+          upper.rotation.x = THREE.MathUtils.lerp(upper.rotation.x, a[0], lerp);
+          upper.rotation.y = THREE.MathUtils.lerp(upper.rotation.y, a[1], lerp);
+          upper.rotation.z = THREE.MathUtils.lerp(upper.rotation.z, a[2], lerp);
+        }
+        if (lower) {
+          lower.rotation.x = THREE.MathUtils.lerp(lower.rotation.x, a[3], lerp);
+          lower.rotation.y = THREE.MathUtils.lerp(lower.rotation.y, a[4], lerp);
+          lower.rotation.z = THREE.MathUtils.lerp(lower.rotation.z, a[5], lerp);
+        }
+        if (hand) {
+          hand.rotation.x = THREE.MathUtils.lerp(hand.rotation.x, a[6], lerp);
+          hand.rotation.y = THREE.MathUtils.lerp(hand.rotation.y, a[7], lerp);
+          hand.rotation.z = THREE.MathUtils.lerp(hand.rotation.z, a[8], lerp);
+        }
+      };
+      drive(b.lUpper, b.lLower, b.lHand, L);
+      drive(b.rUpper, b.rLower, b.rHand, R);
 
       this.vrm.update(dt);
     }
