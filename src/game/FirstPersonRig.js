@@ -1,13 +1,17 @@
 import * as THREE from 'three';
 import { VRMUtils } from '@pixiv/three-vrm';
-import { characterModels } from './CharacterModelLibrary.js';
+import { characterModels, applyVrmMaterialStyling } from './CharacterModelLibrary.js';
 
 /**
- * Pure `@pixiv/three-vrm` First-Person Arms Viewmodel (ZERO Procedural Geometric Cylinder/Sphere Arms!)
- * - Instantiates the Hero's actual imported `.vrm` model under the Main Camera, hides Head/Face/Hair/Legs,
- *   and drives Left/Right UpperArm, LowerArm, and Hand VRM Humanoid bones!
- * - Preserves living camera look sway, breathing micro-motion, sprint arm swing, serve hold palm ball locking,
- *   and white anime wind-pressure slash arcs!
+ * Pure `@pixiv/three-vrm` First-Person Arms Viewmodel
+ * - Instantiates the Hero's actual VRM model under Main Camera, hides Head/Face/Hair/Legs,
+ *   and positions the shoulders cleanly behind/below the camera so ONLY the real VRoid Left & Right
+ *   Forearms & Hands appear at the bottom-left & bottom-right edges in Low Ready Stance!
+ * - Drives exact VRM 1.0 Normalized Humanoid Arm/Hand Bones for:
+ *   * Standing Idle (Both Palms UP waiting for ball!)
+ *   * Running / Sprinting (Alternating 90° vertical sprinter blade arm swing!)
+ *   * Serve Hold (Single left palm UP with ball physically locked onto hand; right arm hidden!)
+ *   * Explosive Spike / Bump / Set / Block / Dive animations + White Wind-Pressure Slash Arcs!
  */
 export class FirstPersonRig {
   constructor(camera) {
@@ -21,6 +25,8 @@ export class FirstPersonRig {
     this.animState = 'IDLE';
     this.heroGender = 'male';
     this.jerseyMainHex = '#f97316';
+    this.jerseyAccentHex = '#0f172a';
+    this.customSkinTint = null;
     this.vrm = null;
     this.bones = {};
     this._loadSerial = 0;
@@ -86,7 +92,12 @@ export class FirstPersonRig {
       return;
     }
 
-    const vrm = await characterModels.createFpvArmsVrm(this.heroGender, this.jerseyMainHex);
+    const vrm = await characterModels.createFpvArmsVrm(
+      this.heroGender,
+      this.jerseyMainHex,
+      this.jerseyAccentHex,
+      this.customSkinTint
+    );
     if (serial !== this._loadSerial) {
       if (vrm) VRMUtils.deepDispose(vrm.scene);
       return;
@@ -103,7 +114,9 @@ export class FirstPersonRig {
       rUpper: h?.getNormalizedBoneNode('rightUpperArm'),
       rLower: h?.getNormalizedBoneNode('rightLowerArm'),
       rHand: h?.getNormalizedBoneNode('rightHand'),
+      rUpperRaw: h?.getRawBoneNode('rightUpperArm'),
     };
+    this.vrm.update(0.016);
   }
 
   setHeroGender(gender = 'male') {
@@ -114,34 +127,54 @@ export class FirstPersonRig {
   }
 
   setHeroAppearance(profile = {}) {
-    let needsReload = false;
+    let genderChanged = false;
+    let colorChanged = false;
     if (profile.jerseyMain && profile.jerseyMain !== this.jerseyMainHex) {
       this.jerseyMainHex = profile.jerseyMain;
-      needsReload = true;
+      colorChanged = true;
+    }
+    if (profile.jerseyAccent && profile.jerseyAccent !== this.jerseyAccentHex) {
+      this.jerseyAccentHex = profile.jerseyAccent;
+      colorChanged = true;
+    }
+    if (profile.customSkinTint !== undefined && profile.customSkinTint !== this.customSkinTint) {
+      this.customSkinTint = profile.customSkinTint;
+      colorChanged = true;
     }
     if (profile.gender && profile.gender !== this.heroGender) {
       this.heroGender = profile.gender === 'female' ? 'female' : 'male';
-      needsReload = true;
+      genderChanged = true;
     }
-    if (needsReload) this._reloadHeroVrmArms();
+    if (genderChanged || !this.vrm) {
+      this._reloadHeroVrmArms();
+    } else if (colorChanged && this.vrm) {
+      applyVrmMaterialStyling(this.vrm, {
+        team: 'player',
+        customPalette: {
+          main: this.jerseyMainHex,
+          accent: this.jerseyAccentHex,
+          shorts: '#0f172a',
+        },
+        customSkinTint: this.customSkinTint,
+      });
+    }
   }
 
   triggerExertion() {
-    // Reserved hook for future VRM shader exertion parameters
+    // Exertion feedback handled smoothly via recoil & slash VFX
   }
 
   /**
-   * Returns exact world position directly on top of the VRM Hero's left hand for Serve Hold!
+   * Returns exact world position sitting directly ON TOP of the VRM Hero's left palm during Serve Hold!
    */
-  getServeHandBallPosition(out = new THREE.Vector3(), ballRadius = 0.105) {
+  getServeHandBallPosition(out = new THREE.Vector3(), ballRadius = 0.125) {
     this.camera.updateMatrixWorld(true);
     if (this.bones.lHand) {
       this.bones.lHand.updateMatrixWorld(true);
       this.bones.lHand.getWorldPosition(out);
-      out.y += ballRadius + 0.025;
+      out.y += ballRadius + 0.02;
       return out;
     }
-    // Fallback camera-relative anchor if VRM is not yet loaded
     out.set(-0.16, -0.26, -0.56);
     this.camera.localToWorld(out);
     return out;
@@ -240,10 +273,11 @@ export class FirstPersonRig {
     this.swayRot.z = THREE.MathUtils.lerp(this.swayRot.z, targetRotZ, swayLerp);
 
     const breathWave = Math.sin(time * 2.1);
-    this.swayGroup.position.set(this.swayPos.x, this.swayPos.y + breathWave * 0.006, 0);
+    const recoilZ = this.recoilJolt * 0.09;
+    this.swayGroup.position.set(this.swayPos.x, this.swayPos.y + breathWave * 0.006, recoilZ);
     this.swayGroup.rotation.set(breathWave * 0.01, this.swayRot.y, this.swayRot.z);
 
-    // 2. Athletic Stride Arm Swing
+    // 2. Athletic Alternating Sprint Arm Swing Phase
     const effectiveMove = isServeTossPhase && !isAirborne ? Math.max(moveSpeedRatio, 0.58) : moveSpeedRatio;
     const isMoving = effectiveMove > 0.06 && !isAirborne && !isDiving && !isBlocking && !isHoldingServe;
     this.strideBlend = THREE.MathUtils.lerp(this.strideBlend, isMoving ? effectiveMove : 0, Math.min(1, dt * 10));
@@ -251,75 +285,112 @@ export class FirstPersonRig {
     if (this.strideBlend > 0.02) this.stridePhase += dt * strideFreq;
     const swingSin = Math.sin(this.stridePhase) * this.strideBlend;
 
-    // 3. Drive VRM Humanoid Arm Bones!
+    // 3. Drive VRM 1.0 Normalized Humanoid Arm Bones in Low Ready Stance (ZERO center reticle occlusion!)
     if (this.vrm) {
       const b = this.bones;
       const isReceiveReady = isCrouching || isHoldingReceive || (isRightMouseDown && !isAirborne && !isHoldingServe);
       const idlePalmUp = 1.0 - THREE.MathUtils.clamp(this.strideBlend * 2.2, 0, 1);
 
-      let lUpX = -0.35 + swingSin * 0.48;
-      let rUpX = -0.35 - swingSin * 0.48;
-      let lUpZ = -0.92;
-      let rUpZ = 0.92;
-      let lLowY = -0.95 - Math.max(0, swingSin) * 0.28;
-      let rLowY = 0.95 + Math.max(0, -swingSin) * 0.28;
-      let lHandZ = THREE.MathUtils.lerp(0.0, 0.75, idlePalmUp);
-      let rHandZ = THREE.MathUtils.lerp(0.0, -0.75, idlePalmUp);
+      // Hide Right Arm completely while holding the serve ball!
+      if (b.rUpperRaw) {
+        b.rUpperRaw.scale.setScalar(isHoldingServe ? 0.0001 : 1.0);
+      }
 
-      // Hide Right Arm while holding serve ball!
-      if (b.rUpper) b.rUpper.scale.setScalar(isHoldingServe ? 0.0001 : 1.0);
+      // Default Low Side Ready Stance:
+      // Arms angled down & out toward screen lower corners; elbows bent ~105°;
+      // Standing Idle: palms rotated UP (supinated); Running: 90° vertical blade alternating swing!
+      let lUpZ = -1.04;
+      let rUpZ = 1.04;
+      let lUpY = -0.34 - swingSin * 0.58;
+      let rUpY = 0.34 - swingSin * 0.58;
+      let lUpX = 0.16;
+      let rUpX = 0.16;
+      let lLowY = -1.16 - Math.max(0, swingSin) * 0.28;
+      let rLowY = 1.16 + Math.max(0, -swingSin) * 0.28;
+      // Forearm/Hand twist around arm X-axis: Standing = Palm UP (+1.45/-1.45), Running = 90° inward blade (+0.15/-0.15)
+      let lLowX = THREE.MathUtils.lerp(0.15, 1.48, idlePalmUp);
+      let rLowX = THREE.MathUtils.lerp(-0.15, -1.48, idlePalmUp);
+      let lHandZ = 0;
+      let rHandZ = 0;
 
       if (isHoldingServe) {
-        lUpX = -0.82 + tossCharge * 0.22;
-        lUpZ = -0.45;
-        lLowY = -0.35;
-        lHandZ = 1.15;
+        // Single Left Hand outstretched forward, palm flat UP cradling the volleyball!
+        lUpZ = -0.62 - tossCharge * 0.16;
+        lUpY = -0.96;
+        lUpX = 0.08;
+        lLowY = -0.34;
+        lLowX = 1.52; // Palm flat UP!
+        lHandZ = 0.12;
       } else if (isBlocking) {
-        lUpZ = 1.28;
-        rUpZ = -1.28;
-        lUpX = -0.35;
-        rUpX = -0.35;
+        // Twin straight arms & open hands skyward!
+        lUpZ = 1.24;
+        rUpZ = -1.24;
+        lUpY = -0.45;
+        rUpY = 0.45;
         lLowY = -0.08;
         rLowY = 0.08;
+        lLowX = 0;
+        rLowX = 0;
       } else if (isDiving) {
-        lUpX = -1.55;
-        rUpX = -1.55;
-        lUpZ = -0.35;
-        rUpZ = 0.35;
-        lLowY = -0.05;
-        rLowY = 0.05;
+        lUpZ = -0.48;
+        rUpZ = 0.48;
+        lUpY = -1.25;
+        rUpY = 1.25;
+        lLowY = -0.06;
+        rLowY = 0.06;
+        lLowX = 0.8;
+        rLowX = -0.8;
       } else if (isReceiveReady || this.bumpAnim > 0) {
-        const lift = Math.sin(this.bumpAnim * Math.PI) * 0.52;
-        lUpX = -0.95 - lift;
-        rUpX = -0.95 - lift;
-        lUpZ = -0.58 + lateralReach * 0.25;
-        rUpZ = 0.58 + lateralReach * 0.25;
-        lLowY = -0.18;
-        rLowY = 0.18;
+        const lift = Math.sin(this.bumpAnim * Math.PI) * 0.48;
+        lUpZ = -0.68 + lift * 0.45;
+        rUpZ = 0.68 - lift * 0.45;
+        lUpY = -1.18 - lateralReach * 0.28;
+        rUpY = 1.18 - lateralReach * 0.28;
+        lLowY = -0.14;
+        rLowY = 0.14;
+        lLowX = 1.25; // Forearms flat up as passing platform!
+        rLowX = -1.25;
       } else if (this.spikeAnim > 0) {
         const p = 1 - this.spikeAnim;
-        rUpZ = THREE.MathUtils.lerp(-1.25, 0.55, p);
-        rUpX = THREE.MathUtils.lerp(-0.45, -1.65, Math.sin(p * Math.PI));
+        rUpZ = THREE.MathUtils.lerp(-1.18, 0.42, p);
+        rUpY = THREE.MathUtils.lerp(0.38, 1.38, Math.sin(p * Math.PI));
         rLowY = THREE.MathUtils.lerp(1.15, 0.08, Math.min(1, p * 1.6));
+        rLowX = -0.2;
+      } else if (this.tossAnim > 0) {
+        const s = Math.sin(this.tossAnim * Math.PI);
+        lUpZ = THREE.MathUtils.lerp(lUpZ, 0.12, s);
+        lUpY = THREE.MathUtils.lerp(lUpY, -1.05, s);
+        lLowY = THREE.MathUtils.lerp(lLowY, -0.25, s);
+        lLowX = 1.48;
       } else if (this.setAnim > 0) {
         const s = Math.sin(this.setAnim * Math.PI);
-        lUpZ = THREE.MathUtils.lerp(lUpZ, 0.78, s);
-        rUpZ = THREE.MathUtils.lerp(rUpZ, -0.78, s);
-        lUpX = THREE.MathUtils.lerp(lUpX, -1.15, s);
-        rUpX = THREE.MathUtils.lerp(rUpX, -1.15, s);
+        lUpZ = THREE.MathUtils.lerp(lUpZ, 0.72, s);
+        rUpZ = THREE.MathUtils.lerp(rUpZ, -0.72, s);
+        lUpY = THREE.MathUtils.lerp(lUpY, -0.85, s);
+        rUpY = THREE.MathUtils.lerp(rUpY, 0.85, s);
+        lLowY = THREE.MathUtils.lerp(lLowY, -0.75, s);
+        rLowY = THREE.MathUtils.lerp(rLowY, 0.75, s);
       }
 
       const lerp = Math.min(1, dt * 18);
       if (b.lUpper) {
         b.lUpper.rotation.x = THREE.MathUtils.lerp(b.lUpper.rotation.x, lUpX, lerp);
+        b.lUpper.rotation.y = THREE.MathUtils.lerp(b.lUpper.rotation.y, lUpY, lerp);
         b.lUpper.rotation.z = THREE.MathUtils.lerp(b.lUpper.rotation.z, lUpZ, lerp);
       }
       if (b.rUpper) {
         b.rUpper.rotation.x = THREE.MathUtils.lerp(b.rUpper.rotation.x, rUpX, lerp);
+        b.rUpper.rotation.y = THREE.MathUtils.lerp(b.rUpper.rotation.y, rUpY, lerp);
         b.rUpper.rotation.z = THREE.MathUtils.lerp(b.rUpper.rotation.z, rUpZ, lerp);
       }
-      if (b.lLower) b.lLower.rotation.y = THREE.MathUtils.lerp(b.lLower.rotation.y, lLowY, lerp);
-      if (b.rLower) b.rLower.rotation.y = THREE.MathUtils.lerp(b.rLower.rotation.y, rLowY, lerp);
+      if (b.lLower) {
+        b.lLower.rotation.x = THREE.MathUtils.lerp(b.lLower.rotation.x, lLowX, lerp);
+        b.lLower.rotation.y = THREE.MathUtils.lerp(b.lLower.rotation.y, lLowY, lerp);
+      }
+      if (b.rLower) {
+        b.rLower.rotation.x = THREE.MathUtils.lerp(b.rLower.rotation.x, rLowX, lerp);
+        b.rLower.rotation.y = THREE.MathUtils.lerp(b.rLower.rotation.y, rLowY, lerp);
+      }
       if (b.lHand) b.lHand.rotation.z = THREE.MathUtils.lerp(b.lHand.rotation.z, lHandZ, lerp);
       if (b.rHand) b.rHand.rotation.z = THREE.MathUtils.lerp(b.rHand.rotation.z, rHandZ, lerp);
 

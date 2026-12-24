@@ -3,15 +3,16 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 
 /**
- * CharacterModelLibrary — Pure Official `@pixiv/three-vrm` VRM Loader (ZERO Procedural Geometric Puppets!)
+ * CharacterModelLibrary — Pure `@pixiv/three-vrm` VRM 1.0 / 0.x Character & Proportion Engine
  *
- * - Uses Three.js `GLTFLoader` + official `@pixiv/three-vrm` `VRMLoaderPlugin` + `VRMUtils.rotateVRM0(vrm)`.
- * - Loads `public/models/male.vrm` and `public/models/female.vrm` (or filenames in `public/models/manifest.json`),
- *   and also supports 1-click local `.vrm` file loading directly in the browser!
- * - Caches each VRM's raw ArrayBuffer so every court player & FPV arms viewmodel parses into its own
- *   independent `VRM` instance (own Humanoid bones, ExpressionManager, SpringBone hair physics, and team jersey tint!).
- * - NEVER modifies or overwrites the VRM's original anime face, eyes, hair, skin, or body geometry.
- * - Reports explicit load errors (URL + HTTP status/reason) for on-screen red error banner — NEVER draws wooden puppets!
+ * - Loads `public/models/male.vrm` and `public/models/female.vrm` via official `VRMLoaderPlugin` + `VRMUtils.rotateVRM0`.
+ * - Sculpted VRM Humanoid Bone Proportion Tuning (with exact inverse child-bone compensation so head/hands/feet NEVER distort!):
+ *   * Male  (~1.85m): Broad V-taper shoulders (+9%) & upperChest (+9%), trim athletic spine waist, long powerful legs.
+ *   * Female (~1.72m): 8-head proportion (-3% head), slim hourglass spine waist (-10%), sculpted hips (+7–8%) &
+ *     upperChest (+8% S-curve depth), elongated slender legs (+5%).
+ * - Preserves 100% of original VRoid anime face, eyes, eyelashes, hair & body textures untouched;
+ *   tints ONLY clothing material slots (`Tops` & `Bottoms`) for Our Team (Orange-Black) vs Enemy Team (Blue-White),
+ *   plus optional non-destructive live tinting when player clicks Hair Color / Skin Tone swatches!
  */
 
 export const ANIME_HAIR_COLORS = [
@@ -185,6 +186,185 @@ function createVrmGltfLoader() {
   return loader;
 }
 
+/**
+ * Helper: Scale a VRM Raw Bone by (sx, sy, sz) AND inversely compensate its direct child bones
+ * so hands, feet, arms, and head NEVER stretch or distort!
+ */
+function scaleBoneWithCompensation(humanoid, boneName, sx, sy, sz, childNames = []) {
+  const bone = humanoid?.getRawBoneNode(boneName);
+  if (!bone) return;
+  bone.scale.set(bone.scale.x * sx, bone.scale.y * sy, bone.scale.z * sz);
+  for (const childName of childNames) {
+    const child = humanoid.getRawBoneNode(childName);
+    if (child) {
+      child.scale.set(child.scale.x / sx, child.scale.y / sy, child.scale.z / sz);
+    }
+  }
+}
+
+/**
+ * Apply Gender-Specific Volleyball Athlete Bone Proportion Tuning to a VRM instance:
+ * - Male (~1.85m): Broad V-taper shoulders (+9%) & upperChest (+9%), trim waist, powerful long legs!
+ * - Female (~1.72m): 8-head proportion (-3% head), slim hourglass waist (-10%), sculpted hips (+7–8%) &
+ *   upperChest (+8% S-curve depth), elongated slender legs (+5%)!
+ */
+function applyAthleticBoneProportions(vrm, gender) {
+  const h = vrm?.humanoid;
+  if (!h) return;
+
+  if (gender === 'female') {
+    // 1. Sculpted feminine hips (+7% X, +8% Z) -> compensate spine & upper legs X/Z
+    scaleBoneWithCompensation(h, 'hips', 1.07, 1.0, 1.08, ['spine', 'leftUpperLeg', 'rightUpperLeg']);
+
+    // 2. Slim hourglass waist (-10% X, -8% Z) -> compensate chest!
+    const chestName = h.getRawBoneNode('chest') ? 'chest' : 'upperChest';
+    scaleBoneWithCompensation(h, 'spine', 0.90, 1.0, 0.92, [chestName]);
+
+    // 3. Feminine athletic upper chest S-curve (+3% X, +8% Z depth) -> compensate neck & shoulders!
+    const topChest = h.getRawBoneNode('upperChest') ? 'upperChest' : 'chest';
+    scaleBoneWithCompensation(h, topChest, 1.03, 1.0, 1.08, ['neck', 'leftShoulder', 'rightShoulder']);
+
+    // 4. Refined 8-head anime proportion: head scaled down 3% cleanly!
+    const head = h.getRawBoneNode('head');
+    if (head) head.scale.multiplyScalar(0.97);
+
+    // 5. Elongated slender legs (+5% total leg length: +2.5% thigh & +2.5% shin) -> compensate feet Y!
+    scaleBoneWithCompensation(h, 'leftUpperLeg', 1.0, 1.025, 1.0, []);
+    scaleBoneWithCompensation(h, 'rightUpperLeg', 1.0, 1.025, 1.0, []);
+    scaleBoneWithCompensation(h, 'leftLowerLeg', 1.0, 1.025, 1.0, ['leftFoot']);
+    scaleBoneWithCompensation(h, 'rightLowerLeg', 1.0, 1.025, 1.0, ['rightFoot']);
+    const lFoot = h.getRawBoneNode('leftFoot');
+    const rFoot = h.getRawBoneNode('rightFoot');
+    if (lFoot) lFoot.scale.y /= 1.025;
+    if (rFoot) rFoot.scale.y /= 1.025;
+  } else {
+    // MALE ATHLETIC V-TAPER (健壯寬肩倒三角體態!)
+    // 1. Trim athletic core waist (-4% X/Z) -> compensate chest!
+    const chestName = h.getRawBoneNode('chest') ? 'chest' : 'upperChest';
+    scaleBoneWithCompensation(h, 'spine', 0.96, 1.0, 0.96, [chestName]);
+
+    // 2. Broad powerful upper chest (+9% width, +8% chest depth) -> compensate neck & shoulders!
+    const topChest = h.getRawBoneNode('upperChest') ? 'upperChest' : 'chest';
+    scaleBoneWithCompensation(h, topChest, 1.09, 1.02, 1.08, ['neck', 'leftShoulder', 'rightShoulder']);
+
+    // 3. Broad athletic V-taper shoulders (+9% width, +6% depth) -> compensate upper arms!
+    scaleBoneWithCompensation(h, 'leftShoulder', 1.09, 1.03, 1.06, ['leftUpperArm']);
+    scaleBoneWithCompensation(h, 'rightShoulder', 1.09, 1.03, 1.06, ['rightUpperArm']);
+
+    // 4. Athletic long powerful legs (+3% length) -> compensate feet Y!
+    scaleBoneWithCompensation(h, 'leftUpperLeg', 1.02, 1.03, 1.02, ['leftLowerLeg']);
+    scaleBoneWithCompensation(h, 'rightUpperLeg', 1.02, 1.03, 1.02, ['rightLowerLeg']);
+    const lLeg = h.getRawBoneNode('leftLowerLeg');
+    const rLeg = h.getRawBoneNode('rightLowerLeg');
+    if (lLeg) lLeg.scale.y *= 1.03;
+    if (rLeg) rLeg.scale.y *= 1.03;
+    const lFoot = h.getRawBoneNode('leftFoot');
+    const rFoot = h.getRawBoneNode('rightFoot');
+    if (lFoot) lFoot.scale.y /= 1.03;
+    if (rFoot) rFoot.scale.y /= 1.03;
+  }
+}
+
+/**
+ * Apply non-destructive team jersey / shorts color tinting (and optional custom Hero hair/skin tint)
+ * while preserving 100% of original VRoid Face, Eyes, Eyelashes, Mouth & Hair textures!
+ */
+export function applyVrmMaterialStyling(vrm, options = {}) {
+  if (!vrm?.scene) return;
+  const {
+    team = 'player',
+    isLibero = false,
+    customPalette = null,
+    customHairTint = null,
+    customSkinTint = null,
+  } = options;
+
+  const pal = customPalette || TEAM_PALETTES[team] || TEAM_PALETTES.player;
+  const jerseyMain = new THREE.Color(isLibero && pal.liberoMain ? pal.liberoMain : pal.main);
+  const jerseyAccent = new THREE.Color(isLibero && pal.liberoAccent ? pal.liberoAccent : pal.accent);
+  const shortsColor = new THREE.Color(pal.shorts);
+  const hairColorObj = customHairTint ? new THREE.Color(customHairTint) : null;
+  const skinColorObj = customSkinTint ? new THREE.Color(customSkinTint) : null;
+
+  const styleMat = (mat, meshName) => {
+    if (!mat) return;
+    // Cache original VRoid base color & shade color on first visit so repeated UI changes never muddy!
+    if (!mat.userData._origColor && mat.color) {
+      mat.userData._origColor = mat.color.clone();
+    }
+    if (!mat.userData._origShade && mat.shadeColorFactor) {
+      mat.userData._origShade = mat.shadeColorFactor.clone();
+    }
+
+    const mName = `${meshName} ${mat.name || ''}`.toLowerCase();
+
+    // 1. NEVER touch Eyes, Iris, Highlight, Brow, Eyelash, Eyeline, Mouth!
+    if (/(eye|iris|highlight|brow|lash|eyeline|mouth|teeth|tongue)/i.test(mName)) {
+      return;
+    }
+
+    // 2. Hair: keep 100% original VRoid color unless user explicitly chose a custom hair tint!
+    if (/hair/i.test(mName)) {
+      if (mat.color && mat.userData._origColor) {
+        if (hairColorObj) {
+          mat.color.copy(mat.userData._origColor).lerp(hairColorObj, 0.72);
+        } else {
+          mat.color.copy(mat.userData._origColor);
+        }
+      }
+      if (mat.shadeColorFactor && mat.userData._origShade) {
+        if (hairColorObj) {
+          mat.shadeColorFactor.copy(hairColorObj).multiplyScalar(0.58);
+        } else {
+          mat.shadeColorFactor.copy(mat.userData._origShade);
+        }
+      }
+      return;
+    }
+
+    // 3. Skin (Face & Body): keep 100% original VRoid skin unless user explicitly chose a custom skin tone!
+    if (/skin/i.test(mName)) {
+      if (mat.color && mat.userData._origColor) {
+        if (skinColorObj) {
+          // Gentle warm tint preserving original VRoid anime face blush & texture detail!
+          mat.color.copy(mat.userData._origColor).lerp(skinColorObj, 0.42);
+        } else {
+          mat.color.copy(mat.userData._origColor);
+        }
+      }
+      return;
+    }
+
+    // 4. Tops / Jersey (Supports dual-material VRoid tops: CLOTH_01 = Main Jersey, CLOTH_02 = Accent Trim!)
+    if (/tops|shirt|jersey|uniform/i.test(mName)) {
+      const targetCol = /cloth_02|trim|accent|collar/i.test(mName) ? jerseyAccent : jerseyMain;
+      if (mat.color) mat.color.copy(targetCol);
+      if (mat.shadeColorFactor) {
+        mat.shadeColorFactor.copy(targetCol).multiplyScalar(0.56);
+      }
+      return;
+    }
+
+    // 5. Bottoms / Shorts / Skirt
+    if (/bottoms|pant|short|skirt/i.test(mName)) {
+      if (mat.color) mat.color.copy(shortsColor);
+      if (mat.shadeColorFactor) {
+        mat.shadeColorFactor.copy(shortsColor).multiplyScalar(0.55);
+      }
+    }
+  };
+
+  vrm.scene.traverse((obj) => {
+    if (obj.isMesh) {
+      if (Array.isArray(obj.material)) {
+        obj.material.forEach((m) => styleMat(m, obj.name));
+      } else {
+        styleMat(obj.material, obj.name);
+      }
+    }
+  });
+}
+
 class CharacterModelLibraryImpl {
   constructor() {
     this.rawBuffers = { male: null, female: null };
@@ -245,7 +425,7 @@ class CharacterModelLibraryImpl {
           const res = await fetch('./models/manifest.json', { cache: 'no-store' });
           if (res.ok) manifest = await res.json();
         } catch {
-          // manifest optional; fall through to default male.vrm / female.vrm
+          // manifest optional
         }
 
         const maleFile = (manifest?.maleModel || 'male.vrm').trim();
@@ -285,21 +465,19 @@ class CharacterModelLibraryImpl {
         this.errors[gender] = `檔案過小或無效 (${buf.byteLength} bytes): ${url}`;
         return false;
       }
-      // Verify GLB / VRM binary magic bytes "glTF" (0x46546C67) — catch Vite HTML 404 fallback!
       const magic = new DataView(buf).getUint32(0, true);
       if (magic !== 0x46546c67) {
         this.rawBuffers[gender] = null;
         this.errors[gender] = contentType.includes('text/html')
-          ? `404 Not Found — ${url} 不存在於 public/models/（伺服器回傳了 HTML 頁面）`
-          : `非有效 .vrm (glTF 2.0) 檔案（檔頭不符，請確認是由 VRoid Studio「匯出為 VRM」產生，而非 .vroid 專案檔）: ${url}`;
+          ? `404 Not Found — ${url} 不存在於 public/models/`
+          : `非有效 .vrm (glTF 2.0) 格式：${url}`;
         return false;
       }
 
-      // Validate parsing via official @pixiv/three-vrm VRMLoaderPlugin
       const testVrm = await this._parseVrmBuffer(buf);
       if (!testVrm) {
         this.rawBuffers[gender] = null;
-        this.errors[gender] = `VRMLoaderPlugin 解析失敗：${url} 缺少有效 VRM 結構`;
+        this.errors[gender] = `VRMLoaderPlugin 解析失敗：${url}`;
         return false;
       }
       VRMUtils.deepDispose(testVrm.scene);
@@ -321,7 +499,7 @@ class CharacterModelLibraryImpl {
     try {
       if (file.name.toLowerCase().endsWith('.vroid')) {
         this.rawBuffers[key] = null;
-        this.errors[key] = `「${file.name}」是 VRoid Studio 編輯專案檔（不含 3D 網格），請在 VRoid Studio 點「匯出 → 匯出為 VRM」轉成 .vrm 再載入！`;
+        this.errors[key] = `「${file.name}」是 VRoid Studio 編輯專案檔，請先於 VRoid Studio 匯出成 .vrm 再載入！`;
         this._notifyChange();
         return false;
       }
@@ -329,14 +507,14 @@ class CharacterModelLibraryImpl {
       const magic = buf.byteLength >= 4 ? new DataView(buf).getUint32(0, true) : 0;
       if (magic !== 0x46546c67) {
         this.rawBuffers[key] = null;
-        this.errors[key] = `「${file.name}」不是有效的 .vrm / .glb 二進位格式`;
+        this.errors[key] = `「${file.name}」不是有效的 .vrm 二進位格式`;
         this._notifyChange();
         return false;
       }
       const testVrm = await this._parseVrmBuffer(buf);
       if (!testVrm) {
         this.rawBuffers[key] = null;
-        this.errors[key] = `VRMLoaderPlugin 無法解析「${file.name}」，請確認為標準 VRM 0.x 或 VRM 1.0 檔案`;
+        this.errors[key] = `VRMLoaderPlugin 無法解析「${file.name}」`;
         this._notifyChange();
         return false;
       }
@@ -357,13 +535,11 @@ class CharacterModelLibraryImpl {
 
   async _parseVrmBuffer(arrayBuffer) {
     const loader = createVrmGltfLoader();
-    // Slice buffer because GLTFLoader transfers/reads it
     const copy = arrayBuffer.slice(0);
     const gltf = await loader.parseAsync(copy, '');
     const vrm = gltf.userData?.vrm;
     if (!vrm) return null;
 
-    // Official @pixiv/three-vrm optimization & VRM 0.x front-facing rotation!
     VRMUtils.removeUnnecessaryVertices(gltf.scene);
     VRMUtils.combineSkeletons(gltf.scene);
     VRMUtils.rotateVRM0(vrm);
@@ -379,10 +555,8 @@ class CharacterModelLibraryImpl {
   }
 
   /**
-   * Instantiate an independent Court VRM Player using `@pixiv/three-vrm`:
-   * - Preserves 100% of original VRoid face, eyes, hair, skin & body geometry untouched!
-   * - ONLY tints jersey/shorts clothing materials to Team Palette (Orange-Black vs Blue-White).
-   * - Normalizes feet cleanly onto y = 0 and attaches crisp 0–99 front & back jersey numbers!
+   * Instantiate an independent Court VRM Player with Athletic Bone Proportions (~1.85m Male / ~1.72m Female),
+   * Ground-Pinned Shoes, Non-Destructive Team Jersey Colors, & 0–99 Chest/Back Jersey Numbers!
    */
   async createCourtVrm(gender, options = {}) {
     const key = gender === 'female' ? 'female' : 'male';
@@ -397,49 +571,30 @@ class CharacterModelLibraryImpl {
       isLibero = false,
       number = 10,
       customPalette = null,
+      customHairTint = null,
+      customSkinTint = null,
     } = options;
 
-    const pal = customPalette || TEAM_PALETTES[team] || TEAM_PALETTES.player;
-    const jerseyTint = new THREE.Color(isLibero && pal.liberoMain ? pal.liberoMain : pal.main);
-    const shortsTint = new THREE.Color(pal.shorts);
+    // 1. Apply Gender-Specific VRM Humanoid Bone Proportion Tuning (with inverse child compensation!)
+    applyAthleticBoneProportions(vrm, key);
 
-    const tintClothingOnly = (mat, meshName) => {
-      if (!mat) return;
-      const mName = `${meshName} ${mat.name || ''}`.toLowerCase();
-      // STRICTLY NEVER TOUCH Face, Eyes, Iris, Brow, Eyelash, Mouth, Skin, or Hair!
-      if (/(face|skin|eye|iris|brow|lash|mouth|teeth|tongue|hair|bang|head|highlight)/i.test(mName)) {
-        return;
-      }
-      const isTop =
-        /(top|shirt|jersey|uniform|onepiece|coat|jacket|hoodie|sweater|cloth)/i.test(mName) &&
-        !/(bottom|pant|short|skirt|shoe|sock)/i.test(mName);
-      const isBottom = /(bottom|pant|short|skirt)/i.test(mName);
-
-      if (isTop) {
-        if (mat.color) mat.color.lerp(jerseyTint, 0.78);
-        if (mat.shadeColorFactor) mat.shadeColorFactor.lerp(jerseyTint.clone().multiplyScalar(0.65), 0.72);
-      } else if (isBottom) {
-        if (mat.color) mat.color.lerp(shortsTint, 0.84);
-        if (mat.shadeColorFactor) mat.shadeColorFactor.lerp(shortsTint.clone().multiplyScalar(0.6), 0.75);
-      }
-    };
-
-    vrm.scene.traverse((obj) => {
-      if (obj.isMesh) {
-        if (Array.isArray(obj.material)) {
-          obj.material.forEach((m) => tintClothingOnly(m, obj.name));
-        } else {
-          tintClothingOnly(obj.material, obj.name);
-        }
-      }
+    // 2. Apply Team Uniform Material Tinting (preserves original VRoid Face/Eyes/Hair/Skin!)
+    applyVrmMaterialStyling(vrm, {
+      team,
+      isLibero,
+      customPalette,
+      customHairTint,
+      customSkinTint,
     });
 
-    // Normalize ground pivot so shoe soles touch y = 0 cleanly!
+    // 3. Measure tuned model bounding box & scale to target athletic height (Male 1.85m / Female 1.72m)
+    //    and pin shoe soles cleanly to local y = 0!
+    vrm.update(0);
     vrm.scene.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(vrm.scene);
     const size = box.getSize(new THREE.Vector3());
     if (size.y > 0.1) {
-      const targetH = key === 'female' ? 1.66 : 1.78;
+      const targetH = key === 'female' ? 1.72 : 1.85;
       const scale = targetH / size.y;
       vrm.scene.scale.setScalar(scale);
       vrm.scene.updateMatrixWorld(true);
@@ -447,20 +602,22 @@ class CharacterModelLibraryImpl {
       vrm.scene.position.y -= box.min.y;
     }
 
-    // Dynamic Chest & Back 0–99 Jersey Number Plates attached to VRM Chest Bone!
+    // 4. Attach Crisp Chest & Back 0–99 Jersey Number Decals cleanly to VRM UpperChest/Chest Bone!
     const plateTex = createNumberPlateTexture(team, number, isLibero, customPalette);
     const plateMat = new THREE.MeshBasicMaterial({ map: plateTex, transparent: true, depthWrite: false });
-    const frontPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), plateMat);
-    const backPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), plateMat);
+    const frontPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17), plateMat);
+    const backPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.21, 0.21), plateMat);
     backPlate.rotation.y = Math.PI;
-    const chestBone = vrm.humanoid?.getNormalizedBoneNode('upperChest') || vrm.humanoid?.getNormalizedBoneNode('chest');
+    const chestBone =
+      vrm.humanoid?.getRawBoneNode('upperChest') ||
+      vrm.humanoid?.getRawBoneNode('chest');
     if (chestBone) {
-      frontPlate.position.set(0, 0.04, 0.13);
-      backPlate.position.set(0, 0.04, -0.13);
+      frontPlate.position.set(0, 0.02, 0.135);
+      backPlate.position.set(0, 0.03, -0.135);
       chestBone.add(frontPlate, backPlate);
     } else {
-      frontPlate.position.set(0, 1.22, 0.15);
-      backPlate.position.set(0, 1.22, -0.15);
+      frontPlate.position.set(0, 1.32, 0.15);
+      backPlate.position.set(0, 1.32, -0.15);
       vrm.scene.add(frontPlate, backPlate);
     }
 
@@ -468,11 +625,12 @@ class CharacterModelLibraryImpl {
   }
 
   /**
-   * Instantiate Hero First-Person Arms directly from the selected Hero's VRM model:
-   * - Hides Face, Hair, Eyes, Head, Neck & Lower Body (keeping ONLY the real VRoid Left/Right Arms & Hands!)
-   * - Applies only Team Jersey sleeve tint while keeping original VRoid skin & hand anatomy intact!
+   * Instantiate Hero First-Person Arms directly from the Hero's VRM model:
+   * - Hides Face, Hair, Head, Neck, Torso/Chest/Hips & Legs — renders ONLY the Hero's Left & Right Arms & Hands!
+   * - Positions VRM shoulder pivot cleanly below/behind camera so arms frame the bottom-left & bottom-right
+   *   edges in Low Ready Stance with ZERO center-reticle occlusion!
    */
-  async createFpvArmsVrm(gender, jerseyMainHex = '#f97316') {
+  async createFpvArmsVrm(gender, jerseyMainHex = '#f97316', jerseyAccentHex = '#0f172a', customSkinTint = null) {
     const key = gender === 'female' ? 'female' : 'male';
     const buf = this.rawBuffers[key];
     if (!buf) return null;
@@ -480,42 +638,67 @@ class CharacterModelLibraryImpl {
     const vrm = await this._parseVrmBuffer(buf);
     if (!vrm) return null;
 
-    const jerseyTint = new THREE.Color(jerseyMainHex);
+    // 1. Apply consistent athletic scaling & team jersey/skin styling (caching original VRoid colors!)
+    applyVrmMaterialStyling(vrm, {
+      team: 'player',
+      customPalette: {
+        main: jerseyMainHex,
+        accent: jerseyAccentHex,
+        shorts: '#0f172a',
+      },
+      customSkinTint,
+    });
 
-    // Hide Face / Hair meshes completely and tint sleeve/top material cleanly
+    // 2. Hide Face, Hair, Bottoms, Shoes & HairBack; keep ONLY Skin & Sleeves/Tops!
     vrm.scene.traverse((obj) => {
       if (obj.isMesh) {
-        const n = `${obj.name}`.toLowerCase();
-        if (/(face|hair|head|eye|brow|lash|mouth|teeth)/i.test(n)) {
+        const n = obj.name.toLowerCase();
+        if (/(face|hair)/i.test(n)) {
           obj.visible = false;
           return;
         }
-        const tintMat = (m) => {
+        const hideNonArms = (m) => {
           if (!m) return;
           const mn = (m.name || '').toLowerCase();
-          if (/(face|hair|eye|brow|lash|mouth|bottom|pant|short|skirt|shoe|sock)/i.test(mn)) {
+          if (/(face|hair|eye|brow|lash|mouth|bottoms|shoes)/i.test(mn)) {
             m.visible = false;
-            return;
-          }
-          if (/(top|shirt|jersey|uniform|cloth|sleeve)/i.test(mn)) {
-            if (m.color) m.color.lerp(jerseyTint, 0.78);
           }
         };
-        if (Array.isArray(obj.material)) obj.material.forEach(tintMat);
-        else tintMat(obj.material);
+        if (Array.isArray(obj.material)) obj.material.forEach(hideNonArms);
+        else hideNonArms(obj.material);
       }
     });
 
-    // Use VRM Humanoid Bone scaling to collapse Head, Neck, and Legs cleanly so ONLY Arms & Hands appear in FPV!
-    const hideBones = ['head', 'neck', 'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg'];
-    hideBones.forEach((bName) => {
-      const bn = vrm.humanoid?.getNormalizedBoneNode(bName);
+    // 3. Collapse Head, Neck, and Lower Body raw bones to zero so ONLY shoulders, arms & hands remain!
+    const collapseBones = [
+      'head',
+      'neck',
+      'leftUpperLeg',
+      'rightUpperLeg',
+      'leftLowerLeg',
+      'rightLowerLeg',
+      'leftFoot',
+      'rightFoot',
+    ];
+    collapseBones.forEach((bName) => {
+      const bn = vrm.humanoid?.getRawBoneNode(bName);
       if (bn) bn.scale.setScalar(0.0001);
     });
 
-    // Position VRM torso behind the first-person camera eye level so left/right arms extend naturally forward!
-    vrm.scene.position.set(0, -1.42, 0.14);
-    vrm.scene.rotation.y = Math.PI; // Facing away from camera along -Z forward!
+    // 4. Measure exact VRM shoulder height so shoulders sit precisely below & behind camera (-0.28m Y, +0.18m Z)
+    //    regardless of raw VRoid export height — guaranteeing arms frame lower-left & lower-right cleanly!
+    vrm.scene.rotation.y = Math.PI; // Facing forward along camera -Z!
+    vrm.scene.scale.setScalar(1.04);
+    vrm.update(0);
+    vrm.scene.updateMatrixWorld(true);
+    const lShoulder = vrm.humanoid?.getRawBoneNode('leftShoulder');
+    let shoulderY = key === 'female' ? 1.24 : 1.36;
+    if (lShoulder) {
+      const sp = new THREE.Vector3();
+      lShoulder.getWorldPosition(sp);
+      if (sp.y > 0.5 && sp.y < 2.2) shoulderY = sp.y;
+    }
+    vrm.scene.position.set(0, -(shoulderY + 0.24), 0.18);
 
     return vrm;
   }

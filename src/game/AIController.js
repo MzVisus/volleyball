@@ -251,8 +251,7 @@ export class AIController {
           team: agent.team,
           isLibero: agent.role === 'libero',
           gender,
-          hairColor,
-          eyeColor,
+          customHairTint: idx === 0 ? null : hairColor,
           heightScale,
         });
       });

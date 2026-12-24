@@ -1,5 +1,5 @@
 {
-  "_comment": "Export your VRoid Studio .vroid projects (File -> Export as VRM) into public/models/ as male.vrm and female.vrm, then set their filenames below. The game automatically loads both VRM models for Hero Selector, AI Team Generator, and First-Person Arms Viewmodel!",
-  "maleModel": "",
-  "femaleModel": ""
+  "_comment": "VRoid Studio exported VRM models automatically loaded via @pixiv/three-vrm VRMLoaderPlugin",
+  "maleModel": "male.vrm",
+  "femaleModel": "female.vrm"
 }

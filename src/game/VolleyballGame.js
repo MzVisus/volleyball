@@ -76,6 +76,8 @@ export class VolleyballGame {
     this.phase = 'IDLE';
     this.paused = false;
     this.heroGender = 'male'; // Locked Hero gender ('male' | 'female')
+    this._heroTouchedHair = false;
+    this._heroTouchedSkin = false;
     this.heroProfile = {
       gender: 'male',
       skinHex: '#eed0bc',
@@ -95,18 +97,17 @@ export class VolleyballGame {
     this._cutinTimeout = null;
 
     // 3D Live Hero Showcase (Title Screen Warm-Up & End-of-Match MVP Close-Up!)
+    // Keeps 100% original VRoid Hair & Skin until user explicitly picks custom tints in Title UI!
     this.heroShowcase = new CharacterMesh(this.scene, {
       name: 'ACE #10',
       number: this.heroProfile.number,
       team: 'player',
       gender: this.heroProfile.gender,
-      skinHex: this.heroProfile.skinHex,
-      hairStyle: this.heroProfile.hairStyle,
-      hairColor: this.heroProfile.hairColor,
       faceStyle: this.heroProfile.faceStyle,
-      eyeColor: this.heroProfile.eyeColor,
       customPalette: HERO_JERSEY_PRESETS[this.heroProfile.jerseyPreset],
-      heightScale: 1.02,
+      customHairTint: null,
+      customSkinTint: null,
+      heightScale: 1.0,
       hideTag: true,
     });
     this.heroShowcase.root.position.set(0, 0, 1.5);
@@ -640,11 +641,22 @@ export class VolleyballGame {
   setHeroProfile(partial = {}) {
     const prevGender = this.heroProfile.gender;
     const next = { ...this.heroProfile, ...partial };
-    // Auto-adapt default hair style & skin when toggling Male <-> Female unless explicitly specified
-    if (partial.gender && partial.gender !== prevGender && !partial.hairStyle) {
+    const genderChanged = Boolean(partial.gender && partial.gender !== prevGender);
+
+    // Track whether the user explicitly chose a custom Hair or Skin tint
+    if (genderChanged) {
+      this._heroTouchedHair = Object.prototype.hasOwnProperty.call(partial, 'hairColor');
+      this._heroTouchedSkin = Object.prototype.hasOwnProperty.call(partial, 'skinHex');
+    } else {
+      if (Object.prototype.hasOwnProperty.call(partial, 'hairColor')) this._heroTouchedHair = true;
+      if (Object.prototype.hasOwnProperty.call(partial, 'skinHex')) this._heroTouchedSkin = true;
+    }
+
+    // Auto-adapt default portrait hair style & skin when toggling Male <-> Female unless explicitly specified
+    if (genderChanged && !partial.hairStyle) {
       next.hairStyle = partial.gender === 'female' ? 'long' : 'spiky';
     }
-    if (partial.gender && partial.gender !== prevGender && !partial.skinHex) {
+    if (genderChanged && !partial.skinHex) {
       if (next.skinHex === '#eed0bc' || next.skinHex === '#fff0ea') {
         next.skinHex = partial.gender === 'female' ? '#fff0ea' : '#eed0bc';
       }
@@ -653,36 +665,47 @@ export class VolleyballGame {
     this.heroGender = next.gender === 'female' ? 'female' : 'male';
 
     const pal = HERO_JERSEY_PRESETS[next.jerseyPreset] || HERO_JERSEY_PRESETS.orange_black;
-    const onlyExpressionChanged =
-      Object.keys(partial).length === 1 && Object.prototype.hasOwnProperty.call(partial, 'faceStyle');
+    const customHairTint = this._heroTouchedHair ? next.hairColor : null;
+    const customSkinTint = this._heroTouchedSkin ? next.skinHex : null;
+    const keys = Object.keys(partial);
+    const onlyExpressionChanged = keys.length === 1 && keys[0] === 'faceStyle';
+    const needsFullModelReload = genderChanged || Object.prototype.hasOwnProperty.call(partial, 'number');
 
     if (onlyExpressionChanged && this.heroShowcase) {
-      // Instant live 3D face expression texture swap (no mesh flicker!)
+      // Instant live VRM expressionManager blendshape swap (zero reload!)
       this.heroShowcase.setExpression(next.faceStyle);
+    } else if (!needsFullModelReload && this.heroShowcase) {
+      // Instant live VRM material tint update for Hair / Skin / Team Jersey (zero 15MB VRM reload!)
+      this.heroShowcase.updateLiveColors({
+        customPalette: pal,
+        customHairTint,
+        customSkinTint,
+      });
+      if (Object.prototype.hasOwnProperty.call(partial, 'faceStyle')) {
+        this.heroShowcase.setExpression(next.faceStyle);
+      }
     } else {
       this.heroShowcase.rebuildAppearance({
         name: `ACE #${next.number}`,
         number: next.number,
         team: 'player',
         gender: this.heroGender,
-        skinHex: next.skinHex,
-        hairStyle: next.hairStyle,
-        hairColor: next.hairColor,
         faceStyle: next.faceStyle,
-        eyeColor: next.eyeColor,
         customPalette: pal,
-        heightScale: this.heroGender === 'female' ? 0.97 : 1.03,
+        customHairTint,
+        customSkinTint,
+        heightScale: 1.0,
         hideTag: true,
       });
       this.showcaseWarmupBoostTimer = 1.4;
     }
 
-    // Sync customized skin tone, jersey sleeve colors & gender proportions onto First-Person Arms!
+    // Sync customized skin tone, jersey sleeve colors & gender onto VRM First-Person Arms!
     this.rig.setHeroAppearance({
       gender: this.heroGender,
-      skinHex: next.skinHex,
       jerseyMain: pal.main,
       jerseyAccent: pal.accent,
+      customSkinTint,
     });
 
     this._renderHeroPortrait();
