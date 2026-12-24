@@ -890,7 +890,7 @@ class CharacterModelLibraryImpl {
       lShoulder.getWorldPosition(sp);
       if (sp.y > 0.5 && sp.y < 2.2) shoulderY = sp.y;
     }
-    vrm.scene.position.set(0, -(shoulderY + 0.13), 0.03);
+    vrm.scene.position.set(0, -(shoulderY + 0.12), 0.02);
 
     return vrm;
   }

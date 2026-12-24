@@ -126,11 +126,13 @@ export class FirstPersonRig {
       rHand: h?.getNormalizedBoneNode('rightHand'),
       rUpperRaw: h?.getRawBoneNode('rightUpperArm'),
     };
-    // Immediately snap arms into visible lower-corner Ready Stance (never flash T-pose!)
-    if (this.bones.lUpper) this.bones.lUpper.rotation.set(0.06, -1.16, -0.34);
-    if (this.bones.rUpper) this.bones.rUpper.rotation.set(0.06, 1.16, 0.34);
-    if (this.bones.lLower) this.bones.lLower.rotation.set(1.48, -0.28, 0.18);
-    if (this.bones.rLower) this.bones.rLower.rotation.set(-1.48, 0.28, -0.18);
+    // Immediately snap arms into visible lower-corner Waist-Parallel Palms-Up Ready Stance!
+    if (this.bones.lUpper) this.bones.lUpper.rotation.set(0.04, -1.24, -0.28);
+    if (this.bones.rUpper) this.bones.rUpper.rotation.set(0.04, 1.24, 0.28);
+    if (this.bones.lLower) this.bones.lLower.rotation.set(-1.60, -0.18, 0.14);
+    if (this.bones.rLower) this.bones.rLower.rotation.set(-1.60, 0.18, -0.14);
+    if (this.bones.lHand) this.bones.lHand.rotation.set(-1.30, 0, 0);
+    if (this.bones.rHand) this.bones.rHand.rotation.set(-1.30, 0, 0);
     this.vrm.update(0.016);
   }
 
@@ -315,24 +317,27 @@ export class FirstPersonRig {
         b.rUpperRaw.scale.setScalar(isHoldingServe ? 0.0001 : 1.0);
       }
 
-      // === Calibrated Camera-Space Viewmodel Framing (FOV 90°, shoulders at y = -0.13, z = +0.03) ===
-      // Hands frame lower-left (-0.22, -0.25, -0.54) & lower-right (+0.22, -0.25, -0.54) — 100% VISIBLE
-      // in lower screen corners with ZERO occlusion of the center reticle!
-      // Standing Idle: both palms rotated UP waiting for ball!
-      // Running / Sprinting: alternating 90° vertical sprinter blade swing!
-      let lUpZ = -0.34 + swingSin * 0.20;
-      let rUpZ = 0.34 + swingSin * 0.20;
-      let lUpY = -1.16 - swingSin * 0.32;
-      let rUpY = 1.16 - swingSin * 0.32;
-      let lUpX = 0.06;
-      let rUpX = 0.06;
-      let lLowY = -0.28 - Math.max(0, swingSin) * 0.24;
-      let rLowY = 0.28 + Math.max(0, -swingSin) * 0.24;
-      let lLowZ = 0.18;
-      let rLowZ = -0.18;
-      // Forearm/Hand twist around arm X-axis: Standing = Palm UP (+1.48/-1.48), Running = 90° inward blade (+0.16/-0.16)
-      let lLowX = THREE.MathUtils.lerp(0.16, 1.48, idlePalmUp);
-      let rLowX = THREE.MathUtils.lerp(-0.16, -1.48, idlePalmUp);
+      // === Calibrated Camera-Space Viewmodel Framing (FOV 90°, shoulders at y = -0.12, z = +0.02) ===
+      // 1. STANDING IDLE (無跑動): Both forearms PARALLEL at waist height, PALMS FLAT UP waiting for ball!
+      //    (In VRM 1.0 normalized bones: rest palm = -Y; rotating Rx by -2.90 rad split across lowerArm -1.60 + hand -1.30
+      //     anatomically supinates BOTH left & right palms cleanly FLAT UP with zero wrist twist!)
+      // 2. RUNNING / SPRINTING (跑動時): 90° VERTICAL BLADE HANDS (手刀, palms facing inward toward self, thumbs UP!)
+      //    (Rx = -1.56 rad split across lowerArm -0.98 + hand -0.58) with crisp alternating sprinter arm pump!
+      let lUpZ = THREE.MathUtils.lerp(-0.34 + swingSin * 0.24, -0.28, idlePalmUp);
+      let rUpZ = THREE.MathUtils.lerp(0.34 + swingSin * 0.24, 0.28, idlePalmUp);
+      let lUpY = THREE.MathUtils.lerp(-1.14 - swingSin * 0.36, -1.24, idlePalmUp);
+      let rUpY = THREE.MathUtils.lerp(1.14 - swingSin * 0.36, 1.24, idlePalmUp);
+      let lUpX = 0.04;
+      let rUpX = 0.04;
+      let lLowY = THREE.MathUtils.lerp(-0.36 - Math.max(0, swingSin) * 0.28, -0.18, idlePalmUp);
+      let rLowY = THREE.MathUtils.lerp(0.36 + Math.max(0, -swingSin) * 0.28, 0.18, idlePalmUp);
+      let lLowZ = THREE.MathUtils.lerp(0.18, 0.14, idlePalmUp);
+      let rLowZ = THREE.MathUtils.lerp(-0.18, -0.14, idlePalmUp);
+      // Forearm + Hand supination: Standing Idle = Palms Flat UP (-1.60 / -1.30), Running = 90° Blade Hand (-0.98 / -0.58)!
+      let lLowX = THREE.MathUtils.lerp(-0.98, -1.60, idlePalmUp);
+      let rLowX = THREE.MathUtils.lerp(-0.98, -1.60, idlePalmUp);
+      let lHandX = THREE.MathUtils.lerp(-0.58, -1.30, idlePalmUp);
+      let rHandX = THREE.MathUtils.lerp(-0.58, -1.30, idlePalmUp);
       let lHandZ = 0;
       let rHandZ = 0;
 
@@ -341,10 +346,11 @@ export class FirstPersonRig {
         lUpZ = -0.22 - tossCharge * 0.14;
         lUpY = -1.34;
         lUpX = 0.04;
-        lLowY = -0.18;
+        lLowY = -0.16;
         lLowZ = 0.14;
-        lLowX = 1.52; // Palm flat UP!
-        lHandZ = 0.08;
+        lLowX = -1.65;
+        lHandX = -1.35; // Palm flat UP cradling the ball!
+        lHandZ = 0.06;
       } else if (isBlocking) {
         // Twin straight arms & open hands thrust clearly UP in front of view!
         lUpZ = 0.56;
@@ -355,8 +361,10 @@ export class FirstPersonRig {
         rLowY = 0.06;
         lLowZ = 0.08;
         rLowZ = -0.08;
-        lLowX = 0.15;
-        rLowX = -0.15;
+        lLowX = -0.18;
+        rLowX = -0.18;
+        lHandX = -0.10;
+        rHandX = -0.10;
       } else if (isDiving) {
         // Explosive forward horizontal stretch toward center!
         lUpZ = -0.08;
@@ -367,8 +375,10 @@ export class FirstPersonRig {
         rLowY = 0.04;
         lLowZ = 0.06;
         rLowZ = -0.06;
-        lLowX = 1.15;
-        rLowX = -1.15;
+        lLowX = -1.45;
+        rLowX = -1.45;
+        lHandX = -1.10;
+        rHandX = -1.10;
       } else if (isReceiveReady || this.bumpAnim > 0) {
         // Both forearms sweep INWARD & UPWARD right toward the center reticle as a clear bumping platform!
         const lift = Math.sin(this.bumpAnim * Math.PI) * 0.42;
@@ -380,19 +390,20 @@ export class FirstPersonRig {
         rLowY = 0.10;
         lLowZ = 0.10 + lift * 0.25;
         rLowZ = -0.10 - lift * 0.25;
-        lLowX = 1.38; // Forearms flat up as passing platform!
-        rLowX = -1.38;
+        lLowX = -1.55; // Forearms flat UP as passing platform!
+        rLowX = -1.55;
+        lHandX = -1.15;
+        rHandX = -1.15;
       } else if (this.spikeAnim > 0) {
         // Dramatic high-visibility Spike / Serve Swing slashing right across the CENTER RETICLE!
         const p = 1 - this.spikeAnim;
-        // Phase 1 (cocked high right) -> Phase 2 (sweeps through center reticle) -> Phase 3 (follow-through lower-left)
         const across = Math.sin(Math.min(1, p * 1.25) * Math.PI);
         rUpZ = THREE.MathUtils.lerp(-0.62, 0.42, p);
         rUpY = THREE.MathUtils.lerp(1.12, 1.72, across) + this.wristSnapDir * 0.18;
         rLowY = THREE.MathUtils.lerp(0.68, 0.12, Math.min(1, p * 1.5));
         rLowZ = THREE.MathUtils.lerp(-0.18, 0.12, p);
-        rLowX = -0.25;
-        // Left balancing arm pulls slightly down-left during spike follow-through
+        rLowX = -0.15; // Open spiking palm facing forward-down!
+        rHandX = -0.08;
         lUpZ = -0.44;
         lUpY = -1.02;
       } else if (this.tossAnim > 0) {
@@ -401,7 +412,8 @@ export class FirstPersonRig {
         lUpY = THREE.MathUtils.lerp(lUpY, -1.36, s);
         lLowY = THREE.MathUtils.lerp(lLowY, -0.12, s);
         lLowZ = THREE.MathUtils.lerp(lLowZ, 0.24, s);
-        lLowX = 1.52;
+        lLowX = -1.62;
+        lHandX = -1.32;
       } else if (this.setAnim > 0) {
         // Both hands surge up to upper-center forehead setting window!
         const s = Math.sin(this.setAnim * Math.PI);
@@ -413,6 +425,10 @@ export class FirstPersonRig {
         rLowY = THREE.MathUtils.lerp(rLowY, 0.32, s);
         lLowZ = THREE.MathUtils.lerp(lLowZ, 0.28, s);
         rLowZ = THREE.MathUtils.lerp(rLowZ, -0.28, s);
+        lLowX = -1.20;
+        rLowX = -1.20;
+        lHandX = -0.75;
+        rHandX = -0.75;
       }
 
       const lerp = Math.min(1, dt * 20);
@@ -436,8 +452,14 @@ export class FirstPersonRig {
         b.rLower.rotation.y = THREE.MathUtils.lerp(b.rLower.rotation.y, rLowY, lerp);
         b.rLower.rotation.z = THREE.MathUtils.lerp(b.rLower.rotation.z, rLowZ, lerp);
       }
-      if (b.lHand) b.lHand.rotation.z = THREE.MathUtils.lerp(b.lHand.rotation.z, lHandZ, lerp);
-      if (b.rHand) b.rHand.rotation.z = THREE.MathUtils.lerp(b.rHand.rotation.z, rHandZ, lerp);
+      if (b.lHand) {
+        b.lHand.rotation.x = THREE.MathUtils.lerp(b.lHand.rotation.x, lHandX, lerp);
+        b.lHand.rotation.z = THREE.MathUtils.lerp(b.lHand.rotation.z, lHandZ, lerp);
+      }
+      if (b.rHand) {
+        b.rHand.rotation.x = THREE.MathUtils.lerp(b.rHand.rotation.x, rHandX, lerp);
+        b.rHand.rotation.z = THREE.MathUtils.lerp(b.rHand.rotation.z, rHandZ, lerp);
+      }
 
       this.vrm.update(dt);
     }
