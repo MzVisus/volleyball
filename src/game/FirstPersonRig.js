@@ -109,6 +109,7 @@ export class FirstPersonRig {
     this.externalModelRoot = null;
     this.externalBones = { lUpper: null, lLower: null, lHand: null, rUpper: null, rLower: null, rHand: null };
     characterModels.onReady(() => this.setHeroGender(this.heroGender));
+    characterModels.onChange(() => this.setHeroGender(this.heroGender));
 
     // === 1. Semi-Transparent Arm Afterimage Pool (Spike & Dive Motion Ghosts!) ===
     this.afterimages = [];

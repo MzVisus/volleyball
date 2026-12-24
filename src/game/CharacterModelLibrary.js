@@ -337,281 +337,290 @@ export function createAnimeFaceTexture(
 
   const expr = faceStyle === 'cheerful' ? 'confident' : faceStyle || 'confident';
 
-  // Soft anime cheek blush
-  const blushAlpha = isFemale ? 0.34 : expr === 'fierce' ? 0.24 : 0.18;
+  // Soft anime cheek blush (closer to center cheeks to match natural anime eye spacing!)
+  const blushAlpha = isFemale ? 0.34 : expr === 'fierce' ? 0.22 : 0.16;
   const drawBlush = (bx, by) => {
-    const g = ctx.createRadialGradient(bx, by, 4, bx, by, 44);
+    const g = ctx.createRadialGradient(bx, by, 4, bx, by, 34);
     g.addColorStop(0, `rgba(251, 113, 133, ${blushAlpha})`);
     g.addColorStop(1, 'rgba(251, 113, 133, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.ellipse(bx, by, 46, 24, 0, 0, Math.PI * 2);
+    ctx.ellipse(bx, by, 34, 16, 0, 0, Math.PI * 2);
     ctx.fill();
   };
-  drawBlush(148, 316);
-  drawBlush(364, 316);
+  drawBlush(172, 312);
+  drawBlush(340, 312);
 
-  // Expressive High-Contrast 2D Anime Eyes (Large, vivid, unmistakable on 3D head!)
+  // Authentic Japanese Anime Sharp-Almond Eyes (Closer spacing, bold tapered upper lash, oval gradient iris!)
   const drawEye = (cx, isLeft) => {
-    const cy = 244;
-    let rx = isFemale ? 56 : 52;
-    let ry = isFemale ? 60 : 50;
+    const cy = 248;
+    const dir = isLeft ? -1 : 1; // -1 toward outer left, +1 toward outer right
+    let wHalf = isFemale ? 45 : 43;
+    let hHalf = isFemale ? 44 : 34;
     if (expr === 'fierce') {
-      rx = isFemale ? 58 : 54;
-      ry = isFemale ? 50 : 44;
+      wHalf = 46;
+      hHalf = isFemale ? 38 : 30;
     } else if (expr === 'cool') {
-      rx = 54;
-      ry = isFemale ? 38 : 32; // Half-lidded intense focused eyes (半睜銳利眼!)
+      wHalf = 45;
+      hHalf = isFemale ? 30 : 24;
     } else if (expr === 'sweat') {
-      rx = 56;
-      ry = 62;
+      wHalf = 44;
+      hHalf = 46;
     }
 
-    // Special Happy Crescent Smile Eyes option for 'confident' (彎月微笑眼 + 閃亮虹膜!)
-    if (expr === 'confident') {
-      // Bright smiling eye with gentle upturned lower crescent lid!
-      ctx.fillStyle = '#ffffff';
+    // Almond anime eye clip path (sleek curved top arch + crisp flat-slightly-curved bottom!)
+    const traceAlmond = () => {
+      const ox = cx + dir * wHalf;
+      const ix = cx - dir * wHalf;
+      const topLift = expr === 'fierce' ? hHalf * 1.12 : expr === 'cool' ? hHalf * 0.85 : hHalf * 1.18;
+      const innerDrop = expr === 'fierce' ? hHalf * 0.12 : -hHalf * 0.12;
+      const outerTilt = expr === 'fierce' ? -hHalf * 0.42 : -hHalf * 0.22;
       ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, ry * 0.88, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(ix, cy + innerDrop);
+      ctx.bezierCurveTo(
+        cx - dir * wHalf * 0.35, cy - topLift,
+        cx + dir * wHalf * 0.55, cy - topLift * 0.96,
+        ox, cy + outerTilt
+      );
+      ctx.bezierCurveTo(
+        cx + dir * wHalf * 0.55, cy + hHalf * 0.92,
+        cx - dir * wHalf * 0.35, cy + hHalf * 0.88,
+        ix, cy + innerDrop
+      );
+      ctx.closePath();
+    };
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, ry * 0.88, 0, 0, Math.PI * 2);
-      ctx.clip();
-
-      const irisRx = rx * 0.68;
-      const irisRy = ry * 0.74;
-      const irisGrad = ctx.createLinearGradient(cx, cy - irisRy, cx, cy + irisRy);
-      irisGrad.addColorStop(0.0, '#0f172a');
-      irisGrad.addColorStop(0.30, eyeHex);
-      irisGrad.addColorStop(0.82, eyeHex);
-      irisGrad.addColorStop(1.0, '#fef08a');
-      ctx.fillStyle = irisGrad;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 2, irisRx, irisRy, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#090d16';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 4, irisRx * 0.44, irisRy * 0.44, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Big twin anime sparkles
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(cx - irisRx * 0.36, cy - irisRy * 0.30, 13, 0, Math.PI * 2);
-      ctx.arc(cx + irisRx * 0.34, cy + irisRy * 0.26, 6.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      // Bold happy arched upper lash (彎月笑眼弧線!)
-      ctx.strokeStyle = '#090d16';
-      ctx.lineWidth = isFemale ? 15 : 13;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(cx, cy + 12, rx + 4, Math.PI * 1.12, Math.PI * 1.88);
-      ctx.stroke();
-
-      // Gentle happy upturned cheek crease under eye
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.arc(cx, cy + ry * 0.96, rx * 0.65, Math.PI * 1.18, Math.PI * 1.82);
-      ctx.stroke();
-
-      // Cheerful confident arched brow
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = isFemale ? 9 : 11;
-      ctx.beginPath();
-      ctx.moveTo(cx - 48, cy - ry - 10);
-      ctx.quadraticCurveTo(cx, cy - ry - 34, cx + 48, cy - ry - 14);
-      ctx.stroke();
-      return;
-    }
-
+    // White sclera
     ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    traceAlmond();
     ctx.fill();
 
+    // Clip iris, upper shadow & highlights strictly inside the sharp almond eye!
     ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    traceAlmond();
     ctx.clip();
-    ctx.fillStyle = 'rgba(30, 41, 59, 0.18)';
-    ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 0.44);
 
-    const irisRx = expr === 'sweat' ? rx * 0.48 : rx * 0.70;
-    const irisRy = expr === 'sweat' ? ry * 0.52 : ry * 0.80;
-    const irisY = expr === 'fierce' ? cy + 2 : cy + 4;
-    const irisGrad = ctx.createLinearGradient(cx, irisY - irisRy, cx, irisY + irisRy);
-    irisGrad.addColorStop(0.0, '#0f172a');
+    // Soft upper lash cast shadow
+    ctx.fillStyle = 'rgba(22, 28, 48, 0.16)';
+    ctx.fillRect(cx - wHalf - 4, cy - hHalf - 4, wHalf * 2 + 8, hHalf * 0.62);
+
+    // Tall Japanese Anime Oval Iris (taller than wide -> lively, never staring circles!)
+    const irisRx = expr === 'sweat' ? wHalf * 0.40 : wHalf * 0.58;
+    const irisRy = expr === 'sweat' ? hHalf * 0.56 : hHalf * 0.86;
+    const irisCx = cx - dir * 2;
+    const irisCy = cy + 2;
+
+    const irisGrad = ctx.createLinearGradient(irisCx, irisCy - irisRy, irisCx, irisCy + irisRy);
+    irisGrad.addColorStop(0.0, '#0b1020');
     irisGrad.addColorStop(0.28, eyeHex);
-    irisGrad.addColorStop(0.82, eyeHex);
+    irisGrad.addColorStop(0.76, eyeHex);
     irisGrad.addColorStop(1.0, '#fef08a');
     ctx.fillStyle = irisGrad;
     ctx.beginPath();
-    ctx.ellipse(cx, irisY, irisRx, irisRy, 0, 0, Math.PI * 2);
+    ctx.ellipse(irisCx, irisCy, irisRx, irisRy, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    // Crisp dark iris outer rim
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Luminous lower-crescent anime glow inside iris
+    ctx.fillStyle = 'rgba(255, 251, 214, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(irisCx, irisCy + irisRy * 0.46, irisRx * 0.56, irisRy * 0.24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Deep pupil
     ctx.fillStyle = '#090d16';
     ctx.beginPath();
     ctx.ellipse(
-      cx,
-      irisY + 2,
-      irisRx * (expr === 'sweat' ? 0.36 : 0.46),
-      irisRy * (expr === 'sweat' ? 0.36 : 0.46),
+      irisCx,
+      irisCy + 1,
+      irisRx * (expr === 'sweat' ? 0.34 : 0.44),
+      irisRy * (expr === 'sweat' ? 0.34 : 0.46),
       0,
       0,
       Math.PI * 2
     );
     ctx.fill();
 
+    // Twin Anime Catchlights (large tilted oval upper-left + tiny crisp sparkle lower-right!)
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(cx - irisRx * 0.38, irisY - irisRy * 0.34, isFemale ? 12 : 10, 0, Math.PI * 2);
-    ctx.arc(cx + irisRx * 0.35, irisY + irisRy * 0.32, isFemale ? 6 : 5, 0, Math.PI * 2);
+    ctx.ellipse(irisCx - irisRx * 0.36, irisCy - irisRy * 0.34, isFemale ? 9.5 : 8, isFemale ? 11.5 : 9, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(irisCx + irisRx * 0.34, irisCy + irisRy * 0.34, isFemale ? 4.8 : 4.0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Bold Upper Eyelash
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = isFemale ? 15 : 13;
+    // Thick Tapered Japanese Anime Upper Eyelash + Crisp Wing Flick!
+    const ox = cx + dir * (wHalf + 6);
+    const ix = cx - dir * (wHalf + 1);
+    const topLift = expr === 'fierce' ? hHalf * 1.14 : expr === 'cool' ? hHalf * 0.86 : hHalf * 1.20;
+    const innerDrop = expr === 'fierce' ? hHalf * 0.14 : -hHalf * 0.12;
+    const outerTilt = expr === 'fierce' ? -hHalf * 0.46 : -hHalf * 0.26;
+    ctx.fillStyle = '#090d16';
+    ctx.beginPath();
+    ctx.moveTo(ix, cy + innerDrop);
+    ctx.bezierCurveTo(
+      cx - dir * wHalf * 0.35, cy - topLift - (isFemale ? 14 : 11),
+      cx + dir * wHalf * 0.58, cy - topLift * 0.98 - (isFemale ? 13 : 10),
+      ox + dir * (isFemale ? 5 : 2), cy + outerTilt - (isFemale ? 4 : 2)
+    );
+    ctx.lineTo(ox - dir * 4, cy + outerTilt + 7);
+    ctx.bezierCurveTo(
+      cx + dir * wHalf * 0.50, cy - topLift * 0.88,
+      cx - dir * wHalf * 0.35, cy - topLift * 0.92,
+      ix, cy + innerDrop + 4
+    );
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle delicate double-eyelid crease above upper lash
+    ctx.strokeStyle = 'rgba(92, 52, 46, 0.55)';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - dir * wHalf * 0.55, cy - topLift - 12);
+    ctx.quadraticCurveTo(cx + dir * wHalf * 0.1, cy - topLift - 19, cx + dir * wHalf * 0.72, cy - topLift * 0.76 - 10);
+    ctx.stroke();
+
+    // Subtle clean lower lash hint
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.65)';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - dir * wHalf * 0.45, cy + hHalf * 0.78);
+    ctx.quadraticCurveTo(cx, cy + hHalf * 0.90, cx + dir * wHalf * 0.62, cy + hHalf * 0.62);
+    ctx.stroke();
+
+    // Expressive Natural Anime Eyebrows
+    ctx.strokeStyle = '#181828';
+    ctx.lineWidth = expr === 'fierce' ? 10 : isFemale ? 6.5 : 8.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
     if (expr === 'fierce') {
-      const outerX = cx + (isLeft ? -rx - 6 : rx + 6);
-      const innerX = cx + (isLeft ? rx - 2 : -rx + 2);
-      ctx.moveTo(outerX, cy - ry * 0.58);
-      ctx.quadraticCurveTo(cx, cy - ry * 1.05, innerX, cy - ry * 0.12);
+      ctx.moveTo(cx + dir * (wHalf + 8), cy - hHalf - 36);
+      ctx.lineTo(cx - dir * (wHalf - 2), cy - hHalf - 6);
     } else if (expr === 'cool') {
-      // Sharp horizontal half-lidded focus line!
-      ctx.moveTo(cx - rx - 6, cy - ry * 0.56);
-      ctx.lineTo(cx + rx + 6, cy - ry * 0.56);
+      ctx.moveTo(cx - wHalf - 2, cy - hHalf - 22);
+      ctx.lineTo(cx + wHalf + 2, cy - hHalf - 22);
+    } else if (expr === 'sweat') {
+      ctx.moveTo(cx + dir * (wHalf + 4), cy - hHalf - 16);
+      ctx.quadraticCurveTo(cx, cy - hHalf - 28, cx - dir * (wHalf - 2), cy - hHalf - 34);
     } else {
-      ctx.arc(cx, cy + 4, rx + 2, Math.PI * 1.06, Math.PI * 1.94);
-    }
-    ctx.stroke();
-
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(cx, cy - 2, rx * 0.84, Math.PI * 0.20, Math.PI * 0.80);
-    ctx.stroke();
-
-    // Expressive Anime Eyebrows
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = expr === 'fierce' ? 14 : isFemale ? 9 : 11;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    if (expr === 'fierce') {
-      const ox = cx + (isLeft ? -54 : 54);
-      const ix = cx + (isLeft ? 46 : -46);
-      ctx.moveTo(ox, cy - ry - 34);
-      ctx.lineTo(ix, cy - ry - 2);
-    } else if (expr === 'cool') {
-      ctx.moveTo(cx - 50, cy - ry - 18);
-      ctx.lineTo(cx + 50, cy - ry - 18);
-    } else {
-      const ox = cx + (isLeft ? -50 : 50);
-      const ix = cx + (isLeft ? 44 : -44);
-      ctx.moveTo(ox, cy - ry - 10);
-      ctx.quadraticCurveTo(cx, cy - ry - 26, ix, cy - ry - 34);
+      ctx.moveTo(cx - dir * (wHalf - 2), cy - hHalf - 24);
+      ctx.quadraticCurveTo(cx + dir * 6, cy - hHalf - 38, cx + dir * (wHalf + 6), cy - hHalf - 22);
     }
     ctx.stroke();
   };
 
-  drawEye(172, true);
-  drawEye(340, false);
+  // Closer, balanced Japanese anime eye spacing!
+  drawEye(192, true);
+  drawEye(320, false);
 
-  // Subtle Anime Nose Shadow
-  ctx.fillStyle = 'rgba(130, 74, 60, 0.55)';
+  // Dainty small anime nose shadow dot/flick
+  ctx.fillStyle = 'rgba(130, 74, 60, 0.62)';
   ctx.beginPath();
-  ctx.moveTo(256, 294);
-  ctx.lineTo(249, 314);
-  ctx.lineTo(260, 312);
+  ctx.moveTo(256, 296);
+  ctx.lineTo(252, 310);
+  ctx.lineTo(259, 309);
   ctx.closePath();
   ctx.fill();
 
-  // Dynamic Expressive Mouth
-  ctx.strokeStyle = '#1e1418';
+  // Lively Anime Mouth
+  ctx.strokeStyle = '#381e24';
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (expr === 'fierce') {
-    // Passionate open shouting mouth (熱血燃燒張嘴大喊!)
     ctx.fillStyle = '#9f1239';
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.moveTo(206, 356);
-    ctx.quadraticCurveTo(256, 336, 306, 356);
-    ctx.quadraticCurveTo(298, 418, 256, 420);
-    ctx.quadraticCurveTo(214, 418, 206, 356);
+    ctx.moveTo(214, 356);
+    ctx.quadraticCurveTo(256, 340, 298, 356);
+    ctx.quadraticCurveTo(292, 408, 256, 410);
+    ctx.quadraticCurveTo(220, 408, 214, 356);
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(216, 356);
-    ctx.quadraticCurveTo(256, 344, 296, 356);
-    ctx.lineTo(290, 372);
-    ctx.quadraticCurveTo(256, 366, 222, 372);
+    ctx.moveTo(222, 356);
+    ctx.quadraticCurveTo(256, 346, 290, 356);
+    ctx.lineTo(286, 369);
+    ctx.quadraticCurveTo(256, 364, 226, 369);
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = '#fb7185';
     ctx.beginPath();
-    ctx.ellipse(256, 404, 28, 13, 0, 0, Math.PI * 2);
+    ctx.ellipse(256, 396, 23, 11, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(206, 356);
-    ctx.quadraticCurveTo(256, 336, 306, 356);
-    ctx.quadraticCurveTo(298, 418, 256, 420);
-    ctx.quadraticCurveTo(214, 418, 206, 356);
+    ctx.moveTo(214, 356);
+    ctx.quadraticCurveTo(256, 340, 298, 356);
+    ctx.quadraticCurveTo(292, 408, 256, 410);
+    ctx.quadraticCurveTo(220, 408, 214, 356);
     ctx.stroke();
   } else if (expr === 'cool') {
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 5.5;
     ctx.beginPath();
-    ctx.moveTo(222, 372);
-    ctx.quadraticCurveTo(256, 370, 290, 368);
+    ctx.moveTo(232, 368);
+    ctx.quadraticCurveTo(256, 366, 280, 365);
     ctx.stroke();
   } else if (expr === 'sweat') {
     ctx.fillStyle = '#ffffff';
-    ctx.lineWidth = 6.5;
+    ctx.lineWidth = 5.5;
     ctx.beginPath();
-    ctx.roundRect(210, 356, 92, 32, 12);
+    ctx.roundRect(218, 354, 76, 26, 10);
     ctx.fill();
     ctx.stroke();
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(214, 372);
-    ctx.lineTo(298, 372);
+    ctx.moveTo(222, 367);
+    ctx.lineTo(290, 367);
     ctx.stroke();
 
-    // Classic Blue Anime Sweat Drop!
-    const sx = 414;
-    const sy = 204;
-    const swGrad = ctx.createLinearGradient(sx, sy - 42, sx, sy + 42);
+    // Classic Blue Anime Sweat Drop on temple!
+    const sx = 392;
+    const sy = 210;
+    const swGrad = ctx.createLinearGradient(sx, sy - 38, sx, sy + 38);
     swGrad.addColorStop(0.0, '#e0f2fe');
     swGrad.addColorStop(0.45, '#38bdf8');
     swGrad.addColorStop(1.0, '#0284c7');
     ctx.fillStyle = swGrad;
     ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 4.5;
     ctx.beginPath();
-    ctx.moveTo(sx, sy - 44);
-    ctx.bezierCurveTo(sx + 28, sy - 4, sx + 26, sy + 36, sx, sy + 38);
-    ctx.bezierCurveTo(sx - 26, sy + 36, sx - 28, sy - 4, sx, sy - 44);
+    ctx.moveTo(sx, sy - 38);
+    ctx.bezierCurveTo(sx + 24, sy - 4, sx + 22, sy + 32, sx, sy + 34);
+    ctx.bezierCurveTo(sx - 22, sy + 32, sx - 24, sy - 4, sx, sy - 38);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.ellipse(sx - 7, sy + 6, 4.5, 11, -0.25, 0, Math.PI * 2);
+    ctx.ellipse(sx - 6, sy + 5, 4, 9.5, -0.25, 0, Math.PI * 2);
     ctx.fill();
   } else {
-    // Confident smirk (勾起嘴角微笑!)
-    ctx.lineWidth = 7.5;
-    ctx.beginPath();
-    ctx.moveTo(212, 372);
-    ctx.quadraticCurveTo(260, 386, 306, 354);
-    ctx.stroke();
+    // Charming lively anime smile (gentle open/upturned smile for female, confident smirk for male!)
+    if (isFemale) {
+      ctx.fillStyle = '#f472b6';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(228, 358);
+      ctx.quadraticCurveTo(256, 364, 284, 356);
+      ctx.quadraticCurveTo(276, 384, 256, 384);
+      ctx.quadraticCurveTo(236, 384, 228, 358);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(222, 368);
+      ctx.quadraticCurveTo(260, 379, 294, 354);
+      ctx.stroke();
+    }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -622,9 +631,11 @@ export function createAnimeFaceTexture(
 class CharacterModelLibraryImpl {
   constructor() {
     this.templates = { male: null, female: null };
+    this.useImportedModels = true; // One-click UseImportedModels toggle!
     this.loaded = false;
     this.loadingPromise = null;
     this.listeners = [];
+    this.changeListeners = new Set();
   }
 
   onReady(cb) {
@@ -633,6 +644,72 @@ class CharacterModelLibraryImpl {
     } else {
       this.listeners.push(cb);
       this.preload();
+    }
+  }
+
+  onChange(cb) {
+    this.changeListeners.add(cb);
+    return () => this.changeListeners.delete(cb);
+  }
+
+  _notifyChange() {
+    this.changeListeners.forEach((fn) => fn(this.getStatus()));
+  }
+
+  setUseImportedModels(enabled) {
+    this.useImportedModels = Boolean(enabled);
+    this._notifyChange();
+  }
+
+  getStatus() {
+    return {
+      useImportedModels: this.useImportedModels,
+      hasMale: Boolean(this.templates.male),
+      hasFemale: Boolean(this.templates.female),
+    };
+  }
+
+  /**
+   * One-click load a user-exported .vrm / .glb / .fbx model file right from their computer!
+   */
+  async loadLocalModelFile(gender, file) {
+    if (!file) return false;
+    const key = gender === 'female' ? 'female' : 'male';
+    const blobUrl = URL.createObjectURL(file);
+    try {
+      const lower = file.name.toLowerCase();
+      let scene = null;
+      if (lower.endsWith('.fbx')) {
+        const loader = new FBXLoader();
+        const fbx = await loader.loadAsync(blobUrl);
+        fbx.scale.setScalar(0.01);
+        scene = fbx;
+      } else {
+        const loader = new GLTFLoader();
+        const gltf = await loader.loadAsync(blobUrl);
+        scene = gltf.scene;
+      }
+      if (scene) {
+        // Normalize imported model scale & ground pivot cleanly to ~1.72m tall with feet at y=0!
+        const box = new THREE.Box3().setFromObject(scene);
+        const size = box.getSize(new THREE.Vector3());
+        if (size.y > 0.1) {
+          const targetH = key === 'female' ? 1.66 : 1.78;
+          const s = targetH / size.y;
+          scene.scale.multiplyScalar(s);
+          box.setFromObject(scene);
+          scene.position.y -= box.min.y;
+        }
+        this.templates[key] = scene;
+        this.useImportedModels = true;
+        this._notifyChange();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      URL.revokeObjectURL(blobUrl);
     }
   }
 
@@ -681,7 +758,7 @@ class CharacterModelLibraryImpl {
   }
 
   hasExternalModel(gender) {
-    return Boolean(this.templates[gender]);
+    return this.useImportedModels && Boolean(this.templates[gender]);
   }
 
   /**

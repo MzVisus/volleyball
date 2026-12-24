@@ -407,6 +407,27 @@
           <button type="button" id="btn-reroll-team" class="btn-reroll" title="重新隨機隊友外觀與背號">🎲 隨機隊友</button>
         </div>
 
+        <!-- One-Click External VRoid (.vrm / .glb / .fbx) Model Switch -->
+        <div class="custom-section vrm-import-box">
+          <div class="vrm-toggle-row">
+            <label class="vrm-switch-label">
+              <input type="checkbox" id="opt-use-imported" checked />
+              <span>使用外部匯入模型 (UseImportedModels)</span>
+            </label>
+            <span class="vrm-status-pill" id="vrm-status-pill">預設風格</span>
+          </div>
+          <div class="vrm-upload-row">
+            <label class="vrm-file-btn">
+              📂 載入男 .vrm/.fbx
+              <input type="file" id="file-vrm-male" accept=".vrm,.glb,.gltf,.fbx" hidden />
+            </label>
+            <label class="vrm-file-btn">
+              📂 載入女 .vrm/.fbx
+              <input type="file" id="file-vrm-female" accept=".vrm,.glb,.gltf,.fbx" hidden />
+            </label>
+          </div>
+        </div>
+
         <div class="start-cta-stack">
           <button id="btn-play-match" class="btn-anime-start">
             <span class="cta-main">START MATCH</span>

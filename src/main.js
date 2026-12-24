@@ -8,6 +8,7 @@ import {
   HERO_HAIR_STYLES,
   HERO_JERSEY_PRESETS,
   HERO_SKIN_TONES,
+  characterModels,
 } from './game/CharacterModelLibrary.js';
 
 const container = document.getElementById('game-container');
@@ -37,6 +38,10 @@ const diffBtns = document.querySelectorAll('.diff-btn');
 const venuePills = document.querySelectorAll('.venue-pill');
 const optTeamMode = document.getElementById('opt-team-mode');
 const btnRerollTeam = document.getElementById('btn-reroll-team');
+const optUseImported = document.getElementById('opt-use-imported');
+const vrmStatusPill = document.getElementById('vrm-status-pill');
+const fileVrmMale = document.getElementById('file-vrm-male');
+const fileVrmFemale = document.getElementById('file-vrm-female');
 const btnPlayMatch = document.getElementById('btn-play-match');
 const btnPlayPractice = document.getElementById('btn-play-practice');
 const btnToggleGuide = document.getElementById('btn-toggle-guide');
@@ -282,6 +287,50 @@ optTeamMode?.addEventListener('change', () => {
 
 btnRerollTeam?.addEventListener('click', () => {
   game.setTeamMode(optTeamMode ? optTeamMode.value : 'mixed');
+});
+
+// One-Click External VRoid / VRM / FBX Model Switch & Local File Loader
+function syncImportedModelStatus(status) {
+  const st = status || characterModels.getStatus();
+  if (optUseImported) optUseImported.checked = st.useImportedModels;
+  if (!vrmStatusPill) return;
+  const loadedList = [];
+  if (st.hasMale) loadedList.push('男');
+  if (st.hasFemale) loadedList.push('女');
+  if (loadedList.length > 0 && st.useImportedModels) {
+    vrmStatusPill.textContent = `已套用 ${loadedList.join('/')} 模型`;
+    vrmStatusPill.classList.add('loaded');
+  } else if (loadedList.length > 0) {
+    vrmStatusPill.textContent = '已暫停外部模型';
+    vrmStatusPill.classList.remove('loaded');
+  } else {
+    vrmStatusPill.textContent = '內建動漫模型';
+    vrmStatusPill.classList.remove('loaded');
+  }
+}
+
+characterModels.onReady(() => syncImportedModelStatus());
+characterModels.onChange((st) => syncImportedModelStatus(st));
+syncImportedModelStatus();
+
+optUseImported?.addEventListener('change', () => {
+  characterModels.setUseImportedModels(optUseImported.checked);
+});
+
+fileVrmMale?.addEventListener('change', async () => {
+  const f = fileVrmMale.files?.[0];
+  if (!f) return;
+  if (vrmStatusPill) vrmStatusPill.textContent = '載入男模型中...';
+  const ok = await characterModels.loadLocalModelFile('male', f);
+  if (!ok && vrmStatusPill) vrmStatusPill.textContent = '載入失敗（請用 .vrm/.glb/.fbx）';
+});
+
+fileVrmFemale?.addEventListener('change', async () => {
+  const f = fileVrmFemale.files?.[0];
+  if (!f) return;
+  if (vrmStatusPill) vrmStatusPill.textContent = '載入女模型中...';
+  const ok = await characterModels.loadLocalModelFile('female', f);
+  if (!ok && vrmStatusPill) vrmStatusPill.textContent = '載入失敗（請用 .vrm/.glb/.fbx）';
 });
 
 btnToggleGuide?.addEventListener('click', () => {
