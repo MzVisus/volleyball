@@ -85,7 +85,7 @@ export class VolleyballGame {
       hairColor: '#181c2a',
       faceStyle: 'confident',
       eyeColor: '#b45309',
-      jerseyPreset: 'orange_black',
+      jerseyPreset: 'crimson_gold',
       number: 10,
     };
     this.teamMode = 'mixed'; // AI Team Generator gender mode ('mixed' | 'male' | 'female')
@@ -820,6 +820,7 @@ export class VolleyballGame {
       this.player.setPose(1.6, COURT.HALF_LENGTH + 1.55, 0, 0.08);
       this.ball.resetTo(1.6, 1.35, COURT.HALF_LENGTH + 1.1, 'player');
       this._setStatus('你的發球 (可後退蓄力)');
+      this.ai.updateMatchExpressions(this.playerScore, this.oppScore, 'player_serve');
       this.audio.playWhistle(false);
     } else {
       this.phase = 'OPP_SERVE_WAIT';
@@ -828,6 +829,7 @@ export class VolleyballGame {
       this.player.setPose(-1.6, 5.8, 0, 0.08);
       this.ball.resetTo(0, 1.4, -COURT.HALF_LENGTH - 0.5, 'opp');
       this._setStatus('對手發球');
+      this.ai.updateMatchExpressions(this.playerScore, this.oppScore, 'opp_serve');
       this.audio.playWhistle(false);
     }
   }
@@ -2199,6 +2201,7 @@ export class VolleyballGame {
     if (winner === 'player') {
       this.playerScore++;
       this.servingTeam = 'player';
+      this.ai.updateMatchExpressions(this.playerScore, this.oppScore, 'player_scored');
 
       // Track detailed MVP Match Stats (ONLY on genuine player-scored plays, NEVER opponent serve/block outs!)
       if (wasPlayerHumanScorer) {
@@ -2247,6 +2250,7 @@ export class VolleyballGame {
     } else {
       this.oppScore++;
       this.servingTeam = 'opp';
+      this.ai.updateMatchExpressions(this.playerScore, this.oppScore, 'opp_scored');
       this.audio.playWhistle(false);
       this.audio.playCheer(false, false);
       this.court.triggerCrowdCheer(0.65);

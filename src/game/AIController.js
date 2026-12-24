@@ -228,16 +228,19 @@ export class AIController {
             ? 'male'
             : 'female';
 
-        // Exact role height scaling: Blocker 1.06x | Libero 0.92x | Others 0.98–1.03x
+        // Distinct athletic height & build variation across roles (no clone silhouette!)
         let heightScale;
         if (agent.role === 'blocker') {
-          heightScale = 1.06;
+          heightScale = 1.09; // Towering long-limbed Middle Blocker!
         } else if (agent.role === 'libero') {
-          heightScale = 0.92;
+          heightScale = 0.89; // Agile compact Libero!
+        } else if (agent.role === 'spiker') {
+          heightScale = 1.04; // Athletic tall Ace Spiker!
         } else {
-          heightScale = +(0.98 + Math.random() * 0.05).toFixed(2);
+          heightScale = 0.96; // Nimble Setter!
         }
 
+        // Every AI player gets a unique non-repeating anime hair color & distinct eye iris color!
         const hairColor = shuffledHairs[(idx + colorOffset) % shuffledHairs.length];
         const eyeColor = shuffledEyes[(idx + colorOffset) % shuffledEyes.length];
         const num = nums[idx];
@@ -250,8 +253,11 @@ export class AIController {
           number: num,
           team: agent.team,
           isLibero: agent.role === 'libero',
+          role: agent.role,
           gender,
-          customHairTint: idx === 0 ? null : hairColor,
+          faceStyle: agent.team === 'player' ? 'confident' : 'cool',
+          customHairTint: hairColor,
+          customEyeTint: eyeColor,
           heightScale,
         });
       });
@@ -259,6 +265,33 @@ export class AIController {
 
     assignGroup(this.allies, allyNums, 0);
     assignGroup(this.opponents, oppNums, 2);
+  }
+
+  /**
+   * Dynamically drive AI teammate & opponent VRM facial expressions based on live match flow!
+   * - Leading / Scored -> 'confident' / 'fierce'
+   * - Got spiked on / Conceded point -> 'sweat' (with animated 2D forehead sweat drop!)
+   * - Serve ready / Tension -> 'fierce' / 'cool'
+   */
+  updateMatchExpressions(playerScore = 0, oppScore = 0, eventType = 'serve_ready') {
+    if (eventType === 'player_scored') {
+      this.allies.forEach((a) => a.mesh.setExpression(playerScore >= oppScore ? 'confident' : 'fierce'));
+      this.opponents.forEach((o) => o.mesh.setExpression('sweat'));
+    } else if (eventType === 'opp_scored') {
+      this.allies.forEach((a) => a.mesh.setExpression('sweat'));
+      this.opponents.forEach((o) => o.mesh.setExpression('confident'));
+    } else if (eventType === 'player_serve') {
+      this.allies.forEach((a) => a.mesh.setExpression(playerScore > oppScore + 1 ? 'confident' : 'fierce'));
+      this.opponents.forEach((o) => o.mesh.setExpression(oppScore < playerScore - 2 ? 'sweat' : 'cool'));
+    } else if (eventType === 'opp_serve') {
+      this.allies.forEach((a) => a.mesh.setExpression('cool'));
+      this.opponents.forEach((o) => o.mesh.setExpression(oppScore > playerScore + 1 ? 'confident' : 'fierce'));
+    } else {
+      const allyMood = playerScore > oppScore ? 'confident' : playerScore < oppScore - 2 ? 'sweat' : 'cool';
+      const oppMood = oppScore > playerScore ? 'confident' : oppScore < playerScore - 2 ? 'sweat' : 'cool';
+      this.allies.forEach((a) => a.mesh.setExpression(allyMood));
+      this.opponents.forEach((o) => o.mesh.setExpression(oppMood));
+    }
   }
 
   getDiff() {

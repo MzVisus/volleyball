@@ -16,23 +16,21 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
  */
 
 export const ANIME_HAIR_COLORS = [
-  0x181c2a,
-  0x6b3e26,
-  0xf97316,
-  0xfacc15,
-  0x1d4ed8,
-  0x9f1239,
-  0x94a3b8,
-  0x0f766e,
+  '#181c2a', // 黑髮 (Jet Black)
+  '#ff7b1c', // 亮橘色 (Fiery Orange)
+  '#facc15', // 金黃色 (Golden Blonde)
+  '#e2e8f0', // 銀白色 (Silver White)
+  '#1d4ed8', // 深藍色 (Deep Anime Blue)
+  '#be123c', // 酒紅色 (Wine Red)
 ];
 
 export const ANIME_EYE_COLORS = [
-  '#b45309',
-  '#eab308',
-  '#0284c7',
-  '#059669',
-  '#dc2626',
-  '#7c3aed',
+  '#ef4444', // 熾紅眼
+  '#38bdf8', // 天藍眼
+  '#f59e0b', // 金琥珀眼
+  '#10b981', // 翡翠綠眼
+  '#a855f7', // 紫羅蘭眼
+  '#ec4899', // 櫻粉紅眼
 ];
 
 export const HERO_SKIN_TONES = [
@@ -129,28 +127,30 @@ export const HERO_JERSEY_PRESETS = {
 
 export const TEAM_PALETTES = {
   player: {
-    main: '#f97316',
-    accent: '#0f172a',
-    trim: '#fef08a',
+    // 我方：熱血紅黑隊服 (Fiery Red + Black + White Trim!)
+    main: '#dc2626',
+    accent: '#111827',
+    trim: '#ffffff',
     numFill: '#ffffff',
     numStroke: '#0f172a',
-    shorts: 0x0f172a,
-    liberoMain: '#0f172a',
-    liberoAccent: '#f97316',
-    liberoNumFill: '#f97316',
-    tagBg: 'rgba(234, 88, 12, 0.90)',
+    shorts: '#111827',
+    liberoMain: '#facc15',
+    liberoAccent: '#111827',
+    liberoNumFill: '#111827',
+    tagBg: 'rgba(220, 38, 38, 0.92)',
   },
   opp: {
-    main: '#0284c7',
-    accent: '#ffffff',
-    trim: '#bae6fd',
-    numFill: '#ffffff',
-    numStroke: '#0c2444',
-    shorts: 0x172554,
-    liberoMain: '#f8fafc',
-    liberoAccent: '#0284c7',
-    liberoNumFill: '#0284c7',
-    tagBg: 'rgba(2, 132, 199, 0.88)',
+    // 敵方：清爽白底＋天藍色條紋排球服 (Crisp Pure White + Sky-Blue Stripes!)
+    main: '#f8fafc',
+    accent: '#0ea5e9',
+    trim: '#38bdf8',
+    numFill: '#0284c7',
+    numStroke: '#ffffff',
+    shorts: '#0c4a6e',
+    liberoMain: '#0ea5e9',
+    liberoAccent: '#f8fafc',
+    liberoNumFill: '#ffffff',
+    tagBg: 'rgba(14, 165, 233, 0.90)',
   },
 };
 
@@ -203,12 +203,13 @@ function scaleBoneWithCompensation(humanoid, boneName, sx, sy, sz, childNames = 
 }
 
 /**
- * Apply Gender-Specific Volleyball Athlete Bone Proportion Tuning to a VRM instance:
+ * Apply Gender-Specific + Role-Specific Volleyball Athlete Bone Proportion Tuning to a VRM instance:
  * - Male (~1.85m): Broad V-taper shoulders (+9%) & upperChest (+9%), trim waist, powerful long legs!
  * - Female (~1.72m): 8-head proportion (-3% head), slim hourglass waist (-10%), sculpted hips (+7–8%) &
  *   upperChest (+8% S-curve depth), elongated slender legs (+5%)!
+ * - Role silhouette overrides: Blocker (tall broad reach), Libero (nimble compact), Spiker (athletic power).
  */
-function applyAthleticBoneProportions(vrm, gender) {
+function applyAthleticBoneProportions(vrm, gender, role = 'hero') {
   const h = vrm?.humanoid;
   if (!h) return;
 
@@ -263,11 +264,132 @@ function applyAthleticBoneProportions(vrm, gender) {
     if (lFoot) lFoot.scale.y /= 1.03;
     if (rFoot) rFoot.scale.y /= 1.03;
   }
+
+  // Per-role distinct athletic build variation (Breaks clone silhouette!)
+  if (role === 'blocker') {
+    // Middle Blocker: Towering, longer legs & wider blocking shoulders!
+    scaleBoneWithCompensation(h, 'leftShoulder', 1.05, 1.0, 1.03, ['leftUpperArm']);
+    scaleBoneWithCompensation(h, 'rightShoulder', 1.05, 1.0, 1.03, ['rightUpperArm']);
+    scaleBoneWithCompensation(h, 'leftUpperLeg', 0.98, 1.04, 0.98, ['leftLowerLeg']);
+    scaleBoneWithCompensation(h, 'rightUpperLeg', 0.98, 1.04, 0.98, ['rightLowerLeg']);
+  } else if (role === 'libero') {
+    // Libero: Compact, low-center-of-gravity nimble build!
+    const topChest = h.getRawBoneNode('upperChest') ? 'upperChest' : 'chest';
+    scaleBoneWithCompensation(h, topChest, 0.95, 1.0, 0.96, ['neck', 'leftShoulder', 'rightShoulder']);
+  } else if (role === 'spiker') {
+    // Ace Spiker: Athletic explosive shoulders!
+    scaleBoneWithCompensation(h, 'leftShoulder', 1.04, 1.02, 1.03, ['leftUpperArm']);
+    scaleBoneWithCompensation(h, 'rightShoulder', 1.04, 1.02, 1.03, ['rightUpperArm']);
+  }
+}
+
+// Cache of luminance-preserving recolored 2D canvases (keyed by origTex.uuid + params).
+// Returns a fresh THREE.CanvasTexture wrapper per VRM instance so VRMUtils.deepDispose never breaks sibling players!
+const _recolorCanvasCache = new Map();
+
+function createRecoloredTexture(origTex, primaryHex, accentHex = null, mode = 'hair') {
+  if (!origTex || !origTex.image) return null;
+  const key = `${origTex.uuid}|${primaryHex}|${accentHex || ''}|${mode}`;
+  let canvas = _recolorCanvasCache.get(key);
+
+  if (!canvas) {
+    const img = origTex.image;
+    const size = mode === 'iris' ? 128 : 256;
+    canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    try {
+      ctx.drawImage(img, 0, 0, size, size);
+    } catch {
+      return null;
+    }
+
+    const imgData = ctx.getImageData(0, 0, size, size);
+    const data = imgData.data;
+
+    // Measure average visible pixel luminance so dark brown hair or dark VRoid coats normalize cleanly!
+    let lumSum = 0;
+    let lumCount = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] > 20) {
+        lumSum += (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
+        lumCount++;
+      }
+    }
+    const avgLum = Math.max(0.14, lumCount > 0 ? lumSum / lumCount : 0.45);
+
+    const c1 = new THREE.Color(primaryHex);
+    const c2 = new THREE.Color(accentHex || primaryHex);
+    const r1 = c1.r * 255, g1 = c1.g * 255, b1 = c1.b * 255;
+    const r2 = c2.r * 255, g2 = c2.g * 255, b2 = c2.b * 255;
+
+    for (let y = 0; y < size; y++) {
+      const v = y / size;
+      for (let x = 0; x < size; x++) {
+        const idx = (y * size + x) * 4;
+        const a = data[idx + 3];
+        if (a < 8) continue;
+
+        const rawLum = (0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]) / 255;
+        const relLum = rawLum / avgLum;
+
+        if (mode === 'hair') {
+          const shade = THREE.MathUtils.clamp(0.42 + relLum * 0.62, 0.32, 1.38);
+          const hi = Math.max(0, relLum - 1.25) * 85;
+          data[idx] = Math.min(255, r1 * shade + hi);
+          data[idx + 1] = Math.min(255, g1 * shade + hi);
+          data[idx + 2] = Math.min(255, b1 * shade + hi);
+        } else if (mode === 'iris') {
+          const shade = THREE.MathUtils.clamp(0.28 + relLum * 0.85, 0.16, 1.45);
+          const gleam = Math.max(0, relLum - 1.35) * 110;
+          data[idx] = Math.min(255, r1 * shade + gleam);
+          data[idx + 1] = Math.min(255, g1 * shade + gleam);
+          data[idx + 2] = Math.min(255, b1 * shade + gleam);
+        } else if (mode === 'jersey') {
+          const u = x / size;
+          const stripeBand =
+            (v > 0.16 && v < 0.25) ||
+            (v > 0.72 && v < 0.78) ||
+            Math.abs(((u + v * 0.35) % 0.5) - 0.25) < 0.032;
+          const foldShade = THREE.MathUtils.clamp(0.84 + (relLum - 1.0) * 0.20, 0.74, 1.08);
+          const tr = stripeBand ? r2 : r1;
+          const tg = stripeBand ? g2 : g1;
+          const tb = stripeBand ? b2 : b1;
+          data[idx] = Math.min(255, tr * foldShade);
+          data[idx + 1] = Math.min(255, tg * foldShade);
+          data[idx + 2] = Math.min(255, tb * foldShade);
+        } else if (mode === 'shorts') {
+          const u = x / size;
+          const sideStripe = Math.abs(u - 0.5) < 0.035 || u < 0.04 || u > 0.96;
+          const foldShade = THREE.MathUtils.clamp(0.85 + (relLum - 1.0) * 0.18, 0.72, 1.06);
+          const tr = sideStripe ? r2 : r1;
+          const tg = sideStripe ? g2 : g1;
+          const tb = sideStripe ? b2 : b1;
+          data[idx] = Math.min(255, tr * foldShade);
+          data[idx + 1] = Math.min(255, tg * foldShade);
+          data[idx + 2] = Math.min(255, tb * foldShade);
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    _recolorCanvasCache.set(key, canvas);
+  }
+
+  const outTex = new THREE.CanvasTexture(canvas);
+  outTex.colorSpace = THREE.SRGBColorSpace;
+  outTex.flipY = origTex.flipY;
+  outTex.wrapS = origTex.wrapS;
+  outTex.wrapT = origTex.wrapT;
+  outTex.needsUpdate = true;
+  return outTex;
 }
 
 /**
- * Apply non-destructive team jersey / shorts color tinting (and optional custom Hero hair/skin tint)
- * while preserving 100% of original VRoid Face, Eyes, Eyelashes, Mouth & Hair textures!
+ * Apply non-destructive team jersey / shorts styling + anime hair & eye iris differentiation
+ * while preserving 100% of original VRoid Face, Eye Whites, Eye Highlights, Eyelashes & Mouth!
  */
 export function applyVrmMaterialStyling(vrm, options = {}) {
   if (!vrm?.scene) return;
@@ -276,58 +398,93 @@ export function applyVrmMaterialStyling(vrm, options = {}) {
     isLibero = false,
     customPalette = null,
     customHairTint = null,
+    customEyeTint = null,
     customSkinTint = null,
   } = options;
 
   const pal = customPalette || TEAM_PALETTES[team] || TEAM_PALETTES.player;
-  const jerseyMain = new THREE.Color(isLibero && pal.liberoMain ? pal.liberoMain : pal.main);
-  const jerseyAccent = new THREE.Color(isLibero && pal.liberoAccent ? pal.liberoAccent : pal.accent);
-  const shortsColor = new THREE.Color(pal.shorts);
+  const mainHex = isLibero && pal.liberoMain ? pal.liberoMain : pal.main;
+  const accentHex = isLibero && pal.liberoAccent ? pal.liberoAccent : pal.accent;
+  const shortsHex = pal.shorts || '#111827';
+  const jerseyMain = new THREE.Color(mainHex);
+  const jerseyAccent = new THREE.Color(accentHex);
+  const shortsColor = new THREE.Color(shortsHex);
   const hairColorObj = customHairTint ? new THREE.Color(customHairTint) : null;
   const skinColorObj = customSkinTint ? new THREE.Color(customSkinTint) : null;
 
+  // Determine whether main jersey is bright (like Enemy crisp white!) so cel-shade stays clean sky-tinted, never gray/black!
+  const isLightMain = jerseyMain.r * 0.3 + jerseyMain.g * 0.59 + jerseyMain.b * 0.11 > 0.72;
+
   const styleMat = (mat, meshName) => {
     if (!mat) return;
-    // Cache original VRoid base color & shade color on first visit so repeated UI changes never muddy!
-    if (!mat.userData._origColor && mat.color) {
-      mat.userData._origColor = mat.color.clone();
-    }
-    if (!mat.userData._origShade && mat.shadeColorFactor) {
-      mat.userData._origShade = mat.shadeColorFactor.clone();
+    // Cache original VRoid maps & colors on first visit so repeated UI changes never degrade!
+    if (!mat.userData._cachedVrmOrig) {
+      mat.userData._cachedVrmOrig = true;
+      mat.userData._origColor = mat.color ? mat.color.clone() : null;
+      mat.userData._origShade = mat.shadeColorFactor ? mat.shadeColorFactor.clone() : null;
+      mat.userData._origMap = mat.map || null;
+      mat.userData._origShadeMap = mat.shadeMultiplyTexture || null;
     }
 
     const mName = `${meshName} ${mat.name || ''}`.toLowerCase();
 
-    // 1. NEVER touch Eyes, Iris, Highlight, Brow, Eyelash, Eyeline, Mouth!
-    if (/(eye|iris|highlight|brow|lash|eyeline|mouth|teeth|tongue)/i.test(mName)) {
+    // 1. Eye Iris: allow vibrant anime eye color differentiation ONLY on `EyeIris` (NEVER touch White/Highlight/Lash/Brow/Mouth!)
+    if (/eyeiris|iris/i.test(mName) && !/highlight|white/i.test(mName)) {
+      if (customEyeTint && mat.userData._origMap) {
+        const recoloredIris = createRecoloredTexture(mat.userData._origMap, customEyeTint, null, 'iris');
+        if (recoloredIris) {
+          mat.map = recoloredIris;
+          if ('shadeMultiplyTexture' in mat) mat.shadeMultiplyTexture = recoloredIris;
+          if (mat.color) mat.color.set(0xffffff);
+          if (mat.shadeColorFactor) mat.shadeColorFactor.set(0xdbeafe);
+          mat.needsUpdate = true;
+        }
+      } else {
+        mat.map = mat.userData._origMap;
+        if ('shadeMultiplyTexture' in mat) mat.shadeMultiplyTexture = mat.userData._origShadeMap;
+        if (mat.color && mat.userData._origColor) mat.color.copy(mat.userData._origColor);
+        if (mat.shadeColorFactor && mat.userData._origShade) mat.shadeColorFactor.copy(mat.userData._origShade);
+        mat.needsUpdate = true;
+      }
       return;
     }
 
-    // 2. Hair: keep 100% original VRoid color unless user explicitly chose a custom hair tint!
+    // 2. NEVER touch Eye Whites, Highlights, Brows, Eyelashes, Eyelines, Mouth!
+    if (/(eye|highlight|brow|lash|eyeline|mouth|teeth|tongue)/i.test(mName)) {
+      return;
+    }
+
+    // 3. Hair: Pixel-level luminance-preserving anime hair recolor (silver-white, bright orange, gold, deep blue, wine red, black!)
     if (/hair/i.test(mName)) {
-      if (mat.color && mat.userData._origColor) {
-        if (hairColorObj) {
-          mat.color.copy(mat.userData._origColor).lerp(hairColorObj, 0.72);
-        } else {
-          mat.color.copy(mat.userData._origColor);
+      if (hairColorObj && mat.userData._origMap) {
+        const recoloredHair = createRecoloredTexture(mat.userData._origMap, customHairTint, null, 'hair');
+        if (recoloredHair) {
+          mat.map = recoloredHair;
+          if ('shadeMultiplyTexture' in mat) mat.shadeMultiplyTexture = recoloredHair;
+          if (mat.color) mat.color.set(0xffffff);
+          if (mat.shadeColorFactor) {
+            // Crisp cel-shaded hair shadow (never pitch-black on light hair!)
+            const hairLum = hairColorObj.r * 0.3 + hairColorObj.g * 0.59 + hairColorObj.b * 0.11;
+            mat.shadeColorFactor.set(hairLum > 0.65 ? '#cbd5e1' : '#94a3b8');
+          }
+          mat.needsUpdate = true;
+          return;
         }
       }
-      if (mat.shadeColorFactor && mat.userData._origShade) {
-        if (hairColorObj) {
-          mat.shadeColorFactor.copy(hairColorObj).multiplyScalar(0.58);
-        } else {
-          mat.shadeColorFactor.copy(mat.userData._origShade);
-        }
-      }
+      // Restore 100% original untouched VRoid hair (for Hero default!)
+      mat.map = mat.userData._origMap;
+      if ('shadeMultiplyTexture' in mat) mat.shadeMultiplyTexture = mat.userData._origShadeMap;
+      if (mat.color && mat.userData._origColor) mat.color.copy(mat.userData._origColor);
+      if (mat.shadeColorFactor && mat.userData._origShade) mat.shadeColorFactor.copy(mat.userData._origShade);
+      mat.needsUpdate = true;
       return;
     }
 
-    // 3. Skin (Face & Body): keep 100% original VRoid skin unless user explicitly chose a custom skin tone!
+    // 4. Skin (Face & Body): keep 100% original VRoid skin unless user explicitly chose a custom skin tone!
     if (/skin/i.test(mName)) {
       if (mat.color && mat.userData._origColor) {
         if (skinColorObj) {
-          // Gentle warm tint preserving original VRoid anime face blush & texture detail!
-          mat.color.copy(mat.userData._origColor).lerp(skinColorObj, 0.42);
+          mat.color.copy(mat.userData._origColor).lerp(skinColorObj, 0.38);
         } else {
           mat.color.copy(mat.userData._origColor);
         }
@@ -335,22 +492,47 @@ export function applyVrmMaterialStyling(vrm, options = {}) {
       return;
     }
 
-    // 4. Tops / Jersey (Supports dual-material VRoid tops: CLOTH_01 = Main Jersey, CLOTH_02 = Accent Trim!)
+    // 5. Tops / Jersey: Replace baked dark VRoid shirt map with crisp striped Volleyball Jersey texture!
     if (/tops|shirt|jersey|uniform/i.test(mName)) {
-      const targetCol = /cloth_02|trim|accent|collar/i.test(mName) ? jerseyAccent : jerseyMain;
-      if (mat.color) mat.color.copy(targetCol);
+      const isAccentSlot = /cloth_02|trim|accent|collar/i.test(mName);
+      const slotPrimary = isAccentSlot ? accentHex : mainHex;
+      const slotAccent = isAccentSlot ? mainHex : accentHex;
+      if (mat.userData._origMap) {
+        const jerseyTex = createRecoloredTexture(mat.userData._origMap, slotPrimary, slotAccent, 'jersey');
+        if (jerseyTex) {
+          mat.map = jerseyTex;
+          if ('shadeMultiplyTexture' in mat) mat.shadeMultiplyTexture = jerseyTex;
+          if (mat.color) mat.color.set(0xffffff);
+          if (mat.shadeColorFactor) {
+            mat.shadeColorFactor.set(isLightMain && !isAccentSlot ? '#bae6fd' : '#cbd5e1');
+          }
+          mat.needsUpdate = true;
+          return;
+        }
+      }
+      const fallbackCol = isAccentSlot ? jerseyAccent : jerseyMain;
+      if (mat.color) mat.color.copy(fallbackCol);
       if (mat.shadeColorFactor) {
-        mat.shadeColorFactor.copy(targetCol).multiplyScalar(0.56);
+        mat.shadeColorFactor.copy(fallbackCol).multiplyScalar(isLightMain ? 0.85 : 0.65);
       }
       return;
     }
 
-    // 5. Bottoms / Shorts / Skirt
+    // 6. Bottoms / Shorts / Skirt: Crisp athletic shorts with side accent stripe!
     if (/bottoms|pant|short|skirt/i.test(mName)) {
-      if (mat.color) mat.color.copy(shortsColor);
-      if (mat.shadeColorFactor) {
-        mat.shadeColorFactor.copy(shortsColor).multiplyScalar(0.55);
+      if (mat.userData._origMap) {
+        const shortsTex = createRecoloredTexture(mat.userData._origMap, shortsHex, accentHex, 'shorts');
+        if (shortsTex) {
+          mat.map = shortsTex;
+          if ('shadeMultiplyTexture' in mat) mat.shadeMultiplyTexture = shortsTex;
+          if (mat.color) mat.color.set(0xffffff);
+          if (mat.shadeColorFactor) mat.shadeColorFactor.set('#94a3b8');
+          mat.needsUpdate = true;
+          return;
+        }
       }
+      if (mat.color) mat.color.copy(shortsColor);
+      if (mat.shadeColorFactor) mat.shadeColorFactor.copy(shortsColor).multiplyScalar(0.65);
     }
   };
 
@@ -569,32 +751,37 @@ class CharacterModelLibraryImpl {
     const {
       team = 'player',
       isLibero = false,
+      role = 'hero',
       number = 10,
+      heightScale = 1.0,
       customPalette = null,
       customHairTint = null,
+      customEyeTint = null,
       customSkinTint = null,
     } = options;
 
-    // 1. Apply Gender-Specific VRM Humanoid Bone Proportion Tuning (with inverse child compensation!)
-    applyAthleticBoneProportions(vrm, key);
+    // 1. Apply Gender-Specific + Role-Specific VRM Humanoid Bone Proportion Tuning (with inverse child compensation!)
+    applyAthleticBoneProportions(vrm, key, role);
 
-    // 2. Apply Team Uniform Material Tinting (preserves original VRoid Face/Eyes/Hair/Skin!)
+    // 2. Apply Vibrant Team Uniform + Varied Anime Hair/Eye Styling (preserves Face, Eye Whites & Highlights!)
     applyVrmMaterialStyling(vrm, {
       team,
       isLibero,
       customPalette,
       customHairTint,
+      customEyeTint,
       customSkinTint,
     });
 
-    // 3. Measure tuned model bounding box & scale to target athletic height (Male 1.85m / Female 1.72m)
+    // 3. Measure tuned model bounding box & scale to target athletic height (Male 1.85m / Female 1.72m * heightScale)
     //    and pin shoe soles cleanly to local y = 0!
     vrm.update(0);
     vrm.scene.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(vrm.scene);
     const size = box.getSize(new THREE.Vector3());
     if (size.y > 0.1) {
-      const targetH = key === 'female' ? 1.72 : 1.85;
+      const baseH = key === 'female' ? 1.72 : 1.85;
+      const targetH = baseH * THREE.MathUtils.clamp(heightScale, 0.86, 1.15);
       const scale = targetH / size.y;
       vrm.scene.scale.setScalar(scale);
       vrm.scene.updateMatrixWorld(true);
