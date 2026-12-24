@@ -679,6 +679,7 @@ class CharacterModelLibraryImpl {
     try {
       const lower = file.name.toLowerCase();
       let scene = null;
+      let gltfRef = null;
       if (lower.endsWith('.fbx')) {
         const loader = new FBXLoader();
         const fbx = await loader.loadAsync(blobUrl);
@@ -686,21 +687,29 @@ class CharacterModelLibraryImpl {
         scene = fbx;
       } else {
         const loader = new GLTFLoader();
-        const gltf = await loader.loadAsync(blobUrl);
-        scene = gltf.scene;
+        gltfRef = await loader.loadAsync(blobUrl);
+        scene = gltfRef.scene;
       }
       if (scene) {
-        // Normalize imported model scale & ground pivot cleanly to ~1.72m tall with feet at y=0!
-        const box = new THREE.Box3().setFromObject(scene);
+        // Detect VRM 0.x (faces -Z by spec) vs VRM 1.0 (faces +Z) so loaded characters always face +Z!
+        const isVrm0 = Boolean(gltfRef?.parser?.json?.extensions?.VRM);
+        const wrapper = new THREE.Group();
+        if (isVrm0) scene.rotation.y = Math.PI;
+        wrapper.add(scene);
+
+        // Normalize imported model height & ground pivot cleanly with shoes at y = 0!
+        wrapper.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(wrapper);
         const size = box.getSize(new THREE.Vector3());
         if (size.y > 0.1) {
           const targetH = key === 'female' ? 1.66 : 1.78;
           const s = targetH / size.y;
           scene.scale.multiplyScalar(s);
-          box.setFromObject(scene);
+          wrapper.updateMatrixWorld(true);
+          box.setFromObject(wrapper);
           scene.position.y -= box.min.y;
         }
-        this.templates[key] = scene;
+        this.templates[key] = wrapper;
         this.useImportedModels = true;
         this._notifyChange();
         return true;
@@ -718,15 +727,17 @@ class CharacterModelLibraryImpl {
     this.loadingPromise = (async () => {
       try {
         const res = await fetch('./models/manifest.json', { cache: 'no-store' });
-        if (!res.ok) return;
-        const manifest = await res.json();
-        const jobs = [];
-        if (manifest?.maleModel) {
-          jobs.push(this._loadFile(`./models/${manifest.maleModel.trim()}`).then((s) => (this.templates.male = s)));
-        }
-        if (manifest?.femaleModel) {
-          jobs.push(this._loadFile(`./models/${manifest.femaleModel.trim()}`).then((s) => (this.templates.female = s)));
-        }
+        const manifest = res.ok ? await res.json() : {};
+        const maleFile = manifest?.maleModel?.trim() || 'male.vrm';
+        const femaleFile = manifest?.femaleModel?.trim() || 'female.vrm';
+        const jobs = [
+          this._loadFile(`./models/${maleFile}`, 'male').then((s) => {
+            if (s) this.templates.male = s;
+          }),
+          this._loadFile(`./models/${femaleFile}`, 'female').then((s) => {
+            if (s) this.templates.female = s;
+          }),
+        ];
         await Promise.all(jobs);
       } catch {
         // Manifest optional or no exported .vrm/.glb yet -> falls back cleanly to stylized Anime Male/Female rigs
@@ -739,19 +750,42 @@ class CharacterModelLibraryImpl {
     return this.loadingPromise;
   }
 
-  async _loadFile(url) {
+  async _loadFile(url, gender = 'male') {
     try {
+      // Quick HEAD/GET check so missing optional default files fail quietly
+      const probe = await fetch(url, { method: 'HEAD' });
+      if (!probe.ok) return null;
+
       const lower = url.toLowerCase();
+      let scene = null;
+      let isVrm0 = false;
       if (lower.endsWith('.fbx')) {
         const loader = new FBXLoader();
         const fbx = await loader.loadAsync(url);
         fbx.scale.setScalar(0.01);
-        return fbx;
+        scene = fbx;
+      } else {
+        const loader = new GLTFLoader();
+        const gltf = await loader.loadAsync(url);
+        scene = gltf.scene;
+        isVrm0 = Boolean(gltf?.parser?.json?.extensions?.VRM);
       }
-      // Handles .vrm (glTF 2.0 binary!), .glb, and .gltf natively
-      const loader = new GLTFLoader();
-      const gltf = await loader.loadAsync(url);
-      return gltf.scene;
+      if (!scene) return null;
+
+      const wrapper = new THREE.Group();
+      if (isVrm0) scene.rotation.y = Math.PI;
+      wrapper.add(scene);
+      wrapper.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(wrapper);
+      const size = box.getSize(new THREE.Vector3());
+      if (size.y > 0.1) {
+        const targetH = gender === 'female' ? 1.66 : 1.78;
+        scene.scale.multiplyScalar(targetH / size.y);
+        wrapper.updateMatrixWorld(true);
+        box.setFromObject(wrapper);
+        scene.position.y -= box.min.y;
+      }
+      return wrapper;
     } catch {
       return null;
     }
@@ -762,8 +796,10 @@ class CharacterModelLibraryImpl {
   }
 
   /**
-   * Clone a real VRM/GLB template for an AI court player, convert materials to our Anime Cel-Shaded Toon Shader
-   * + Bold Black Outline, apply random Hair/Eye tint + Team Jersey Palette + Chest/Back 0–99 Number Plates!
+   * Clone a real imported VRoid (.vrm / .glb / .fbx) character for the court:
+   * - 100% PRESERVES original Japanese anime face, eyes, eyelashes, skin, hair textures & mesh geometry UNTOUCHED!
+   * - ONLY tints clothing material slots (Tops -> Orange/Blue team jersey, Bottoms -> Dark shorts) via material color!
+   * - Maps full VRoid Humanoid bones (`J_Bip_*`) for volleyball Ready Stance, spikes, blocks, sets & celebrations!
    */
   cloneForCourt(gender, options = {}) {
     const tpl = this.templates[gender];
@@ -773,67 +809,78 @@ class CharacterModelLibraryImpl {
       team = 'player',
       isLibero = false,
       number = 10,
-      hairColor = 0x6b3e26,
-      eyeColor = '#b45309',
+      customPalette = null,
     } = options;
 
-    const pal = TEAM_PALETTES[team] || TEAM_PALETTES.player;
-    const jerseyTint = new THREE.Color(isLibero ? pal.liberoMain : pal.main);
+    const pal = customPalette || TEAM_PALETTES[team] || TEAM_PALETTES.player;
+    const jerseyTint = new THREE.Color(isLibero && pal.liberoMain ? pal.liberoMain : pal.main);
     const shortsTint = new THREE.Color(pal.shorts);
-    const hairTint = new THREE.Color(hairColor);
-    const eyeTint = new THREE.Color(eyeColor);
 
     const clone = SkeletonUtils.clone(tpl);
-    const bones = { lArm: null, rArm: null, lLeg: null, rLeg: null, spine: null };
+    const bones = {
+      lArm: null,
+      lForearm: null,
+      rArm: null,
+      rForearm: null,
+      lLeg: null,
+      lShin: null,
+      rLeg: null,
+      rShin: null,
+      spine: null,
+      head: null,
+    };
+
+    const tintMaterialSlot = (srcMat, meshName) => {
+      if (!srcMat) return srcMat;
+      const cloned = srcMat.clone();
+      const mName = `${meshName} ${srcMat.name || ''}`.toLowerCase();
+
+      // NEVER overwrite or recolor Face, Eyes, Brows, Lashes, Mouth, Skin, or Hair!
+      if (/(face|skin|eye|iris|brow|lash|mouth|teeth|tongue|hair|bang|head)/i.test(mName)) {
+        return cloned;
+      }
+
+      // ONLY tint Tops / Jersey / Uniform and Bottoms / Shorts / Skirt!
+      if (/(top|shirt|jersey|uniform|onepiece|coat|jacket|hoodie|sweater|cloth)/i.test(mName) && !/(bottom|pant|short|skirt|shoe|sock)/i.test(mName)) {
+        if (cloned.color) cloned.color.lerp(jerseyTint, 0.78);
+      } else if (/(bottom|pant|short|skirt)/i.test(mName)) {
+        if (cloned.color) cloned.color.lerp(shortsTint, 0.82);
+      }
+      return cloned;
+    };
 
     clone.traverse((obj) => {
       if (obj.isBone) {
         const n = obj.name.toLowerCase();
         if (/(left|l_|\.l).*upper.*arm|upperarm_l|j_bip_l_upperarm/i.test(n)) bones.lArm ||= obj;
+        if (/(left|l_|\.l).*lower.*arm|forearm_l|j_bip_l_lowerarm/i.test(n)) bones.lForearm ||= obj;
         if (/(right|r_|\.r).*upper.*arm|upperarm_r|j_bip_r_upperarm/i.test(n)) bones.rArm ||= obj;
+        if (/(right|r_|\.r).*lower.*arm|forearm_r|j_bip_r_lowerarm/i.test(n)) bones.rForearm ||= obj;
         if (/(left|l_|\.l).*upper.*leg|thigh_l|j_bip_l_upperleg/i.test(n)) bones.lLeg ||= obj;
+        if (/(left|l_|\.l).*lower.*leg|shin_l|j_bip_l_lowerleg/i.test(n)) bones.lShin ||= obj;
         if (/(right|r_|\.r).*upper.*leg|thigh_r|j_bip_r_upperleg/i.test(n)) bones.rLeg ||= obj;
-        if (/spine|chest/i.test(n)) bones.spine ||= obj;
+        if (/(right|r_|\.r).*lower.*leg|shin_r|j_bip_r_lowerleg/i.test(n)) bones.rShin ||= obj;
+        if (/j_bip_c_spine|spine/i.test(n)) bones.spine ||= obj;
+        if (/j_bip_c_head|^head$/i.test(n)) bones.head ||= obj;
       }
       if (obj.isMesh) {
-        const nameL = `${obj.name} ${obj.material?.name || ''}`.toLowerCase();
-        const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-        let colorHex = 0xffffff;
-        let useMap = srcMat?.map || null;
-
-        if (/hair|bang|ponytail/i.test(nameL)) {
-          colorHex = hairTint.getHex();
-          useMap = null;
-        } else if (/eye|iris/i.test(nameL)) {
-          colorHex = eyeTint.getHex();
-        } else if (/top|shirt|jersey|cloth|uniform|kimono|sailor/i.test(nameL)) {
-          colorHex = jerseyTint.getHex();
-          useMap = null;
-        } else if (/bottom|pant|short|skirt/i.test(nameL)) {
-          colorHex = shortsTint.getHex();
-          useMap = null;
+        if (Array.isArray(obj.material)) {
+          obj.material = obj.material.map((m) => tintMaterialSlot(m, obj.name));
+        } else {
+          obj.material = tintMaterialSlot(obj.material, obj.name);
         }
-
-        obj.material = createCelMaterial({
-          color: colorHex,
-          map: useMap,
-          bands: 3,
-          rimStrength: 0.45,
-          transparent: Boolean(srcMat?.transparent),
-          alphaTest: srcMat?.alphaTest || 0,
-        });
         obj.castShadow = true;
-        addInvertedHullOutline(obj, { color: 0x090d16, thickness: 0.015, distanceScale: 0.002 });
+        obj.receiveShadow = true;
       }
     });
 
     // Attach crisp front chest & back 0–99 dynamic jersey number decals!
     const plateTex = createNumberPlateTexture(team, number, isLibero);
     const plateMat = new THREE.MeshBasicMaterial({ map: plateTex, transparent: true, depthWrite: false });
-    const frontPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24), plateMat);
-    frontPlate.position.set(0, 1.18, 0.16);
-    const backPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.28), plateMat);
-    backPlate.position.set(0, 1.18, -0.16);
+    const frontPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), plateMat);
+    frontPlate.position.set(0, 1.18, 0.15);
+    const backPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.26), plateMat);
+    backPlate.position.set(0, 1.18, -0.15);
     backPlate.rotation.y = Math.PI;
     clone.add(frontPlate, backPlate);
 

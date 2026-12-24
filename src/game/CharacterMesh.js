@@ -192,8 +192,7 @@ export class CharacterMesh {
         team,
         isLibero,
         number,
-        hairColor,
-        eyeColor,
+        customPalette,
       });
       if (built) {
         this.vrmRoot = built.root;
@@ -1011,18 +1010,33 @@ export class CharacterMesh {
     const lerp = Math.min(1, dt * 14);
 
     if (this.vrmRoot && this.vrmBones) {
-      this.vrmRoot.rotation.x = THREE.MathUtils.lerp(this.vrmRoot.rotation.x, bodyTiltX, lerp);
-      this.vrmRoot.position.y = THREE.MathUtils.lerp(this.vrmRoot.position.y, Math.max(minFloorLocal, FLOOR_SURFACE_Y + extraJumpY), lerp);
-      if (this.vrmBones.lArm) {
-        this.vrmBones.lArm.rotation.x = THREE.MathUtils.lerp(this.vrmBones.lArm.rotation.x, lX, lerp);
-        this.vrmBones.lArm.rotation.z = THREE.MathUtils.lerp(this.vrmBones.lArm.rotation.z, lZ, lerp);
+      // Relax VRoid T-pose arms down (~1.15 rad Z) cleanly into Volleyball Ready Stance & Actions!
+      const b = this.vrmBones;
+      this.vrmRoot.position.y = THREE.MathUtils.lerp(
+        this.vrmRoot.position.y,
+        Math.max(minFloorLocal, FLOOR_SURFACE_Y + extraJumpY),
+        lerp
+      );
+      if (b.spine) b.spine.rotation.x = THREE.MathUtils.lerp(b.spine.rotation.x, bodyTiltX * 0.75, lerp);
+      if (b.head) b.head.rotation.x = THREE.MathUtils.lerp(b.head.rotation.x, headTiltX * 0.75, lerp);
+      if (b.lArm) {
+        b.lArm.rotation.x = THREE.MathUtils.lerp(b.lArm.rotation.x, lX * 0.65, lerp);
+        b.lArm.rotation.z = THREE.MathUtils.lerp(b.lArm.rotation.z, 1.12 - lZ * 0.65, lerp);
       }
-      if (this.vrmBones.rArm) {
-        this.vrmBones.rArm.rotation.x = THREE.MathUtils.lerp(this.vrmBones.rArm.rotation.x, rX, lerp);
-        this.vrmBones.rArm.rotation.z = THREE.MathUtils.lerp(this.vrmBones.rArm.rotation.z, rZ, lerp);
+      if (b.lForearm) {
+        b.lForearm.rotation.x = THREE.MathUtils.lerp(b.lForearm.rotation.x, lElbowX * 0.65, lerp);
       }
-      if (this.vrmBones.lLeg) this.vrmBones.lLeg.rotation.x = THREE.MathUtils.lerp(this.vrmBones.lLeg.rotation.x, lLegX, lerp);
-      if (this.vrmBones.rLeg) this.vrmBones.rLeg.rotation.x = THREE.MathUtils.lerp(this.vrmBones.rLeg.rotation.x, rLegX, lerp);
+      if (b.rArm) {
+        b.rArm.rotation.x = THREE.MathUtils.lerp(b.rArm.rotation.x, rX * 0.65, lerp);
+        b.rArm.rotation.z = THREE.MathUtils.lerp(b.rArm.rotation.z, -1.12 - rZ * 0.65, lerp);
+      }
+      if (b.rForearm) {
+        b.rForearm.rotation.x = THREE.MathUtils.lerp(b.rForearm.rotation.x, rElbowX * 0.65, lerp);
+      }
+      if (b.lLeg) b.lLeg.rotation.x = THREE.MathUtils.lerp(b.lLeg.rotation.x, lLegX * 0.75, lerp);
+      if (b.lShin) b.lShin.rotation.x = THREE.MathUtils.lerp(b.lShin.rotation.x, lKneeX * 0.75, lerp);
+      if (b.rLeg) b.rLeg.rotation.x = THREE.MathUtils.lerp(b.rLeg.rotation.x, rLegX * 0.75, lerp);
+      if (b.rShin) b.rShin.rotation.x = THREE.MathUtils.lerp(b.rShin.rotation.x, rKneeX * 0.75, lerp);
       return;
     }
 
