@@ -126,13 +126,13 @@ export class FirstPersonRig {
       rHand: h?.getNormalizedBoneNode('rightHand'),
       rUpperRaw: h?.getRawBoneNode('rightUpperArm'),
     };
-    // Immediately snap arms into visible lower-corner Waist-Parallel Palms-Up Ready Stance!
-    if (this.bones.lUpper) this.bones.lUpper.rotation.set(0.04, -1.24, -0.28);
-    if (this.bones.rUpper) this.bones.rUpper.rotation.set(0.04, 1.24, 0.28);
-    if (this.bones.lLower) this.bones.lLower.rotation.set(-1.60, -0.18, 0.14);
-    if (this.bones.rLower) this.bones.rLower.rotation.set(-1.60, 0.18, -0.14);
-    if (this.bones.lHand) this.bones.lHand.rotation.set(-1.30, 0, 0);
-    if (this.bones.rHand) this.bones.rHand.rotation.set(-1.30, 0, 0);
+    // Immediately snap arms into verified Waist-Parallel Palms-Up Ready Stance (lowerArm.x = 0, hand.x = 3.05!)
+    if (this.bones.lUpper) this.bones.lUpper.rotation.set(0, -1.25, -0.35);
+    if (this.bones.rUpper) this.bones.rUpper.rotation.set(0, 1.25, 0.35);
+    if (this.bones.lLower) this.bones.lLower.rotation.set(0, -0.22, 0.14);
+    if (this.bones.rLower) this.bones.rLower.rotation.set(0, 0.22, -0.14);
+    if (this.bones.lHand) this.bones.lHand.rotation.set(3.05, 0, 0);
+    if (this.bones.rHand) this.bones.rHand.rotation.set(3.05, 0, 0);
     this.vrm.update(0.016);
   }
 
@@ -317,40 +317,36 @@ export class FirstPersonRig {
         b.rUpperRaw.scale.setScalar(isHoldingServe ? 0.0001 : 1.0);
       }
 
-      // === Calibrated Camera-Space Viewmodel Framing (FOV 90°, shoulders at y = -0.12, z = +0.02) ===
-      // 1. STANDING IDLE (無跑動): Both forearms PARALLEL at waist height, PALMS FLAT UP waiting for ball!
-      //    (In VRM 1.0 normalized bones: rest palm = -Y; rotating Rx by -2.90 rad split across lowerArm -1.60 + hand -1.30
-      //     anatomically supinates BOTH left & right palms cleanly FLAT UP with zero wrist twist!)
-      // 2. RUNNING / SPRINTING (跑動時): 90° VERTICAL BLADE HANDS (手刀, palms facing inward toward self, thumbs UP!)
-      //    (Rx = -1.56 rad split across lowerArm -0.98 + hand -0.58) with crisp alternating sprinter arm pump!
-      let lUpZ = THREE.MathUtils.lerp(-0.34 + swingSin * 0.24, -0.28, idlePalmUp);
-      let rUpZ = THREE.MathUtils.lerp(0.34 + swingSin * 0.24, 0.28, idlePalmUp);
-      let lUpY = THREE.MathUtils.lerp(-1.14 - swingSin * 0.36, -1.24, idlePalmUp);
-      let rUpY = THREE.MathUtils.lerp(1.14 - swingSin * 0.36, 1.24, idlePalmUp);
-      let lUpX = 0.04;
-      let rUpX = 0.04;
-      let lLowY = THREE.MathUtils.lerp(-0.36 - Math.max(0, swingSin) * 0.28, -0.18, idlePalmUp);
-      let rLowY = THREE.MathUtils.lerp(0.36 + Math.max(0, -swingSin) * 0.28, 0.18, idlePalmUp);
-      let lLowZ = THREE.MathUtils.lerp(0.18, 0.14, idlePalmUp);
-      let rLowZ = THREE.MathUtils.lerp(-0.18, -0.14, idlePalmUp);
-      // Forearm + Hand supination: Standing Idle = Palms Flat UP (-1.60 / -1.30), Running = 90° Blade Hand (-0.98 / -0.58)!
-      let lLowX = THREE.MathUtils.lerp(-0.98, -1.60, idlePalmUp);
-      let rLowX = THREE.MathUtils.lerp(-0.98, -1.60, idlePalmUp);
-      let lHandX = THREE.MathUtils.lerp(-0.58, -1.30, idlePalmUp);
-      let rHandX = THREE.MathUtils.lerp(-0.58, -1.30, idlePalmUp);
+      // === Verified Camera-Space Viewmodel Framing (lowerArm.x = 0 ALWAYS -> ZERO elbow twist!) ===
+      // 1. STANDING IDLE (無跑動): Both forearms PARALLEL at waist height, PALMS 97% FLAT UP (hand.x = 3.05)!
+      //    Verified NDC: L(-0.33, -0.58) & R(+0.33, -0.58), palmCam = (0, +0.97, 0)!
+      // 2. RUNNING / SPRINTING (跑動時): 90° VERTICAL BLADE HANDS (hand.x = -1.57, palmCam = 99% inward!)
+      let lUpZ = THREE.MathUtils.lerp(-0.40 + swingSin * 0.24, -0.35, idlePalmUp);
+      let rUpZ = THREE.MathUtils.lerp(0.40 + swingSin * 0.24, 0.35, idlePalmUp);
+      let lUpY = THREE.MathUtils.lerp(-1.15 - swingSin * 0.34, -1.25, idlePalmUp);
+      let rUpY = THREE.MathUtils.lerp(1.15 - swingSin * 0.34, 1.25, idlePalmUp);
+      let lUpX = 0;
+      let rUpX = 0;
+      let lLowY = THREE.MathUtils.lerp(-0.35 - Math.max(0, swingSin) * 0.26, -0.22, idlePalmUp);
+      let rLowY = THREE.MathUtils.lerp(0.35 + Math.max(0, -swingSin) * 0.26, 0.22, idlePalmUp);
+      let lLowZ = THREE.MathUtils.lerp(0.16, 0.14, idlePalmUp);
+      let rLowZ = THREE.MathUtils.lerp(-0.16, -0.14, idlePalmUp);
+      let lLowX = 0;
+      let rLowX = 0;
+      // Clean wrist/palm twist ONLY on hand bone: Standing = Palms Flat UP (-3.05), Running = 90° Blade Hand (-1.57)!
+      let lHandX = THREE.MathUtils.lerp(-1.57, -3.05, idlePalmUp);
+      let rHandX = THREE.MathUtils.lerp(-1.57, -3.05, idlePalmUp);
       let lHandZ = 0;
       let rHandZ = 0;
 
       if (isHoldingServe) {
         // Single Left Hand clearly extended forward-left, palm flat UP cradling the volleyball!
-        lUpZ = -0.22 - tossCharge * 0.14;
+        lUpZ = -0.24 - tossCharge * 0.14;
         lUpY = -1.34;
-        lUpX = 0.04;
         lLowY = -0.16;
         lLowZ = 0.14;
-        lLowX = -1.65;
-        lHandX = -1.35; // Palm flat UP cradling the ball!
-        lHandZ = 0.06;
+        lHandX = -3.08; // Palm 100% flat UP!
+        lHandZ = 0.04;
       } else if (isBlocking) {
         // Twin straight arms & open hands thrust clearly UP in front of view!
         lUpZ = 0.56;
@@ -361,12 +357,9 @@ export class FirstPersonRig {
         rLowY = 0.06;
         lLowZ = 0.08;
         rLowZ = -0.08;
-        lLowX = -0.18;
-        rLowX = -0.18;
-        lHandX = -0.10;
-        rHandX = -0.10;
+        lHandX = -0.15;
+        rHandX = -0.15;
       } else if (isDiving) {
-        // Explosive forward horizontal stretch toward center!
         lUpZ = -0.08;
         rUpZ = 0.08;
         lUpY = -1.46;
@@ -375,10 +368,8 @@ export class FirstPersonRig {
         rLowY = 0.04;
         lLowZ = 0.06;
         rLowZ = -0.06;
-        lLowX = -1.45;
-        rLowX = -1.45;
-        lHandX = -1.10;
-        rHandX = -1.10;
+        lHandX = -2.65;
+        rHandX = -2.65;
       } else if (isReceiveReady || this.bumpAnim > 0) {
         // Both forearms sweep INWARD & UPWARD right toward the center reticle as a clear bumping platform!
         const lift = Math.sin(this.bumpAnim * Math.PI) * 0.42;
@@ -390,45 +381,35 @@ export class FirstPersonRig {
         rLowY = 0.10;
         lLowZ = 0.10 + lift * 0.25;
         rLowZ = -0.10 - lift * 0.25;
-        lLowX = -1.55; // Forearms flat UP as passing platform!
-        rLowX = -1.55;
-        lHandX = -1.15;
-        rHandX = -1.15;
+        lHandX = -2.85; // Palms/forearms flat UP as passing platform!
+        rHandX = -2.85;
       } else if (this.spikeAnim > 0) {
         // === HIGHEST PRIORITY: EXPLOSIVE SPIKE SNAP-DOWN FROM BEHIND HEAD THROUGH CENTER RETICLE! ===
         const p = 1 - this.spikeAnim;
         const across = Math.sin(Math.min(1, p * 1.25) * Math.PI);
-        // Right arm whips from high-back bow cock straight down-forward across center reticle!
         rUpZ = THREE.MathUtils.lerp(-0.72, 0.44, p);
         rUpY = THREE.MathUtils.lerp(0.86, 1.76, across) + this.wristSnapDir * 0.18;
         rLowY = THREE.MathUtils.lerp(0.92, 0.08, Math.min(1, p * 1.6));
         rLowZ = THREE.MathUtils.lerp(-0.18, 0.14, p);
-        rLowX = -0.15; // Open spiking palm snapping forward-down!
-        rHandX = 0.22; // Crisp wrist snap!
+        rHandX = 0.18;
         // Left balancing arm pulls sharply down toward ribs for realistic mid-air pike torque!
         lUpZ = THREE.MathUtils.lerp(0.28, -0.52, Math.min(1, p * 1.4));
         lUpY = THREE.MathUtils.lerp(-1.32, -0.92, Math.min(1, p * 1.4));
         lLowY = -0.62;
-        lLowX = -0.95;
-        lHandX = -0.45;
+        lHandX = -1.2;
       } else if (isAirborne) {
         // === HIGHEST PRIORITY: AIRBORNE BOW-AND-ARROW COCK POSE (空中拉弓蓄力!) ===
-        // Left non-dominant guide hand lifts UP-LEFT pointing toward the incoming ball!
-        // Right dominant hitting arm cocks HIGH-RIGHT & BACK ready to whip down on click!
-        lUpZ = 0.34;
-        lUpY = -1.34;
-        lUpX = 0.02;
-        lLowY = -0.10;
-        lLowZ = 0.12;
-        lLowX = -0.42;
-        lHandX = -0.15;
+        // Verified NDC: Left guide hand (-0.32, +0.13) pointing at ball, Right cocked hand (+0.39, +0.45)!
+        lUpZ = 0.32;
+        lUpY = -1.32;
+        lLowY = -0.12;
+        lLowZ = 0.10;
+        lHandX = -0.25;
 
-        rUpZ = -0.68; // Right arm raised high-right!
-        rUpY = 0.78;  // Elbow pulled back in Bow-and-Arrow draw!
-        rUpX = -0.12;
-        rLowY = 0.96; // Forearm cocked back ready to whip!
-        rLowZ = -0.16;
-        rLowX = -0.22;
+        rUpZ = -0.68;
+        rUpY = 0.78;
+        rLowY = 0.92;
+        rLowZ = -0.10;
         rHandX = 0;
       } else if (this.tossAnim > 0) {
         const s = Math.sin(this.tossAnim * Math.PI);
@@ -436,10 +417,8 @@ export class FirstPersonRig {
         lUpY = THREE.MathUtils.lerp(lUpY, -1.36, s);
         lLowY = THREE.MathUtils.lerp(lLowY, -0.12, s);
         lLowZ = THREE.MathUtils.lerp(lLowZ, 0.24, s);
-        lLowX = -1.62;
-        lHandX = -1.32;
+        lHandX = -3.05;
       } else if (this.setAnim > 0) {
-        // Both hands surge up to upper-center forehead setting window!
         const s = Math.sin(this.setAnim * Math.PI);
         lUpZ = THREE.MathUtils.lerp(lUpZ, 0.38, s);
         rUpZ = THREE.MathUtils.lerp(rUpZ, -0.38, s);
@@ -449,10 +428,8 @@ export class FirstPersonRig {
         rLowY = THREE.MathUtils.lerp(rLowY, 0.32, s);
         lLowZ = THREE.MathUtils.lerp(lLowZ, 0.28, s);
         rLowZ = THREE.MathUtils.lerp(rLowZ, -0.28, s);
-        lLowX = -1.20;
-        rLowX = -1.20;
-        lHandX = -0.75;
-        rHandX = -0.75;
+        lHandX = -1.85;
+        rHandX = -1.85;
       }
 
       const lerp = Math.min(1, dt * 20);

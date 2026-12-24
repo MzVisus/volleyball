@@ -2537,17 +2537,10 @@ export class VolleyballGame {
       const heroFaceYaw = Math.atan2(camX - heroPos.x, camZ - heroPos.z) * 0.55;
       this.heroShowcase.update(dt, heroPos, heroFaceYaw, 0, false, this.elapsed, this.camera.position);
 
-      // Cradle the showcase volleyball gracefully at the Hero's right hip/hand!
+      // Hug the showcase volleyball snugly inside the Hero's right forearm & waist (ZERO floating!)
       this.showcaseBall.visible = true;
-      const handWorld = this.heroShowcase.getRightHandWorldPos(new THREE.Vector3());
-      const forwardDir = new THREE.Vector3(Math.sin(heroFaceYaw), 0, Math.cos(heroFaceYaw));
-      const rightDir = new THREE.Vector3(-Math.cos(heroFaceYaw), 0, Math.sin(heroFaceYaw));
-      this.showcaseBall.position
-        .copy(handWorld)
-        .addScaledVector(forwardDir, 0.04)
-        .addScaledVector(rightDir, -0.02);
-      this.showcaseBall.position.y = Math.max(0.018 + PHYSICS.BALL_RADIUS, this.showcaseBall.position.y + 0.06);
-      this.showcaseBall.rotation.y += dt * 0.6;
+      this.heroShowcase.getBallCradleWorldPos(this.showcaseBall.position, heroFaceYaw);
+      this.showcaseBall.rotation.y += dt * 0.45;
 
       this.court.update(dt);
       this.ai.update(dt, {

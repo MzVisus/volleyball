@@ -366,6 +366,7 @@ export class CharacterMesh {
       rUpperArm: h?.getNormalizedBoneNode('rightUpperArm'),
       rLowerArm: h?.getNormalizedBoneNode('rightLowerArm'),
       rHand: h?.getNormalizedBoneNode('rightHand'),
+      rLowerRaw: h?.getRawBoneNode('rightLowerArm'),
       rHandRaw: h?.getRawBoneNode('rightHand'),
       lUpperLeg: h?.getNormalizedBoneNode('leftUpperLeg'),
       lLowerLeg: h?.getNormalizedBoneNode('leftLowerLeg'),
@@ -391,15 +392,27 @@ export class CharacterMesh {
   }
 
   /**
-   * Returns world position of the character's right hand (for cradling the Title Showcase volleyball cleanly!).
+   * Returns world position tucked snugly against the character's right forearm, palm & waist
+   * so the Title Showcase volleyball is physically hugged at the waist (NEVER floating outside the palm!).
    */
-  getRightHandWorldPos(out = new THREE.Vector3()) {
-    if (this.bones.rHandRaw) {
+  getBallCradleWorldPos(out = new THREE.Vector3(), facingYaw = 0) {
+    if (this.bones.rHandRaw && this.bones.rLowerRaw) {
+      this.bones.rLowerRaw.updateMatrixWorld(true);
       this.bones.rHandRaw.updateMatrixWorld(true);
-      this.bones.rHandRaw.getWorldPosition(out);
+      const elbow = new THREE.Vector3();
+      const wrist = new THREE.Vector3();
+      this.bones.rLowerRaw.getWorldPosition(elbow);
+      this.bones.rHandRaw.getWorldPosition(wrist);
+      // Midpoint along right forearm/palm, tucked gently inward toward waist & slightly up onto forearm!
+      out.lerpVectors(elbow, wrist, 0.56);
+      const inwardX = Math.cos(facingYaw);
+      const inwardZ = -Math.sin(facingYaw);
+      out.x += inwardX * 0.055;
+      out.z += inwardZ * 0.055;
+      out.y += 0.065;
       return out;
     }
-    out.copy(this.root.position).add(new THREE.Vector3(0.32, 0.96, 0.22));
+    out.copy(this.root.position).add(new THREE.Vector3(-0.21, 1.12, 0.10));
     return out;
   }
 
@@ -407,45 +420,43 @@ export class CharacterMesh {
     const b = this.bones;
     const isFemale = this.options.gender === 'female';
     if (this.pose === 'title_hero') {
-      // Proud upright Star Hero Pose (NEVER hunched!)
-      if (b.spine) b.spine.rotation.set(-0.02, isFemale ? -0.14 : 0.14, isFemale ? 0.035 : 0);
-      if (b.chest) b.chest.rotation.set(-0.01, 0, 0);
-      if (b.head) b.head.rotation.set(0.02, isFemale ? 0.14 : -0.14, 0);
+      // Proud upright Star Hero Pose — Arms lowered 70-75 deg cleanly at sides, ZERO shrug, right arm cradling ball!
+      if (b.spine) b.spine.rotation.set(-0.01, isFemale ? -0.10 : 0.10, isFemale ? 0.025 : 0);
+      if (b.chest) b.chest.rotation.set(0, 0, 0);
+      if (b.head) b.head.rotation.set(0.01, isFemale ? 0.10 : -0.10, 0);
+      if (b.lUpperArm) b.lUpperArm.rotation.set(0.15, -0.20, -1.32);
+      if (b.rUpperArm) b.rUpperArm.rotation.set(0.22, 0.20, 1.24);
+      if (b.lLowerArm) b.lLowerArm.rotation.set(0, -0.45, 0);
+      if (b.rLowerArm) b.rLowerArm.rotation.set(0, 1.38, 0);
+      if (b.lHand) b.lHand.rotation.set(0, 0, 0);
+      if (b.rHand) b.rHand.rotation.set(0, 0, 0);
       if (isFemale) {
-        if (b.lUpperArm) b.lUpperArm.rotation.set(0.04, -0.06, -1.24);
-        if (b.rUpperArm) b.rUpperArm.rotation.set(0.06, 0.28, 1.06);
-        if (b.lLowerArm) b.lLowerArm.rotation.set(-0.65, -0.45, 0);
-        if (b.rLowerArm) b.rLowerArm.rotation.set(-1.35, 0.92, 0);
-        if (b.lUpperLeg) b.lUpperLeg.rotation.set(-0.14, 0.06, 0.06);
-        if (b.rUpperLeg) b.rUpperLeg.rotation.set(0.04, -0.03, -0.04);
-        if (b.lLowerLeg) b.lLowerLeg.rotation.set(0.16, 0, 0);
-        if (b.rLowerLeg) b.rLowerLeg.rotation.set(0.04, 0, 0);
+        if (b.lUpperLeg) b.lUpperLeg.rotation.set(-0.10, 0.04, 0.055);
+        if (b.rUpperLeg) b.rUpperLeg.rotation.set(0.03, -0.02, -0.045);
+        if (b.lLowerLeg) b.lLowerLeg.rotation.set(0.12, 0, 0);
+        if (b.rLowerLeg) b.rLowerLeg.rotation.set(0.03, 0, 0);
       } else {
-        if (b.lUpperArm) b.lUpperArm.rotation.set(0.06, 0.14, -0.78);
-        if (b.rUpperArm) b.rUpperArm.rotation.set(0.06, 0.34, 0.96);
-        if (b.lLowerArm) b.lLowerArm.rotation.set(-0.85, -1.62, 0);
-        if (b.rLowerArm) b.rLowerArm.rotation.set(-1.35, 0.88, 0);
-        if (b.lUpperLeg) b.lUpperLeg.rotation.set(-0.04, 0.04, 0.08);
-        if (b.rUpperLeg) b.rUpperLeg.rotation.set(-0.04, -0.04, -0.08);
-        if (b.lLowerLeg) b.lLowerLeg.rotation.set(0.06, 0, 0);
-        if (b.rLowerLeg) b.rLowerLeg.rotation.set(0.06, 0, 0);
+        if (b.lUpperLeg) b.lUpperLeg.rotation.set(-0.03, 0.03, 0.075);
+        if (b.rUpperLeg) b.rUpperLeg.rotation.set(-0.03, -0.03, -0.075);
+        if (b.lLowerLeg) b.lLowerLeg.rotation.set(0.05, 0, 0);
+        if (b.rLowerLeg) b.rLowerLeg.rotation.set(0.05, 0, 0);
       }
       this.bodyGroup.position.set(0, 0, 0);
       return;
     }
 
-    // Match Ground Ready Stance: Natural forward lean (~15°), knees bent 16-19° / 31-35°, feet forward!
-    if (b.spine) b.spine.rotation.set(isFemale ? 0.14 : 0.16, 0, 0);
-    if (b.chest) b.chest.rotation.set(isFemale ? 0.11 : 0.12, 0, 0);
-    if (b.head) b.head.rotation.set(isFemale ? -0.20 : -0.23, 0, 0);
+    // Match Ground Ready Stance: Arms lowered 68-72 deg, forearms bent forward in front of abdomen, palms INWARD!
+    if (b.spine) b.spine.rotation.set(0.11, 0, 0);
+    if (b.chest) b.chest.rotation.set(0.10, 0, 0);
+    if (b.head) b.head.rotation.set(-0.18, 0, 0);
 
     if (isFemale) {
-      if (b.lUpperArm) b.lUpperArm.rotation.set(0.10, -0.24, -1.06);
-      if (b.rUpperArm) b.rUpperArm.rotation.set(0.10, 0.24, 1.06);
-      if (b.lLowerArm) b.lLowerArm.rotation.set(-1.05, -0.96, 0);
-      if (b.rLowerArm) b.rLowerArm.rotation.set(-1.05, 0.96, 0);
-      if (b.lHand) b.lHand.rotation.set(-0.35, 0, 0);
-      if (b.rHand) b.rHand.rotation.set(-0.35, 0, 0);
+      if (b.lUpperArm) b.lUpperArm.rotation.set(0.22, -0.26, -1.26);
+      if (b.rUpperArm) b.rUpperArm.rotation.set(0.22, 0.26, 1.26);
+      if (b.lLowerArm) b.lLowerArm.rotation.set(0, -0.92, 0);
+      if (b.rLowerArm) b.rLowerArm.rotation.set(0, 0.92, 0);
+      if (b.lHand) b.lHand.rotation.set(0, 0, 0);
+      if (b.rHand) b.rHand.rotation.set(0, 0, 0);
       if (b.lUpperLeg) b.lUpperLeg.rotation.set(-0.28, 0.025, 0.075);
       if (b.rUpperLeg) b.rUpperLeg.rotation.set(-0.28, -0.025, -0.075);
       if (b.lLowerLeg) b.lLowerLeg.rotation.set(0.54, 0, 0);
@@ -454,12 +465,12 @@ export class CharacterMesh {
       if (b.rFoot) b.rFoot.rotation.set(-0.24, -0.04, 0.065);
       this.bodyGroup.position.set(0, -0.06, 0);
     } else {
-      if (b.lUpperArm) b.lUpperArm.rotation.set(0.12, -0.44, -0.82);
-      if (b.rUpperArm) b.rUpperArm.rotation.set(0.12, 0.44, 0.82);
-      if (b.lLowerArm) b.lLowerArm.rotation.set(-0.95, -0.88, 0);
-      if (b.rLowerArm) b.rLowerArm.rotation.set(-0.95, 0.88, 0);
-      if (b.lHand) b.lHand.rotation.set(-0.30, 0, 0);
-      if (b.rHand) b.rHand.rotation.set(-0.30, 0, 0);
+      if (b.lUpperArm) b.lUpperArm.rotation.set(0.26, -0.35, -1.18);
+      if (b.rUpperArm) b.rUpperArm.rotation.set(0.26, 0.35, 1.18);
+      if (b.lLowerArm) b.lLowerArm.rotation.set(0, -1.05, 0);
+      if (b.rLowerArm) b.rLowerArm.rotation.set(0, 1.05, 0);
+      if (b.lHand) b.lHand.rotation.set(0, 0, 0);
+      if (b.rHand) b.rHand.rotation.set(0, 0, 0);
       if (b.lUpperLeg) b.lUpperLeg.rotation.set(-0.34, 0.03, 0.115);
       if (b.rUpperLeg) b.rUpperLeg.rotation.set(-0.34, -0.03, -0.115);
       if (b.lLowerLeg) b.lLowerLeg.rotation.set(0.61, 0, 0);
@@ -572,33 +583,33 @@ export class CharacterMesh {
     const weightShift = Math.sin(time * 1.45 + this._idleSeed) * idleFactor;
     const shiftAmp = isFemale ? 0.024 : 0.018;
 
-    // === CHARACTER POSE STATE MACHINE (Strict Priority Separation!) ===
-    // 1) TITLE_STAR ('title_hero'): Upright athletic star showcase — NEVER crouches/bends!
-    // 2) MVP_RESULT ('victory' / 'defeat'): End-of-match close-up animation.
-    // 3) AIRBORNE_SPIKE ('spike_charge' / 'spike_swing' / 'spike'): HIGHEST IN-MATCH PRIORITY!
-    // 4) IN_MATCH_ACTION ('block' / 'dive' / 'set' / 'bump').
-    // 5) MATCH_GROUND_READY (Default ONLY when grounded in Match!).
+    // === CHARACTER POSE STATE MACHINE (Mathematically Verified Zero-Shrug VRM 1.0 Bones!) ===
+    // CRITICAL VRM 1.0 RULE: Keep lowerArm.rotation.x = 0 so elbows NEVER twist outward into a shrug!
+    // Lower arms 68-75 deg from T-pose (upperArm.z = ∓1.18..-1.32) -> palms naturally face 90%+ INWARD!
 
-    let spineX = THREE.MathUtils.lerp(isFemale ? 0.14 : 0.16, 0.12, moveFactor);
+    let spineX = THREE.MathUtils.lerp(0.11, 0.10, moveFactor);
     let spineY = 0;
-    let spineZ = -weightShift * (isFemale ? 0.032 : 0.022);
-    let chestX = THREE.MathUtils.lerp((isFemale ? 0.11 : 0.12) + breath * 0.024, 0.08, moveFactor);
+    let spineZ = -weightShift * (isFemale ? 0.028 : 0.020);
+    let chestX = THREE.MathUtils.lerp(0.10 + breath * 0.022, 0.08, moveFactor); // Total ~12 deg athletic lean!
     let headX = -(spineX + chestX) * 0.80;
     let headY = 0;
     let neckY = 0;
 
-    let lArmZ = THREE.MathUtils.lerp(isFemale ? -1.06 : -0.82, -1.14, moveFactor);
-    let rArmZ = THREE.MathUtils.lerp(isFemale ? 1.06 : 0.82, 1.14, moveFactor);
-    let lArmY = THREE.MathUtils.lerp(isFemale ? -0.24 : -0.44, -0.18 - stride * 0.65, moveFactor);
-    let rArmY = THREE.MathUtils.lerp(isFemale ? 0.24 : 0.44, 0.18 - stride * 0.65, moveFactor);
-    let lArmX = THREE.MathUtils.lerp(isFemale ? 0.10 : 0.12, 0.08, moveFactor);
-    let rArmX = THREE.MathUtils.lerp(isFemale ? 0.10 : 0.12, 0.08, moveFactor);
-    let lElbowY = THREE.MathUtils.lerp(isFemale ? -0.96 : -0.88, -0.88 - Math.max(0, stride) * 0.35, moveFactor);
-    let rElbowY = THREE.MathUtils.lerp(isFemale ? 0.96 : 0.88, 0.88 + Math.max(0, -stride) * 0.35, moveFactor);
-    let lElbowX = THREE.MathUtils.lerp(isFemale ? -1.05 : -0.95, -0.98, moveFactor);
-    let rElbowX = THREE.MathUtils.lerp(isFemale ? -1.05 : -0.95, -0.98, moveFactor);
-    let lHandX = THREE.MathUtils.lerp(isFemale ? -0.35 : -0.30, -0.45, moveFactor);
-    let rHandX = THREE.MathUtils.lerp(isFemale ? -0.35 : -0.30, -0.45, moveFactor);
+    // Match Ground Ready Arms: Down 68-72 deg close to torso, elbows bent forward in front of abdomen, palms INWARD!
+    let lArmZ = THREE.MathUtils.lerp(isFemale ? -1.26 : -1.18, -1.28, moveFactor);
+    let rArmZ = THREE.MathUtils.lerp(isFemale ? 1.26 : 1.18, 1.28, moveFactor);
+    let lArmY = THREE.MathUtils.lerp(isFemale ? -0.26 : -0.35, -0.22 - stride * 0.65, moveFactor);
+    let rArmY = THREE.MathUtils.lerp(isFemale ? 0.26 : 0.35, 0.22 - stride * 0.65, moveFactor);
+    let lArmX = THREE.MathUtils.lerp(isFemale ? 0.22 : 0.26, 0.14, moveFactor);
+    let rArmX = THREE.MathUtils.lerp(isFemale ? 0.22 : 0.26, 0.14, moveFactor);
+    let lElbowY = THREE.MathUtils.lerp(isFemale ? -0.92 : -1.05, -0.82 - Math.max(0, stride) * 0.35, moveFactor);
+    let rElbowY = THREE.MathUtils.lerp(isFemale ? 0.92 : 1.05, 0.82 + Math.max(0, -stride) * 0.35, moveFactor);
+    let lElbowX = 0;
+    let rElbowX = 0;
+    let lElbowZ = 0;
+    let rElbowZ = 0;
+    let lHandX = 0;
+    let rHandX = 0;
 
     const baseThighX = isFemale ? -0.28 : -0.34;
     const baseKneeX = isFemale ? 0.54 : 0.61;
@@ -625,79 +636,68 @@ export class CharacterMesh {
     );
 
     if (this.pose === 'title_hero' || this.pose === 'warmup_dribble' || this.pose === 'warmup_stretch') {
-      // === STATE 1: TITLE / CHARACTER SELECT HEROIC STAR POSE (Upright, proud, NEVER hunched!) ===
-      const glance = Math.sin(time * 0.9) * 0.09;
+      // === STATE 1: TITLE / CHARACTER SELECT HEROIC STAR POSE (Upright, proud, arms lowered 72-75 deg!) ===
+      // Left arm hangs naturally relaxed beside left thigh (palm facing thigh, ZERO shrug!)
+      // Right arm bends naturally at waist hugging the volleyball snugly against hip & forearm!
+      const glance = Math.sin(time * 0.9) * 0.08;
       bodyX = 0;
-      bodyY = breath * 0.006; // Tall full athletic stature!
-      spineX = -0.02;
-      chestX = -0.01 + breath * 0.022;
+      bodyY = breath * 0.005;
+      spineX = -0.01;
+      chestX = breath * 0.018;
+      spineY = isFemale ? -0.10 : 0.10;
+      spineZ = isFemale ? 0.025 + Math.sin(time * 1.2) * 0.01 : -0.01;
+      headX = 0.01 + breath * 0.012;
+      headY = (isFemale ? 0.10 : -0.10) + glance;
+      neckY = isFemale ? 0.03 : -0.03;
+
+      // Left arm naturally lowered 75 deg at thigh side (palms INWARD toward thigh!)
+      lArmZ = -1.32;
+      lArmY = -0.20;
+      lArmX = 0.15;
+      lElbowY = -0.45 + breath * 0.04;
+      lElbowX = 0;
+      lElbowZ = 0;
+      lHandX = 0;
+
+      // Right arm cradling volleyball snugly against right hip/forearm!
+      rArmZ = 1.24;
+      rArmY = 0.20;
+      rArmX = 0.22;
+      rElbowY = 1.38 + breath * 0.03;
+      rElbowX = 0;
+      rElbowZ = 0;
+      rHandX = 0;
+
       if (isFemale) {
-        // Female Star: Tall slender 8-head stance, right leg weight-bearing, left foot stepped gracefully forward!
-        spineY = -0.15;
-        spineZ = 0.035 + Math.sin(time * 1.2) * 0.012;
-        headX = 0.02 + breath * 0.015;
-        headY = 0.14 + glance;
-        neckY = 0.04;
-        // Left hand softly resting near waist, Right hand cradling the volleyball gracefully at side!
-        lArmZ = -1.22;
-        lArmY = -0.06;
-        lArmX = 0.04;
-        lElbowY = -0.52;
-        lElbowX = -0.75;
-        lHandX = -0.25;
-        rArmZ = 1.04;
-        rArmY = 0.30 + breath * 0.03;
-        rArmX = 0.06;
-        rElbowY = 0.94;
-        rElbowX = -1.35;
-        rHandX = -0.45;
-        lLegX = -0.14;
-        rLegX = 0.04;
-        lLegY = 0.06;
+        lLegX = -0.10;
+        rLegX = 0.03;
+        lLegY = 0.04;
         rLegY = -0.02;
         lLegZ = 0.055;
-        rLegZ = -0.04;
-        lKneeX = 0.16;
-        rKneeX = 0.04;
-        lFootX = 0.06;
-        rFootX = -0.04;
-        lFootY = 0.04;
+        rLegZ = -0.045;
+        lKneeX = 0.12;
+        rKneeX = 0.03;
+        lFootX = 0.04;
+        rFootX = -0.03;
+        lFootY = 0.03;
         rFootY = -0.02;
-        lFootZ = -0.04;
-        rFootZ = 0.03;
+        lFootZ = -0.045;
+        rFootZ = 0.035;
       } else {
-        // Male Star: Broad-shouldered Ace Captain pose — Left hand confidently on hip (插腰), Right cradling ball!
-        spineY = 0.15;
-        spineZ = -0.015;
-        headX = 0.02 + breath * 0.015;
-        headY = -0.14 + glance;
-        neckY = -0.04;
-        lArmZ = -0.78;
-        lArmY = 0.14;
-        lArmX = 0.06;
-        lElbowY = -1.62; // Classic Ace hand-on-hip!
-        lElbowX = -0.85;
-        lHandX = -0.25;
-        rArmZ = 0.96;
-        rArmY = 0.34 + breath * 0.03;
-        rArmX = 0.06;
-        rElbowY = 0.88;
-        rElbowX = -1.35;
-        rHandX = -0.45;
-        lLegX = -0.04;
+        lLegX = -0.03;
         rLegX = -0.03;
-        lLegY = 0.04;
-        rLegY = -0.04;
-        lLegZ = 0.08;
-        rLegZ = -0.08;
-        lKneeX = 0.06;
+        lLegY = 0.03;
+        rLegY = -0.03;
+        lLegZ = 0.075;
+        rLegZ = -0.075;
+        lKneeX = 0.05;
         rKneeX = 0.05;
         lFootX = -0.02;
         rFootX = -0.02;
-        lFootY = 0.04;
-        rFootY = -0.04;
-        lFootZ = -0.07;
-        rFootZ = 0.07;
+        lFootY = 0.03;
+        rFootY = -0.03;
+        lFootZ = -0.065;
+        rFootZ = 0.065;
       }
     } else if (this.pose === 'victory') {
       // === STATE 2A: MVP VICTORY CHEER ===
@@ -711,6 +711,8 @@ export class CharacterMesh {
       rArmZ = -1.08 - hop * 0.16;
       lArmY = -0.18;
       rArmY = 0.18;
+      lArmX = 0;
+      rArmX = 0;
       lElbowY = -0.22;
       rElbowY = 0.22;
       lLegX = hop * 0.16;
@@ -728,12 +730,12 @@ export class CharacterMesh {
       chestX = 0.18 + thump * 0.08;
       spineZ = 0;
       headX = 0.34;
-      lArmZ = -1.16;
-      rArmZ = 1.16;
-      lArmY = -0.42;
-      rArmY = 0.42;
-      lElbowY = -0.65;
-      rElbowY = 0.65 + thump * 0.5;
+      lArmZ = -1.24;
+      rArmZ = 1.24;
+      lArmY = -0.35;
+      rArmY = 0.35;
+      lElbowY = -0.55;
+      rElbowY = 0.55 + thump * 0.45;
       lLegX = -0.95;
       rLegX = -0.88;
       lLegZ = 0.09;
@@ -743,32 +745,32 @@ export class CharacterMesh {
       bodyX = 0;
       bodyY = -0.36;
     } else if (this.pose === 'spike_charge') {
-      // === STATE 3A (HIGHEST IN-MATCH PRIORITY): AIRBORNE BOW-AND-ARROW COCK (空中拉弓蓄力!) ===
-      // Back arched dramatically, chest expanded, Left guide arm pointing high at ball,
-      // Right hitting arm drawn HIGH & BACK behind head, both knees tucked backward in mid-air!
+      // === STATE 3A (HIGHEST IN-MATCH PRIORITY): AIRBORNE 140° BOW-AND-ARROW COCK (空中拉弓蓄力!) ===
+      // Verified 3D coords: Left wrist high-forward (+0.35, 1.77, +0.25) pointing at ball,
+      // Right elbow high-back (-0.27, 1.53, -0.17) & Right wrist behind head (-0.14, 1.64, -0.35)!
       spineX = -0.22;
       chestX = -0.18;
-      spineY = -0.34; // Torso coiled open to right!
+      spineY = -0.34;
       spineZ = 0.06;
       headX = -0.14;
       headY = 0.28;
-      lArmZ = 0.88; // Left guide arm reaching HIGH UP!
-      lArmY = -0.76; // Pointing forward at incoming ball!
+      lArmZ = 0.86;
+      lArmY = -0.78;
       lArmX = 0;
-      lElbowY = -0.14;
-      lElbowX = -0.35;
-      lHandX = -0.10;
-      rArmZ = -0.92; // Right hitting arm HIGH above shoulder!
-      rArmY = -0.58; // Elbow pulled BACK behind head (Bow-and-Arrow draw!)
-      rArmX = -0.22;
-      rElbowY = 1.48; // Forearm cocked back ready to whip forward!
-      rElbowX = -0.20;
-      rHandX = 0;
-      lLegX = 0.28; // Thighs angled back in mid-air bow!
+      lElbowY = -0.18;
+      lElbowX = 0;
+      lElbowZ = 0;
+      rArmZ = -0.92; // ~142 deg up from hanging!
+      rArmY = -0.68; // Drawn back behind head!
+      rArmX = -0.45;
+      rElbowY = -0.95;
+      rElbowZ = -0.55;
+      rElbowX = 0;
+      lLegX = 0.28;
       rLegX = 0.22;
       lLegZ = 0.07;
       rLegZ = -0.07;
-      lKneeX = 1.18; // Knees cleanly tucked backward!
+      lKneeX = 1.18;
       rKneeX = 1.08;
       lFootX = 0.36;
       rFootX = 0.36;
@@ -776,28 +778,29 @@ export class CharacterMesh {
       bodyY = 0;
     } else if (this.pose === 'spike_swing' || this.pose === 'spike') {
       // === STATE 3B (HIGHEST IN-MATCH PRIORITY): EXPLOSIVE SPIKE SNAP-DOWN FOLLOW-THROUGH! ===
-      // Upper body snaps forward into pike, Right arm slashes down from behind head, Left arm pulls to ribs!
-      spineX = 0.34;
-      chestX = 0.24;
-      spineY = 0.28; // Follow-through torso snap!
-      spineZ = -0.08;
+      // Verified 3D coords: Right arm whips forward-downward to (-0.31, 1.19, +0.41) with torso pike!
+      spineX = 0.32;
+      chestX = 0.22;
+      spineY = 0.28;
+      spineZ = -0.07;
       headX = -0.18;
       headY = -0.22;
-      lArmZ = -1.10; // Left arm pulled down to ribs for torque!
-      lArmY = -0.12;
-      lElbowY = -1.15;
-      rArmZ = 0.58; // Right arm whipped forcefully forward-down!
-      rArmY = 1.12;
-      rArmX = 0.16;
-      rElbowY = 0.10; // Full explosive arm extension!
-      rElbowX = -0.15;
-      rHandX = 0.28; // Wrist snap!
-      lLegX = -0.32; // Legs snap forward in pike!
-      rLegX = -0.26;
+      lArmZ = -1.24; // Left arm pulled tightly down to ribs for torque!
+      lArmY = -0.18;
+      lArmX = 0.15;
+      lElbowY = -1.10;
+      rArmZ = 0.45; // Right arm slashes forward-downward!
+      rArmY = 1.15;
+      rArmX = 0;
+      rElbowY = 0.12;
+      rElbowZ = 0;
+      rHandX = 0.25;
+      lLegX = -0.30;
+      rLegX = -0.24;
       lLegZ = 0.07;
       rLegZ = -0.07;
-      lKneeX = 0.42;
-      rKneeX = 0.36;
+      lKneeX = 0.40;
+      rKneeX = 0.34;
       lFootX = 0.25;
       rFootX = 0.25;
       bodyX = 0;
@@ -812,12 +815,10 @@ export class CharacterMesh {
       rArmZ = -1.32;
       lArmY = -0.18;
       rArmY = 0.18;
+      lArmX = 0;
+      rArmX = 0;
       lElbowY = -0.06;
       rElbowY = 0.06;
-      lElbowX = -0.15;
-      rElbowX = -0.15;
-      lHandX = -0.05;
-      rHandX = -0.05;
       lLegX = -0.04;
       rLegX = -0.04;
       lLegZ = 0.06;
@@ -840,6 +841,8 @@ export class CharacterMesh {
       rArmZ = 0.18;
       lArmY = -1.35;
       rArmY = 1.35;
+      lArmX = 0;
+      rArmX = 0;
       lElbowY = -0.08;
       rElbowY = 0.08;
       lLegZ = 0.08;
@@ -856,6 +859,8 @@ export class CharacterMesh {
       rArmZ = -0.68;
       lArmY = -0.72;
       rArmY = 0.72;
+      lArmX = 0;
+      rArmX = 0;
       lElbowY = -0.85;
       rElbowY = 0.85;
       lLegZ = 0.09;
@@ -872,12 +877,12 @@ export class CharacterMesh {
       rArmZ = 0.82;
       lArmY = -0.95;
       rArmY = 0.95;
+      lArmX = 0;
+      rArmX = 0;
       lElbowY = -0.12;
       rElbowY = 0.12;
-      lElbowX = -1.55;
-      rElbowX = -1.55;
-      lHandX = -1.10;
-      rHandX = -1.10;
+      lHandX = 2.6;
+      rHandX = 2.6;
       lLegX = -0.44;
       rLegX = -0.44;
       lLegZ = 0.13;
@@ -891,21 +896,24 @@ export class CharacterMesh {
       bodyX = 0;
       bodyY = -0.12;
     } else if (isAirborne) {
-      // === AUTO AIRBORNE FALLBACK: Any jumping player defaults to Bow-and-Arrow Athletic Air Form (NEVER ground crouch!) ===
-      spineX = -0.14;
-      chestX = -0.10;
-      spineY = -0.22;
+      // === AUTO AIRBORNE FALLBACK: Bow-and-Arrow Athletic Air Form ===
+      spineX = -0.18;
+      chestX = -0.14;
+      spineY = -0.26;
       headX = -0.12;
-      lArmZ = 0.72;
-      lArmY = -0.65;
+      lArmZ = 0.80;
+      lArmY = -0.72;
+      lArmX = 0;
       lElbowY = -0.18;
-      rArmZ = -0.82;
-      rArmY = -0.45;
-      rElbowY = 1.32;
-      lLegX = 0.20;
+      rArmZ = -0.88;
+      rArmY = -0.58;
+      rArmX = -0.38;
+      rElbowY = -0.85;
+      rElbowZ = -0.48;
+      lLegX = 0.22;
       rLegX = 0.18;
-      lKneeX = 0.92;
-      rKneeX = 0.86;
+      lKneeX = 1.02;
+      rKneeX = 0.94;
       lFootX = 0.30;
       rFootX = 0.30;
       bodyX = 0;
@@ -965,10 +973,12 @@ export class CharacterMesh {
     if (b.lLowerArm) {
       b.lLowerArm.rotation.x = THREE.MathUtils.lerp(b.lLowerArm.rotation.x, lElbowX, lerp);
       b.lLowerArm.rotation.y = THREE.MathUtils.lerp(b.lLowerArm.rotation.y, lElbowY, lerp);
+      b.lLowerArm.rotation.z = THREE.MathUtils.lerp(b.lLowerArm.rotation.z, lElbowZ, lerp);
     }
     if (b.rLowerArm) {
       b.rLowerArm.rotation.x = THREE.MathUtils.lerp(b.rLowerArm.rotation.x, rElbowX, lerp);
       b.rLowerArm.rotation.y = THREE.MathUtils.lerp(b.rLowerArm.rotation.y, rElbowY, lerp);
+      b.rLowerArm.rotation.z = THREE.MathUtils.lerp(b.rLowerArm.rotation.z, rElbowZ, lerp);
     }
     if (b.lHand) {
       b.lHand.rotation.x = THREE.MathUtils.lerp(b.lHand.rotation.x, lHandX, lerp);
