@@ -837,9 +837,13 @@ class CharacterModelLibraryImpl {
     });
 
     // 2. Hide Face, Hair, Bottoms, Shoes & HairBack; keep ONLY Skin & Sleeves/Tops!
+    //    Force frustumCulled = false on EVERY Mesh & SkinnedMesh so hidden torso/head bounds NEVER cull the FPS arms!
     vrm.scene.traverse((obj) => {
-      if (obj.isMesh) {
-        const n = obj.name.toLowerCase();
+      if (obj.isMesh || obj.isSkinnedMesh) {
+        obj.frustumCulled = false;
+        obj.castShadow = false; // Prevent headless FPV torso from casting shadow at player's feet
+        obj.receiveShadow = true;
+        const n = (obj.name || '').toLowerCase();
         if (/(face|hair)/i.test(n)) {
           obj.visible = false;
           return;
@@ -872,10 +876,11 @@ class CharacterModelLibraryImpl {
       if (bn) bn.scale.setScalar(0.0001);
     });
 
-    // 4. Measure exact VRM shoulder height so shoulders sit precisely below & behind camera (-0.28m Y, +0.18m Z)
-    //    regardless of raw VRoid export height — guaranteeing arms frame lower-left & lower-right cleanly!
+    // 4. Measure exact VRM shoulder height so shoulders sit right behind/below camera (-0.13m Y, +0.03m Z)
+    //    regardless of Male/Female raw export height — placing forearms & hands squarely inside the lower-left
+    //    & lower-right screen view frustum while keeping torso behind the camera lens!
     vrm.scene.rotation.y = Math.PI; // Facing forward along camera -Z!
-    vrm.scene.scale.setScalar(1.04);
+    vrm.scene.scale.setScalar(1.06);
     vrm.update(0);
     vrm.scene.updateMatrixWorld(true);
     const lShoulder = vrm.humanoid?.getRawBoneNode('leftShoulder');
@@ -885,7 +890,7 @@ class CharacterModelLibraryImpl {
       lShoulder.getWorldPosition(sp);
       if (sp.y > 0.5 && sp.y < 2.2) shoulderY = sp.y;
     }
-    vrm.scene.position.set(0, -(shoulderY + 0.24), 0.18);
+    vrm.scene.position.set(0, -(shoulderY + 0.13), 0.03);
 
     return vrm;
   }

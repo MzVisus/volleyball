@@ -49,8 +49,12 @@ export class FirstPersonRig {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    this.slashMainMesh = new THREE.Mesh(this._createCrescentGeo(0.58, 0.13, Math.PI * 0.78), this.slashMainMat);
-    this.slashSubMesh = new THREE.Mesh(this._createCrescentGeo(0.46, 0.06, Math.PI * 0.72), this.slashSubMat);
+    this.slashMainMesh = new THREE.Mesh(this._createCrescentGeo(0.58, 0.14, Math.PI * 0.82), this.slashMainMat);
+    this.slashSubMesh = new THREE.Mesh(this._createCrescentGeo(0.46, 0.07, Math.PI * 0.76), this.slashSubMat);
+    this.slashMainMesh.frustumCulled = false;
+    this.slashSubMesh.frustumCulled = false;
+    this.slashMainMesh.renderOrder = 10;
+    this.slashSubMesh.renderOrder = 10;
     this.slashSubMesh.position.z = -0.02;
     this.slashGroup.add(this.slashMainMesh, this.slashSubMesh);
     this.slashGroup.visible = false;
@@ -105,6 +109,12 @@ export class FirstPersonRig {
     if (!vrm) return;
 
     this.vrm = vrm;
+    // Force frustumCulled = false on EVERY Mesh & SkinnedMesh so arms NEVER disappear during fast swings or head pitch!
+    vrm.scene.traverse((obj) => {
+      if (obj.isMesh || obj.isSkinnedMesh) {
+        obj.frustumCulled = false;
+      }
+    });
     this.swayGroup.add(vrm.scene);
     const h = vrm.humanoid;
     this.bones = {
@@ -116,6 +126,11 @@ export class FirstPersonRig {
       rHand: h?.getNormalizedBoneNode('rightHand'),
       rUpperRaw: h?.getRawBoneNode('rightUpperArm'),
     };
+    // Immediately snap arms into visible lower-corner Ready Stance (never flash T-pose!)
+    if (this.bones.lUpper) this.bones.lUpper.rotation.set(0.06, -1.16, -0.34);
+    if (this.bones.rUpper) this.bones.rUpper.rotation.set(0.06, 1.16, 0.34);
+    if (this.bones.lLower) this.bones.lLower.rotation.set(1.48, -0.28, 0.18);
+    if (this.bones.rLower) this.bones.rLower.rotation.set(-1.48, 0.28, -0.18);
     this.vrm.update(0.016);
   }
 
@@ -211,6 +226,8 @@ export class FirstPersonRig {
 
   triggerBump() {
     this.bumpAnim = 1.0;
+    this.slashAnim = 0.85;
+    this.slashMode = 'bump';
     this.animState = 'BUMP';
   }
 
@@ -229,6 +246,8 @@ export class FirstPersonRig {
 
   triggerSet() {
     this.setAnim = 1.0;
+    this.slashAnim = 0.72;
+    this.slashMode = 'bump';
     this.animState = 'SET';
   }
 
@@ -296,83 +315,107 @@ export class FirstPersonRig {
         b.rUpperRaw.scale.setScalar(isHoldingServe ? 0.0001 : 1.0);
       }
 
-      // Default Low Side Ready Stance:
-      // Arms angled down & out toward screen lower corners; elbows bent ~105°;
-      // Standing Idle: palms rotated UP (supinated); Running: 90° vertical blade alternating swing!
-      let lUpZ = -1.04;
-      let rUpZ = 1.04;
-      let lUpY = -0.34 - swingSin * 0.58;
-      let rUpY = 0.34 - swingSin * 0.58;
-      let lUpX = 0.16;
-      let rUpX = 0.16;
-      let lLowY = -1.16 - Math.max(0, swingSin) * 0.28;
-      let rLowY = 1.16 + Math.max(0, -swingSin) * 0.28;
-      // Forearm/Hand twist around arm X-axis: Standing = Palm UP (+1.45/-1.45), Running = 90° inward blade (+0.15/-0.15)
-      let lLowX = THREE.MathUtils.lerp(0.15, 1.48, idlePalmUp);
-      let rLowX = THREE.MathUtils.lerp(-0.15, -1.48, idlePalmUp);
+      // === Calibrated Camera-Space Viewmodel Framing (FOV 90°, shoulders at y = -0.13, z = +0.03) ===
+      // Hands frame lower-left (-0.22, -0.25, -0.54) & lower-right (+0.22, -0.25, -0.54) — 100% VISIBLE
+      // in lower screen corners with ZERO occlusion of the center reticle!
+      // Standing Idle: both palms rotated UP waiting for ball!
+      // Running / Sprinting: alternating 90° vertical sprinter blade swing!
+      let lUpZ = -0.34 + swingSin * 0.20;
+      let rUpZ = 0.34 + swingSin * 0.20;
+      let lUpY = -1.16 - swingSin * 0.32;
+      let rUpY = 1.16 - swingSin * 0.32;
+      let lUpX = 0.06;
+      let rUpX = 0.06;
+      let lLowY = -0.28 - Math.max(0, swingSin) * 0.24;
+      let rLowY = 0.28 + Math.max(0, -swingSin) * 0.24;
+      let lLowZ = 0.18;
+      let rLowZ = -0.18;
+      // Forearm/Hand twist around arm X-axis: Standing = Palm UP (+1.48/-1.48), Running = 90° inward blade (+0.16/-0.16)
+      let lLowX = THREE.MathUtils.lerp(0.16, 1.48, idlePalmUp);
+      let rLowX = THREE.MathUtils.lerp(-0.16, -1.48, idlePalmUp);
       let lHandZ = 0;
       let rHandZ = 0;
 
       if (isHoldingServe) {
-        // Single Left Hand outstretched forward, palm flat UP cradling the volleyball!
-        lUpZ = -0.62 - tossCharge * 0.16;
-        lUpY = -0.96;
-        lUpX = 0.08;
-        lLowY = -0.34;
+        // Single Left Hand clearly extended forward-left, palm flat UP cradling the volleyball!
+        lUpZ = -0.22 - tossCharge * 0.14;
+        lUpY = -1.34;
+        lUpX = 0.04;
+        lLowY = -0.18;
+        lLowZ = 0.14;
         lLowX = 1.52; // Palm flat UP!
-        lHandZ = 0.12;
+        lHandZ = 0.08;
       } else if (isBlocking) {
-        // Twin straight arms & open hands skyward!
-        lUpZ = 1.24;
-        rUpZ = -1.24;
-        lUpY = -0.45;
-        rUpY = 0.45;
-        lLowY = -0.08;
-        rLowY = 0.08;
-        lLowX = 0;
-        rLowX = 0;
-      } else if (isDiving) {
-        lUpZ = -0.48;
-        rUpZ = 0.48;
-        lUpY = -1.25;
-        rUpY = 1.25;
+        // Twin straight arms & open hands thrust clearly UP in front of view!
+        lUpZ = 0.56;
+        rUpZ = -0.56;
+        lUpY = -1.26;
+        rUpY = 1.26;
         lLowY = -0.06;
         rLowY = 0.06;
-        lLowX = 0.8;
-        rLowX = -0.8;
+        lLowZ = 0.08;
+        rLowZ = -0.08;
+        lLowX = 0.15;
+        rLowX = -0.15;
+      } else if (isDiving) {
+        // Explosive forward horizontal stretch toward center!
+        lUpZ = -0.08;
+        rUpZ = 0.08;
+        lUpY = -1.46;
+        rUpY = 1.46;
+        lLowY = -0.04;
+        rLowY = 0.04;
+        lLowZ = 0.06;
+        rLowZ = -0.06;
+        lLowX = 1.15;
+        rLowX = -1.15;
       } else if (isReceiveReady || this.bumpAnim > 0) {
-        const lift = Math.sin(this.bumpAnim * Math.PI) * 0.48;
-        lUpZ = -0.68 + lift * 0.45;
-        rUpZ = 0.68 - lift * 0.45;
-        lUpY = -1.18 - lateralReach * 0.28;
-        rUpY = 1.18 - lateralReach * 0.28;
-        lLowY = -0.14;
-        rLowY = 0.14;
-        lLowX = 1.25; // Forearms flat up as passing platform!
-        rLowX = -1.25;
+        // Both forearms sweep INWARD & UPWARD right toward the center reticle as a clear bumping platform!
+        const lift = Math.sin(this.bumpAnim * Math.PI) * 0.42;
+        lUpZ = -0.24 + lift;
+        rUpZ = 0.24 - lift;
+        lUpY = -1.46 - lateralReach * 0.24;
+        rUpY = 1.46 - lateralReach * 0.24;
+        lLowY = -0.10;
+        rLowY = 0.10;
+        lLowZ = 0.10 + lift * 0.25;
+        rLowZ = -0.10 - lift * 0.25;
+        lLowX = 1.38; // Forearms flat up as passing platform!
+        rLowX = -1.38;
       } else if (this.spikeAnim > 0) {
+        // Dramatic high-visibility Spike / Serve Swing slashing right across the CENTER RETICLE!
         const p = 1 - this.spikeAnim;
-        rUpZ = THREE.MathUtils.lerp(-1.18, 0.42, p);
-        rUpY = THREE.MathUtils.lerp(0.38, 1.38, Math.sin(p * Math.PI));
-        rLowY = THREE.MathUtils.lerp(1.15, 0.08, Math.min(1, p * 1.6));
-        rLowX = -0.2;
+        // Phase 1 (cocked high right) -> Phase 2 (sweeps through center reticle) -> Phase 3 (follow-through lower-left)
+        const across = Math.sin(Math.min(1, p * 1.25) * Math.PI);
+        rUpZ = THREE.MathUtils.lerp(-0.62, 0.42, p);
+        rUpY = THREE.MathUtils.lerp(1.12, 1.72, across) + this.wristSnapDir * 0.18;
+        rLowY = THREE.MathUtils.lerp(0.68, 0.12, Math.min(1, p * 1.5));
+        rLowZ = THREE.MathUtils.lerp(-0.18, 0.12, p);
+        rLowX = -0.25;
+        // Left balancing arm pulls slightly down-left during spike follow-through
+        lUpZ = -0.44;
+        lUpY = -1.02;
       } else if (this.tossAnim > 0) {
         const s = Math.sin(this.tossAnim * Math.PI);
-        lUpZ = THREE.MathUtils.lerp(lUpZ, 0.12, s);
-        lUpY = THREE.MathUtils.lerp(lUpY, -1.05, s);
-        lLowY = THREE.MathUtils.lerp(lLowY, -0.25, s);
-        lLowX = 1.48;
+        lUpZ = THREE.MathUtils.lerp(lUpZ, 0.34, s);
+        lUpY = THREE.MathUtils.lerp(lUpY, -1.36, s);
+        lLowY = THREE.MathUtils.lerp(lLowY, -0.12, s);
+        lLowZ = THREE.MathUtils.lerp(lLowZ, 0.24, s);
+        lLowX = 1.52;
       } else if (this.setAnim > 0) {
+        // Both hands surge up to upper-center forehead setting window!
         const s = Math.sin(this.setAnim * Math.PI);
-        lUpZ = THREE.MathUtils.lerp(lUpZ, 0.72, s);
-        rUpZ = THREE.MathUtils.lerp(rUpZ, -0.72, s);
-        lUpY = THREE.MathUtils.lerp(lUpY, -0.85, s);
-        rUpY = THREE.MathUtils.lerp(rUpY, 0.85, s);
-        lLowY = THREE.MathUtils.lerp(lLowY, -0.75, s);
-        rLowY = THREE.MathUtils.lerp(rLowY, 0.75, s);
+        lUpZ = THREE.MathUtils.lerp(lUpZ, 0.38, s);
+        rUpZ = THREE.MathUtils.lerp(rUpZ, -0.38, s);
+        lUpY = THREE.MathUtils.lerp(lUpY, -1.38, s);
+        rUpY = THREE.MathUtils.lerp(rUpY, 1.38, s);
+        lLowY = THREE.MathUtils.lerp(lLowY, -0.32, s);
+        rLowY = THREE.MathUtils.lerp(rLowY, 0.32, s);
+        lLowZ = THREE.MathUtils.lerp(lLowZ, 0.28, s);
+        rLowZ = THREE.MathUtils.lerp(rLowZ, -0.28, s);
       }
 
-      const lerp = Math.min(1, dt * 18);
+      const lerp = Math.min(1, dt * 20);
       if (b.lUpper) {
         b.lUpper.rotation.x = THREE.MathUtils.lerp(b.lUpper.rotation.x, lUpX, lerp);
         b.lUpper.rotation.y = THREE.MathUtils.lerp(b.lUpper.rotation.y, lUpY, lerp);
@@ -386,10 +429,12 @@ export class FirstPersonRig {
       if (b.lLower) {
         b.lLower.rotation.x = THREE.MathUtils.lerp(b.lLower.rotation.x, lLowX, lerp);
         b.lLower.rotation.y = THREE.MathUtils.lerp(b.lLower.rotation.y, lLowY, lerp);
+        b.lLower.rotation.z = THREE.MathUtils.lerp(b.lLower.rotation.z, lLowZ, lerp);
       }
       if (b.rLower) {
         b.rLower.rotation.x = THREE.MathUtils.lerp(b.rLower.rotation.x, rLowX, lerp);
         b.rLower.rotation.y = THREE.MathUtils.lerp(b.rLower.rotation.y, rLowY, lerp);
+        b.rLower.rotation.z = THREE.MathUtils.lerp(b.rLower.rotation.z, rLowZ, lerp);
       }
       if (b.lHand) b.lHand.rotation.z = THREE.MathUtils.lerp(b.lHand.rotation.z, lHandZ, lerp);
       if (b.rHand) b.rHand.rotation.z = THREE.MathUtils.lerp(b.rHand.rotation.z, rHandZ, lerp);
@@ -397,7 +442,7 @@ export class FirstPersonRig {
       this.vrm.update(dt);
     }
 
-    // 4. White Wind-Pressure Slash Arc
+    // 4. White Wind-Pressure Slash Arc (Spike / Serve / Bump / Set / Dive!)
     if (isDiving && !this.wasDiving) {
       this.slashAnim = 1.0;
       this.slashMode = 'dive';
@@ -405,23 +450,29 @@ export class FirstPersonRig {
     this.wasDiving = isDiving;
 
     if (this.slashAnim > 0) {
-      this.slashAnim = Math.max(0, this.slashAnim - dt * (this.slashMode === 'dive' ? 4.4 : 5.6));
+      this.slashAnim = Math.max(0, this.slashAnim - dt * (this.slashMode === 'dive' ? 4.4 : 5.2));
       if (this.slashAnim <= 0) {
         this.slashGroup.visible = false;
       } else {
         this.slashGroup.visible = true;
         const p = 1 - this.slashAnim;
         const fade = Math.sin(this.slashAnim * Math.PI * 0.85);
-        this.slashMainMat.opacity = Math.min(0.95, fade * 0.92);
-        this.slashSubMat.opacity = Math.min(0.75, fade * 0.72);
+        this.slashMainMat.opacity = Math.min(0.96, fade * 0.94);
+        this.slashSubMat.opacity = Math.min(0.78, fade * 0.74);
         if (this.slashMode === 'dive') {
-          this.slashGroup.position.set(0, -0.22, -0.68 - p * 0.18);
+          this.slashGroup.position.set(0, -0.18, -0.62 - p * 0.16);
           this.slashGroup.rotation.set(0.55, 0, Math.PI * 0.5 + (p - 0.5) * 0.4);
           this.slashGroup.scale.setScalar(0.85 + p * 0.45);
+        } else if (this.slashMode === 'bump') {
+          // Crisp upward wind-pressure shockwave arc right above the bumping platform!
+          this.slashGroup.position.set(0, -0.14 + p * 0.24, -0.60);
+          this.slashGroup.rotation.set(-0.35, 0, Math.PI * 0.5);
+          this.slashGroup.scale.setScalar(0.62 + p * 0.42);
         } else {
-          this.slashGroup.position.set(0.08 + this.wristSnapDir * 0.14, 0.06 - p * 0.28, -0.64);
-          this.slashGroup.rotation.set(0.22, -0.35 + this.wristSnapDir * 0.45, -0.65 - p * 1.15);
-          this.slashGroup.scale.setScalar(0.72 + p * 0.52);
+          // Bold diagonal anime spike crescent slicing straight through center reticle!
+          this.slashGroup.position.set(0.04 + this.wristSnapDir * 0.14, 0.08 - p * 0.26, -0.60);
+          this.slashGroup.rotation.set(0.18, -0.28 + this.wristSnapDir * 0.45, -0.58 - p * 1.18);
+          this.slashGroup.scale.setScalar(0.76 + p * 0.54);
         }
       }
     }

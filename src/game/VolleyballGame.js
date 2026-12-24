@@ -32,11 +32,12 @@ export class VolleyballGame {
     this.renderer.toneMappingExposure = 1.08;
     container.appendChild(this.renderer.domElement);
 
-    // Scene & Wide-Angle First-Person Camera (90° default FOV)
+    // Scene & Wide-Angle First-Person Camera (90° default FOV, ultra-close near plane 0.01 for FPS Arms!)
     this.scene = new THREE.Scene();
     this.baseFov = 90;
     this.fovPunch = 0;
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.08, 180);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.01, 180);
+    this.camera.updateProjectionMatrix();
     this.scene.add(this.camera);
 
     // Anime Post-Processing Pipeline: Render -> Subtle Sunlit Bloom -> High-Contrast Anime Color Grade -> Output
@@ -2426,6 +2427,8 @@ export class VolleyballGame {
     this._lastTime = now;
 
     if (!this.paused) {
+      // Guarantee First-Person VRM Arms stay visible in all Playing states (and hidden only in Title / MVP 3rd-person camera!)
+      this.rig.root.visible = this.mode !== 'menu' && !this.mvpCameraState.active;
       this.elapsed += dt;
       this._update(dt);
     }
