@@ -25,10 +25,19 @@ const ARM_POSES = {
   setR: [1.23, -0.73, -0.92, 0, -1.12, -0.09, -1.36, 0.07, -0.6],
   setPopL: [1.23, 0.73, 0.92, 0, 0.5, 0.09, -0.62, -0.07, 0.6],
   setPopR: [1.23, -0.73, -0.92, 0, -0.5, -0.09, -0.62, 0.07, -0.6],
+  // Airborne Deep Heavy Bow-and-Arrow: Left 80° straight aiming arm + Right deep low-back heavy bow draw (elbow <= shoulder!)
   bowL: [0, -1.37, -0.17, 1.4, 0, 0, -1.09, 0, 0.4],
-  bowR: [0.67, -0.5, -0.67, 0.09, -0.84, -0.1, -0.7, 0.5, -0.41],
+  bowR: [-1.44, -0.46, -0.53, 0.05, 1.45, 0.04, 0.81, -0.6, -0.59],
+  // 2-stage Whip Spike Arc: deep low-back bowR -> high overhead whipApexR -> downward slash swingR!
+  whipApexR: [-0.02, 1.31, -1.25, 0.07, 0.07, 0, -0.16, 0.55, -0.25],
   swingR: [0.03, 1.17, -0.06, -1.19, -0.07, -0.15, -0.44, -0.29, -0.5],
   swingPullL: [0.15, -0.65, -0.88, -0.12, -1.31, -0.15, -0.83, -0.5, -0.5],
+  // 165° Straight Overhead Net Block (elbow bend 0°, palms facing opponent +Z & wrists pressed forward!)
+  blockL: [-0.2, -1.56, 1.15, 0, 0, 0, 0.01, -0.6, 0.04],
+  blockR: [-0.11, 1.58, -1.25, 0, 0, 0, 0.02, 0.6, -0.01],
+  // Horizontal Diving Save outstretched straight arms (elbow bend 0°)
+  diveL: [0.13, 0.63, 1.6, 0, 0, 0, 0.71, 0.39, 0.55],
+  diveR: [0.14, -0.19, -1.57, 0, 0, 0, 1.07, -0.52, -0.6],
 };
 
 function blendArm(a, b, t) {
@@ -734,26 +743,28 @@ export class CharacterMesh {
       rHandY = a[7];
       rHandZ = a[8];
     };
-    // Airborne bow-and-arrow (shared by 'spike_charge' and the generic airborne fallback)
+    // Airborne Deep Heavy Bow-and-Arrow (shared by 'spike_charge' and the generic airborne fallback)
+    // Back arched ~25°, torso twisted deep right, Left arm 80° straight aiming at ball,
+    // Right elbow AT/SLIGHTLY BELOW shoulder height & pulled deep back like drawing a heavy war bow!
     const applyBowPose = () => {
-      spineX = -0.22;
-      chestX = -0.18;
-      spineY = -0.3;
-      spineZ = 0.03;
+      spineX = -0.24;
+      chestX = -0.2;
+      spineY = -0.36;
+      spineZ = 0.04;
       headX = -0.1;
-      headY = 0.25;
+      headY = 0.3;
       setArmL(ARM_POSES.bowL);
       setArmR(ARM_POSES.bowR);
-      lLegX = 0.22;
-      rLegX = 0.16;
+      lLegX = 0.24;
+      rLegX = 0.18;
       lLegY = 0;
       rLegY = 0;
       lLegZ = 0.07;
       rLegZ = -0.07;
-      lKneeX = 1.0;
-      rKneeX = 0.95;
-      lFootX = 0.3;
-      rFootX = 0.3;
+      lKneeX = 1.06;
+      rKneeX = 0.98;
+      lFootX = 0.32;
+      rFootX = 0.32;
       lFootY = 0;
       rFootY = 0;
       lFootZ = 0;
@@ -878,25 +889,33 @@ export class CharacterMesh {
       // forearm cocked back; knees hooked backward.
       applyBowPose();
     } else if (this.pose === 'spike_swing' || this.pose === 'spike') {
-      // === STATE 3B (HIGHEST IN-MATCH PRIORITY): EXPLOSIVE SPIKE SNAP-DOWN ===
-      // Torso crunches forward (pike), RIGHT arm whips from behind the head forward-down,
-      // LEFT arm pulls to the ribs to drive torso rotation.
-      spineX = 0.30;
-      chestX = 0.22;
-      spineY = 0.28;
-      spineZ = -0.05;
+      // === STATE 3B (HIGHEST IN-MATCH PRIORITY): 2-STAGE EXPLOSIVE WHIP SPIKE ARC ===
+      // Stage 1 (pp 0->0.36): Right arm whips UP in a big sweeping arc from deep low-back bowR -> high overhead whipApexR
+      // Stage 2 (pp 0.36->1.0): Right arm slashes violently downward whipApexR -> swingR as torso crunches forward into pike!
+      const sApex = THREE.MathUtils.clamp(pp / 0.36, 0, 1);
+      const sSlash = THREE.MathUtils.clamp((pp - 0.36) / 0.44, 0, 1);
+      const easeSlash = sSlash * sSlash * (3 - 2 * sSlash);
+      const torsoCrunch = THREE.MathUtils.clamp(pp / 0.65, 0, 1);
+      spineX = THREE.MathUtils.lerp(-0.1, 0.32, torsoCrunch);
+      chestX = THREE.MathUtils.lerp(-0.08, 0.22, torsoCrunch);
+      spineY = THREE.MathUtils.lerp(-0.18, 0.28, torsoCrunch);
+      spineZ = THREE.MathUtils.lerp(0.02, -0.05, torsoCrunch);
       headX = -0.15;
-      headY = -0.20;
-      setArmL(ARM_POSES.swingPullL);
-      setArmR(ARM_POSES.swingR);
-      lLegX = -0.30;
-      rLegX = -0.24;
+      headY = THREE.MathUtils.lerp(0.12, -0.2, torsoCrunch);
+      setArmL(blendArm(ARM_POSES.bowL, ARM_POSES.swingPullL, torsoCrunch));
+      setArmR(
+        pp < 0.36
+          ? blendArm(ARM_POSES.bowR, ARM_POSES.whipApexR, sApex)
+          : blendArm(ARM_POSES.whipApexR, ARM_POSES.swingR, easeSlash)
+      );
+      lLegX = THREE.MathUtils.lerp(0.1, -0.3, torsoCrunch);
+      rLegX = THREE.MathUtils.lerp(0.08, -0.24, torsoCrunch);
       lLegY = 0;
       rLegY = 0;
       lLegZ = 0.07;
       rLegZ = -0.07;
-      lKneeX = 0.40;
-      rKneeX = 0.34;
+      lKneeX = THREE.MathUtils.lerp(0.85, 0.4, torsoCrunch);
+      rKneeX = THREE.MathUtils.lerp(0.8, 0.34, torsoCrunch);
       lFootX = 0.25;
       rFootX = 0.25;
       lFootZ = 0;
@@ -904,49 +923,49 @@ export class CharacterMesh {
       bodyX = 0;
       bodyY = 0;
     } else if (this.pose === 'block') {
-      // === STATE 4A: MONSTER BLOCK ===
-      spineX = 0.04;
-      chestX = 0.02;
+      // === STATE 4A: 165° STRAIGHT OVERHEAD NET BLOCK (雙臂筆直過頭＋掌心朝對場壓腕封網!) ===
+      spineX = 0.06;
+      chestX = 0.04;
+      spineY = 0;
       spineZ = 0;
-      headX = -0.10;
-      lArmZ = 1.32;
-      rArmZ = -1.32;
-      lArmY = -0.18;
-      rArmY = 0.18;
-      lArmX = 0;
-      rArmX = 0;
-      lElbowY = -0.06;
-      rElbowY = 0.06;
-      lLegX = -0.04;
-      rLegX = -0.04;
+      headX = -0.12;
+      setArmL(ARM_POSES.blockL);
+      setArmR(ARM_POSES.blockR);
+      lLegX = -0.03;
+      rLegX = -0.03;
+      lLegY = 0;
+      rLegY = 0;
       lLegZ = 0.06;
       rLegZ = -0.06;
-      lKneeX = 0.08;
-      rKneeX = 0.08;
-      lFootX = 0.22;
-      rFootX = 0.22;
+      lKneeX = 0.06;
+      rKneeX = 0.06;
+      lFootX = 0.24;
+      rFootX = 0.24;
       lFootZ = 0;
       rFootZ = 0;
       bodyX = 0;
       bodyY = 0;
     } else if (this.pose === 'dive') {
-      // === STATE 4B: FLYING DIVE ===
-      spineX = 0.56;
-      chestX = 0.36;
-      spineZ = 0;
-      headX = -0.58;
-      lArmZ = -0.18;
-      rArmZ = 0.18;
-      lArmY = -1.35;
-      rArmY = 1.35;
-      lArmX = 0;
-      rArmX = 0;
-      lElbowY = -0.08;
-      rElbowY = 0.08;
-      lLegZ = 0.08;
-      rLegZ = -0.08;
+      // === STATE 4B: HORIZONTAL DIVING SAVE + QUICK ROLL-UP RECOVERY (魚躍水平撲救＋快速翻滾起身!) ===
+      const recover = THREE.MathUtils.clamp((pp - 0.64) / 0.36, 0, 1);
+      const recS = recover * recover * (3 - 2 * recover);
+      spineX = THREE.MathUtils.lerp(1.02, 0.22, recS);
+      chestX = THREE.MathUtils.lerp(0.28, 0.12, recS);
+      spineY = THREE.MathUtils.lerp(0, 0.24 * Math.sin(recS * Math.PI), recS);
+      spineZ = THREE.MathUtils.lerp(0, 0.35 * Math.sin(recS * Math.PI), recS);
+      headX = THREE.MathUtils.lerp(-0.92, -0.2, recS); // Eyes lifted locking onto the ball during lunge!
+      setArmL(ARM_POSES.diveL);
+      setArmR(ARM_POSES.diveR);
+      lLegX = THREE.MathUtils.lerp(0.22, -0.45, recS);
+      rLegX = THREE.MathUtils.lerp(0.16, -0.35, recS);
+      lKneeX = THREE.MathUtils.lerp(0.32, 0.85, recS);
+      rKneeX = THREE.MathUtils.lerp(0.28, 0.72, recS);
+      lLegZ = 0.07;
+      rLegZ = -0.07;
+      lFootX = THREE.MathUtils.lerp(0.45, -0.25, recS);
+      rFootX = THREE.MathUtils.lerp(0.45, -0.25, recS);
       bodyX = 0;
-      bodyY = -0.36;
+      bodyY = THREE.MathUtils.lerp(-0.62, -0.1, recS);
     } else if (this.pose === 'set') {
       // === STATE 4C: OVERHEAD SET (高手舉球) — staggered lunge, forehead triangle hands, spring-up wrist snap ===
       const pop = THREE.MathUtils.clamp((pp - 0.38) / 0.34, 0, 1);

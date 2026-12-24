@@ -657,6 +657,10 @@ export class PlayerController {
     }
 
     if (!this.isGrounded) {
+      // Allow holding Right Mouse while airborne near the net to raise Two-Hand Net Block (in addition to E key!)
+      if (this.mouseButtons.right && this.canBlock && this.pos.z <= 3.4) {
+        this.isBlocking = true;
+      }
       let g = this.isBlocking ? PLAYER.BLOCK_GRAVITY : PLAYER.JUMP_GRAVITY;
       if (Math.abs(this.vel.y) < 1.45) {
         g *= this.isBlocking ? PLAYER.BLOCK_APEX_MULT : PLAYER.APEX_GRAVITY_MULT;
