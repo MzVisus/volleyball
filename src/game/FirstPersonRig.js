@@ -395,17 +395,41 @@ export class FirstPersonRig {
         lHandX = -1.15;
         rHandX = -1.15;
       } else if (this.spikeAnim > 0) {
-        // Dramatic high-visibility Spike / Serve Swing slashing right across the CENTER RETICLE!
+        // === HIGHEST PRIORITY: EXPLOSIVE SPIKE SNAP-DOWN FROM BEHIND HEAD THROUGH CENTER RETICLE! ===
         const p = 1 - this.spikeAnim;
         const across = Math.sin(Math.min(1, p * 1.25) * Math.PI);
-        rUpZ = THREE.MathUtils.lerp(-0.62, 0.42, p);
-        rUpY = THREE.MathUtils.lerp(1.12, 1.72, across) + this.wristSnapDir * 0.18;
-        rLowY = THREE.MathUtils.lerp(0.68, 0.12, Math.min(1, p * 1.5));
-        rLowZ = THREE.MathUtils.lerp(-0.18, 0.12, p);
-        rLowX = -0.15; // Open spiking palm facing forward-down!
-        rHandX = -0.08;
-        lUpZ = -0.44;
-        lUpY = -1.02;
+        // Right arm whips from high-back bow cock straight down-forward across center reticle!
+        rUpZ = THREE.MathUtils.lerp(-0.72, 0.44, p);
+        rUpY = THREE.MathUtils.lerp(0.86, 1.76, across) + this.wristSnapDir * 0.18;
+        rLowY = THREE.MathUtils.lerp(0.92, 0.08, Math.min(1, p * 1.6));
+        rLowZ = THREE.MathUtils.lerp(-0.18, 0.14, p);
+        rLowX = -0.15; // Open spiking palm snapping forward-down!
+        rHandX = 0.22; // Crisp wrist snap!
+        // Left balancing arm pulls sharply down toward ribs for realistic mid-air pike torque!
+        lUpZ = THREE.MathUtils.lerp(0.28, -0.52, Math.min(1, p * 1.4));
+        lUpY = THREE.MathUtils.lerp(-1.32, -0.92, Math.min(1, p * 1.4));
+        lLowY = -0.62;
+        lLowX = -0.95;
+        lHandX = -0.45;
+      } else if (isAirborne) {
+        // === HIGHEST PRIORITY: AIRBORNE BOW-AND-ARROW COCK POSE (空中拉弓蓄力!) ===
+        // Left non-dominant guide hand lifts UP-LEFT pointing toward the incoming ball!
+        // Right dominant hitting arm cocks HIGH-RIGHT & BACK ready to whip down on click!
+        lUpZ = 0.34;
+        lUpY = -1.34;
+        lUpX = 0.02;
+        lLowY = -0.10;
+        lLowZ = 0.12;
+        lLowX = -0.42;
+        lHandX = -0.15;
+
+        rUpZ = -0.68; // Right arm raised high-right!
+        rUpY = 0.78;  // Elbow pulled back in Bow-and-Arrow draw!
+        rUpX = -0.12;
+        rLowY = 0.96; // Forearm cocked back ready to whip!
+        rLowZ = -0.16;
+        rLowX = -0.22;
+        rHandX = 0;
       } else if (this.tossAnim > 0) {
         const s = Math.sin(this.tossAnim * Math.PI);
         lUpZ = THREE.MathUtils.lerp(lUpZ, 0.34, s);

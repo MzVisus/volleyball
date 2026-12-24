@@ -18,6 +18,7 @@ class AIAgent {
     this.touchCooldown = 0;
     this.blockDelayTimer = 0;
     this.plannedBlock = false;
+    this.glanceAtPlayerTimer = 0;
 
     this.mesh = new CharacterMesh(scene, {
       name: config.name,
@@ -42,6 +43,8 @@ class AIAgent {
     this.touchCooldown = 0;
     this.blockDelayTimer = 0;
     this.plannedBlock = false;
+    this.glanceAtPlayerTimer = 0;
+    this.facingYaw = this.team === 'player' ? Math.PI : 0;
   }
 
   jump(velY = 5.4) {
@@ -50,8 +53,9 @@ class AIAgent {
     this.isGrounded = false;
   }
 
-  updatePhysics(dt, moveSpeed, lookAtPos, time) {
+  updatePhysics(dt, moveSpeed, ballPos, playerPos, time) {
     if (this.touchCooldown > 0) this.touchCooldown = Math.max(0, this.touchCooldown - dt);
+    if (this.glanceAtPlayerTimer > 0) this.glanceAtPlayerTimer = Math.max(0, this.glanceAtPlayerTimer - dt);
 
     const dx = this.targetPos.x - this.pos.x;
     const dz = this.targetPos.z - this.pos.z;
@@ -89,17 +93,42 @@ class AIAgent {
       this.pos.z = THREE.MathUtils.clamp(this.pos.z, -COURT.HALF_LENGTH - 1.8, -0.26);
     }
 
-    // Face ball smoothly
-    if (lookAtPos) {
-      const targetYaw = Math.atan2(lookAtPos.x - this.pos.x, lookAtPos.z - this.pos.z);
-      let diff = targetYaw - this.facingYaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.facingYaw += diff * Math.min(1, dt * 10);
+    // === BODY ORIENTATION: ALWAYS FACE THE NET BY DEFAULT (NEVER spin around staring at player!) ===
+    // Allies face -Z (Math.PI); Opponents face +Z (0). Gently angle torso up to ±30° toward the ball's X!
+    const netYaw = this.team === 'player' ? Math.PI : 0;
+    let targetYaw = netYaw;
+    if (ballPos) {
+      const ballAheadOfNetSide =
+        this.team === 'player' ? ballPos.z < this.pos.z + 1.2 : ballPos.z > this.pos.z - 1.2;
+      if (ballAheadOfNetSide) {
+        const rawBallYaw = Math.atan2(ballPos.x - this.pos.x, ballPos.z - this.pos.z);
+        let rel = rawBallYaw - netYaw;
+        while (rel > Math.PI) rel -= Math.PI * 2;
+        while (rel < -Math.PI) rel += Math.PI * 2;
+        targetYaw = netYaw + THREE.MathUtils.clamp(rel, -0.52, 0.52);
+      }
+    }
+    let diff = targetYaw - this.facingYaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    this.facingYaw += diff * Math.min(1, dt * 8.5);
+
+    // === HEAD & EYE TRACKING: Track the airborne volleyball! Only briefly glance at player on cheer / tactic call! ===
+    let gazeTarget = null;
+    if (this.glanceAtPlayerTimer > 0 && playerPos) {
+      gazeTarget = new THREE.Vector3(playerPos.x, (playerPos.y || 0) + 1.65, playerPos.z);
+    } else if (ballPos) {
+      // During Player Serve Hold (ball behind teammates), look forward at the net/opponents instead of turning back!
+      const ballBehindAlly = this.team === 'player' && ballPos.z > this.pos.z + 1.5;
+      if (ballBehindAlly) {
+        gazeTarget = new THREE.Vector3(0, 2.5, -2.5);
+      } else {
+        gazeTarget = ballPos;
+      }
     }
 
     const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
-    this.mesh.update(dt, this.pos, this.facingYaw, horizSpeed, !this.isGrounded, time);
+    this.mesh.update(dt, this.pos, this.facingYaw, horizSpeed, !this.isGrounded, time, gazeTarget);
   }
 }
 
@@ -268,14 +297,27 @@ export class AIController {
   }
 
   /**
+   * Brief Setter head-turn acknowledgment when Player presses tactic keys (1/2/3/4)!
+   */
+  acknowledgeTacticCall() {
+    if (this.setter) {
+      this.setter.glanceAtPlayerTimer = 0.9;
+    }
+  }
+
+  /**
    * Dynamically drive AI teammate & opponent VRM facial expressions based on live match flow!
-   * - Leading / Scored -> 'confident' / 'fierce'
+   * - Leading / Scored -> 'confident' / 'fierce' (+ brief cheer glance toward player!)
    * - Got spiked on / Conceded point -> 'sweat' (with animated 2D forehead sweat drop!)
    * - Serve ready / Tension -> 'fierce' / 'cool'
    */
   updateMatchExpressions(playerScore = 0, oppScore = 0, eventType = 'serve_ready') {
     if (eventType === 'player_scored') {
-      this.allies.forEach((a) => a.mesh.setExpression(playerScore >= oppScore ? 'confident' : 'fierce'));
+      this.allies.forEach((a) => {
+        a.mesh.setExpression(playerScore >= oppScore ? 'confident' : 'fierce');
+        a.glanceAtPlayerTimer = 1.45;
+        a.mesh.triggerPose('victory', 0.95);
+      });
       this.opponents.forEach((o) => o.mesh.setExpression('sweat'));
     } else if (eventType === 'opp_scored') {
       this.allies.forEach((a) => a.mesh.setExpression('sweat'));
@@ -511,9 +553,11 @@ export class AIController {
       if (!js.jumped && js.timer < 0.32) {
         js.jumped = true;
         this.oppSpiker.jump(js.isFloat ? 4.4 : 5.6);
+        this.oppSpiker.mesh.triggerPose('spike_charge', 0.55);
       }
       if (js.timer <= 0) {
         this.oppJumpServeState = null;
+        this.oppSpiker.mesh.triggerPose('spike_swing', 0.45);
         this._fireOpponentServeStrike(this.oppSpiker, js.isFloat, true, js.targetPlayerPos);
       }
     } else if (rallyActive && this.ball.active && !this.ball.floorBounced) {
@@ -536,7 +580,7 @@ export class AIController {
       let spd = diff.aiMoveSpeed;
       if (a.team === 'player' && allyChasing) spd *= 1.5;
       if (a.team === 'opp' && oppChasing) spd *= 1.42;
-      a.updatePhysics(dt, spd, ballPos, time);
+      a.updatePhysics(dt, spd, ballPos, playerPos, time);
     });
   }
 
@@ -1283,10 +1327,10 @@ export class AIController {
 
       const dist = Math.hypot(ball.pos.x - attacker.pos.x, ball.pos.z - attacker.pos.z);
       if (attacker.isGrounded && dist < 2.2 && arrival && arrival.time < 0.52 && ball.pos.y > 2.2) {
-        // Athletic forward approach leap!
+        // Athletic forward approach leap -> Full Airborne Bow-and-Arrow Cock!
         attacker.jump(6.05);
         attacker.vel.z = Math.max(attacker.vel.z, 2.4);
-        attacker.mesh.triggerPose('spike', 0.65);
+        attacker.mesh.triggerPose('spike_charge', 0.65);
         attacker.mesh.showCallout('助跑重扣！！', 0.9, 'rgba(225, 29, 72, 0.96)');
       }
 
@@ -1298,7 +1342,7 @@ export class AIController {
         (!attacker.isGrounded || ball.pos.y < 2.45)
       ) {
         attacker.touchCooldown = 0.65;
-        attacker.mesh.triggerPose('spike', 0.55);
+        attacker.mesh.triggerPose('spike_swing', 0.48);
 
         const blockerNear =
           practiceDrill !== 'block' &&

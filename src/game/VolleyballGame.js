@@ -892,16 +892,19 @@ export class VolleyballGame {
       this.tactic = TACTICS.HIGH;
       this._setActiveTacticUI(1);
       this._showToast('1 邊線高球', '#38bdf8');
+      this.ai.acknowledgeTacticCall();
       this.ai.setter.mesh.showCallout('邊線高球⬆', 1.2, 'rgba(56, 189, 248, 0.95)');
     } else if (num === 2) {
       this.tactic = TACTICS.FLAT;
       this._setActiveTacticUI(2);
       this._showToast('2 邊線平球', '#2dd4bf');
+      this.ai.acknowledgeTacticCall();
       this.ai.setter.mesh.showCallout('邊線平球➡', 1.2, 'rgba(45, 212, 191, 0.96)');
     } else if (num === 3) {
       this.tactic = TACTICS.QUICK;
       this._setActiveTacticUI(3);
       this._showToast('3 中路快攻', '#facc15');
+      this.ai.acknowledgeTacticCall();
       this.ai.setter.mesh.showCallout('中路快攻⚡', 1.2, 'rgba(250, 204, 21, 0.95)');
       this.triggerPortraitMood('fierce', 1.8);
       this.triggerAnimeCutIn(
@@ -916,6 +919,7 @@ export class VolleyballGame {
       this.tactic = TACTICS.BACK_ROW;
       this._setActiveTacticUI(4);
       this._showToast('4 後排扣球 (Pipe)', '#c084fc');
+      this.ai.acknowledgeTacticCall();
       this.ai.setter.mesh.showCallout('後排 Pipe🚀', 1.2, 'rgba(168, 85, 247, 0.96)');
     } else if (num === 5) {
       this.mineTimer = 3.5;
@@ -2513,37 +2517,37 @@ export class VolleyballGame {
       return;
     }
 
-    // === FLOW STATE: TITLE -> Orbiting Sunlit Stadium + Live 3D Hero Warm-Up Showcase! ===
+    // === FLOW STATE: TITLE -> Orbiting Sunlit Stadium + Proud Upright 3D Hero Star Showcase! ===
     if (this.mode === 'menu') {
       const heroPos = new THREE.Vector3(0, 0, 1.5);
       const orbitA = Math.sin(this.elapsed * 0.24) * 0.65;
       const camX = Math.sin(orbitA) * 3.85;
       const camZ = heroPos.z + Math.cos(orbitA) * 3.85;
-      const camY = 1.65 + Math.sin(this.elapsed * 0.42) * 0.14;
+      const camY = 1.58 + Math.sin(this.elapsed * 0.42) * 0.12;
       this.camera.position.set(camX, camY, camZ);
-      this.camera.lookAt(0, 1.18, heroPos.z);
+      this.camera.lookAt(0, 1.15, heroPos.z);
 
-      // Cycle between energetic ball-patting warmup & athletic stretching (boosts into stretch on hero/style swap!)
       if (this.showcaseWarmupBoostTimer > 0) {
         this.showcaseWarmupBoostTimer = Math.max(0, this.showcaseWarmupBoostTimer - dt);
       }
-      const isStretch = this.showcaseWarmupBoostTimer > 0 || Math.floor(this.elapsed / 5.2) % 2 === 1;
+      // Strictly use TITLE_STAR ('title_hero') upright pose — NEVER ground defense crouch!
       this.heroShowcase.root.visible = true;
-      this.heroShowcase.pose = isStretch ? 'warmup_stretch' : 'warmup_dribble';
+      this.heroShowcase.pose = 'title_hero';
       this.heroShowcase.poseTimer = 999;
-      const heroFaceYaw = Math.atan2(camX - heroPos.x, camZ - heroPos.z) * 0.6;
-      this.heroShowcase.update(dt, heroPos, heroFaceYaw, 0, false, this.elapsed);
+      const heroFaceYaw = Math.atan2(camX - heroPos.x, camZ - heroPos.z) * 0.55;
+      this.heroShowcase.update(dt, heroPos, heroFaceYaw, 0, false, this.elapsed, this.camera.position);
 
-      // Animate bouncing showcase volleyball cleanly kissing floor surface (NEVER sinks into floor!)
-      this.showcaseBall.visible = !isStretch;
-      if (!isStretch) {
-        const bounce = Math.abs(Math.sin(this.elapsed * 5.6 * 0.5 + 0.3));
-        const bx = heroPos.x + Math.cos(heroFaceYaw) * 0.36 + Math.sin(heroFaceYaw) * 0.42;
-        const bz = heroPos.z - Math.sin(heroFaceYaw) * 0.36 + Math.cos(heroFaceYaw) * 0.42;
-        this.showcaseBall.position.set(bx, 0.018 + PHYSICS.BALL_RADIUS + bounce * 0.78, bz);
-        this.showcaseBall.rotation.x += dt * 4.5;
-        this.showcaseBall.rotation.y += dt * 2.2;
-      }
+      // Cradle the showcase volleyball gracefully at the Hero's right hip/hand!
+      this.showcaseBall.visible = true;
+      const handWorld = this.heroShowcase.getRightHandWorldPos(new THREE.Vector3());
+      const forwardDir = new THREE.Vector3(Math.sin(heroFaceYaw), 0, Math.cos(heroFaceYaw));
+      const rightDir = new THREE.Vector3(-Math.cos(heroFaceYaw), 0, Math.sin(heroFaceYaw));
+      this.showcaseBall.position
+        .copy(handWorld)
+        .addScaledVector(forwardDir, 0.04)
+        .addScaledVector(rightDir, -0.02);
+      this.showcaseBall.position.y = Math.max(0.018 + PHYSICS.BALL_RADIUS, this.showcaseBall.position.y + 0.06);
+      this.showcaseBall.rotation.y += dt * 0.6;
 
       this.court.update(dt);
       this.ai.update(dt, {
