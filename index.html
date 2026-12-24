@@ -9,6 +9,25 @@
 <body>
   <div id="game-container"></div>
 
+  <!-- Loud Red VRM Load Error Overlay (ZERO silent procedural puppet fallbacks!) -->
+  <div id="vrm-error-banner" class="hidden" role="alert">
+    <div class="vrm-err-header">
+      <span>⛔ VRM 3D 模型載入失敗（已停用幾何木偶備用）</span>
+      <button type="button" id="btn-dismiss-vrm-err" class="vrm-err-close" title="暫時收合">✕</button>
+    </div>
+    <pre id="vrm-error-details"></pre>
+    <div class="vrm-err-actions">
+      <label class="vrm-err-btn">
+        📂 立即選取男生 .vrm
+        <input type="file" id="err-file-vrm-male" accept=".vrm,.glb" hidden />
+      </label>
+      <label class="vrm-err-btn">
+        📂 立即選取女生 .vrm
+        <input type="file" id="err-file-vrm-female" accept=".vrm,.glb" hidden />
+      </label>
+    </div>
+  </div>
+
   <!-- Black-and-White Manga Speed Lines Overlay (0.25s Edge Flash on Perfect Spike / Power Finisher!) -->
   <div id="manga-speed-lines" class="hidden" aria-hidden="true">
     <svg id="manga-speed-svg" viewBox="0 0 1600 900" preserveAspectRatio="none"></svg>

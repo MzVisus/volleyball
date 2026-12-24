@@ -42,6 +42,11 @@ const optUseImported = document.getElementById('opt-use-imported');
 const vrmStatusPill = document.getElementById('vrm-status-pill');
 const fileVrmMale = document.getElementById('file-vrm-male');
 const fileVrmFemale = document.getElementById('file-vrm-female');
+const vrmErrorBanner = document.getElementById('vrm-error-banner');
+const vrmErrorDetails = document.getElementById('vrm-error-details');
+const btnDismissVrmErr = document.getElementById('btn-dismiss-vrm-err');
+const errFileVrmMale = document.getElementById('err-file-vrm-male');
+const errFileVrmFemale = document.getElementById('err-file-vrm-female');
 const btnPlayMatch = document.getElementById('btn-play-match');
 const btnPlayPractice = document.getElementById('btn-play-practice');
 const btnToggleGuide = document.getElementById('btn-toggle-guide');
@@ -289,49 +294,70 @@ btnRerollTeam?.addEventListener('click', () => {
   game.setTeamMode(optTeamMode ? optTeamMode.value : 'mixed');
 });
 
-// One-Click External VRoid / VRM / FBX Model Switch & Local File Loader
+// Official @pixiv/three-vrm Status & Loud Red Error Reporting (ZERO silent puppet fallbacks!)
 function syncImportedModelStatus(status) {
   const st = status || characterModels.getStatus();
-  if (optUseImported) optUseImported.checked = st.useImportedModels;
-  if (!vrmStatusPill) return;
-  const loadedList = [];
-  if (st.hasMale) loadedList.push('男');
-  if (st.hasFemale) loadedList.push('女');
-  if (loadedList.length > 0 && st.useImportedModels) {
-    vrmStatusPill.textContent = `已套用 ${loadedList.join('/')} 模型`;
-    vrmStatusPill.classList.add('loaded');
-  } else if (loadedList.length > 0) {
-    vrmStatusPill.textContent = '已暫停外部模型';
-    vrmStatusPill.classList.remove('loaded');
-  } else {
-    vrmStatusPill.textContent = '內建動漫模型';
-    vrmStatusPill.classList.remove('loaded');
+  if (optUseImported) optUseImported.checked = true;
+  if (vrmStatusPill) {
+    const loadedList = [];
+    if (st.hasMale) loadedList.push('男 VRM');
+    if (st.hasFemale) loadedList.push('女 VRM');
+    if (loadedList.length === 2) {
+      vrmStatusPill.textContent = `✅ 已載入 ${loadedList.join(' + ')}`;
+      vrmStatusPill.classList.add('loaded');
+    } else if (loadedList.length === 1) {
+      vrmStatusPill.textContent = `⚠️ 僅載入 ${loadedList[0]}`;
+      vrmStatusPill.classList.remove('loaded');
+    } else {
+      vrmStatusPill.textContent = '❌ 尚未載入 .vrm';
+      vrmStatusPill.classList.remove('loaded');
+    }
+  }
+
+  // Show loud red on-screen error panel whenever any VRM fails to load!
+  if (vrmErrorBanner && vrmErrorDetails && st.loaded) {
+    const errs = [];
+    if (!st.hasMale) {
+      errs.push(`[男主角模型] ${st.sourceNames?.male || './models/male.vrm'}\n  原因: ${st.errors?.male || '找不到檔案'}`);
+    }
+    if (!st.hasFemale) {
+      errs.push(`[女主角模型] ${st.sourceNames?.female || './models/female.vrm'}\n  原因: ${st.errors?.female || '找不到檔案'}`);
+    }
+    if (errs.length > 0) {
+      vrmErrorDetails.textContent =
+        errs.join('\n\n') +
+        '\n\n💡 解法：在 VRoid Studio 開啟 .vroid 專案 → 點右上角「匯出 → 匯出為 VRM」，存成 male.vrm 與 female.vrm 放入 public/models/，或直接點下方紅色按鈕選取 .vrm 檔！';
+      vrmErrorBanner.classList.remove('hidden');
+    } else {
+      vrmErrorBanner.classList.add('hidden');
+    }
   }
 }
 
-characterModels.onReady(() => syncImportedModelStatus());
+characterModels.onReady((st) => syncImportedModelStatus(st));
 characterModels.onChange((st) => syncImportedModelStatus(st));
 syncImportedModelStatus();
+
+btnDismissVrmErr?.addEventListener('click', () => {
+  vrmErrorBanner?.classList.add('hidden');
+});
 
 optUseImported?.addEventListener('change', () => {
   characterModels.setUseImportedModels(optUseImported.checked);
 });
 
-fileVrmMale?.addEventListener('change', async () => {
-  const f = fileVrmMale.files?.[0];
+async function handleVrmFilePick(gender, inputEl) {
+  const f = inputEl?.files?.[0];
   if (!f) return;
-  if (vrmStatusPill) vrmStatusPill.textContent = '載入男模型中...';
-  const ok = await characterModels.loadLocalModelFile('male', f);
-  if (!ok && vrmStatusPill) vrmStatusPill.textContent = '載入失敗（請用 .vrm/.glb/.fbx）';
-});
+  if (vrmStatusPill) vrmStatusPill.textContent = `載入${gender === 'female' ? '女' : '男'} VRM 中...`;
+  await characterModels.loadLocalModelFile(gender, f);
+  inputEl.value = '';
+}
 
-fileVrmFemale?.addEventListener('change', async () => {
-  const f = fileVrmFemale.files?.[0];
-  if (!f) return;
-  if (vrmStatusPill) vrmStatusPill.textContent = '載入女模型中...';
-  const ok = await characterModels.loadLocalModelFile('female', f);
-  if (!ok && vrmStatusPill) vrmStatusPill.textContent = '載入失敗（請用 .vrm/.glb/.fbx）';
-});
+fileVrmMale?.addEventListener('change', () => handleVrmFilePick('male', fileVrmMale));
+fileVrmFemale?.addEventListener('change', () => handleVrmFilePick('female', fileVrmFemale));
+errFileVrmMale?.addEventListener('change', () => handleVrmFilePick('male', errFileVrmMale));
+errFileVrmFemale?.addEventListener('change', () => handleVrmFilePick('female', errFileVrmFemale));
 
 btnToggleGuide?.addEventListener('click', () => {
   controlsDrawer?.classList.toggle('hidden');
