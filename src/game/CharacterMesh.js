@@ -25,11 +25,13 @@ const ARM_POSES = {
   setR: [1.23, -0.73, -0.92, 0, -1.12, -0.09, -1.36, 0.07, -0.6],
   setPopL: [1.23, 0.73, 0.92, 0, 0.5, 0.09, -0.62, -0.07, 0.6],
   setPopR: [1.23, -0.73, -0.92, 0, -0.5, -0.09, -0.62, 0.07, -0.6],
-  // Airborne Deep Heavy Bow-and-Arrow: Left 80° straight aiming arm + Right low-back draw clearly BELOW ear level (y ≈ 1.35m)!
-  bowL: [0, -1.37, -0.17, 1.4, 0, 0, -1.09, 0, 0.4],
-  bowR: [-1.51, -0.65, -0.41, -0.06, 1.4, -0.1, 0.62, -0.6, -0.6],
-  // 2-stage Whip Spike Arc: deep low-back bowR -> high overhead whipApexR -> downward slash swingR!
-  whipApexR: [-0.02, 1.31, -1.25, 0.07, 0.07, 0, -0.16, 0.55, -0.25],
+  // Airborne Extreme Clavicle-Coupled Bow-and-Arrow:
+  // - Left arm: leftLowerArm=(0,0,0), leftHand=(0,0,0) STRICTLY straight, elevated 115° diagonally forward-up!
+  // - Right arm: clavicle retracted deep back + elbow 11cm below shoulder & 37cm behind torso, forearm folded 100°!
+  bowL: [0.1, -0.59, -0.1, 0, 0, 0, 0, 0, 0],
+  bowR: [-1.59, -0.07, -0.09, -0.05, 1.75, -0.02, -0.32, -0.6, 0.25],
+  // 2-stage Whip Spike Arc: deep back bowR -> 130° forward-up straight whipApexR (lowerArm=0, 40° wrist snap!) -> swingR!
+  whipApexR: [-0.37, 0.87, -0.72, 0, 0, 0, 0.06, 0.17, -0.42],
   swingR: [0.03, 1.17, -0.06, -1.19, -0.07, -0.15, -0.44, -0.29, -0.5],
   swingPullL: [0.15, -0.65, -0.88, -0.12, -1.31, -0.15, -0.83, -0.5, -0.5],
   // 165° Straight Overhead Net Block (elbow bend 0°, palms facing opponent +Z & wrists pressed forward!)
@@ -672,6 +674,11 @@ export class CharacterMesh {
     let spineY = 0;
     let spineZ = -weightShift * (isFemale ? 0.028 : 0.020);
     let chestX = THREE.MathUtils.lerp(0.10 + breath * 0.022, 0.08, moveFactor); // Total ~12 deg athletic lean!
+    let chestY = 0;
+    let lShY = 0;
+    let lShZ = 0;
+    let rShY = 0;
+    let rShZ = 0;
     let headX = -(spineX + chestX) * 0.80;
     let headY = 0;
     let neckY = 0;
@@ -743,16 +750,23 @@ export class CharacterMesh {
       rHandY = a[7];
       rHandZ = a[8];
     };
-    // Airborne Deep Heavy Bow-and-Arrow (shared by 'spike_charge' and the generic airborne fallback)
-    // Back arched ~25°, torso twisted deep right, Left arm 80° straight aiming at ball,
-    // Right elbow AT/SLIGHTLY BELOW shoulder height & pulled deep back like drawing a heavy war bow!
+    // Airborne Extreme Clavicle-Coupled Bow-and-Arrow (shared by 'spike_charge' and generic airborne fallback):
+    // - Torso arched back ~20° & twisted right ~31° (spine + chest)
+    // - Left clavicle elevated/protracted (+16° up, +17° fwd) + Left arm 100% straight (0,0,0) pointing 115° diagonally up!
+    // - Right clavicle retracted deep backward (-26° back, slightly down) + Right elbow 10-15° below shoulder & pulled 65-75° back,
+    //   forearm folded ~100° behind right ear/shoulder!
     const applyBowPose = () => {
-      spineX = -0.24;
-      chestX = -0.2;
-      spineY = -0.36;
+      spineX = -0.18;
+      chestX = -0.17;
+      spineY = -0.34;
+      chestY = -0.2;
       spineZ = 0.04;
-      headX = -0.1;
-      headY = 0.3;
+      lShY = -0.3;
+      lShZ = 0.28;
+      rShY = -0.45;
+      rShZ = 0.18;
+      headX = -0.08;
+      headY = 0.44;
       setArmL(ARM_POSES.bowL);
       setArmR(ARM_POSES.bowR);
       lLegX = 0.24;
@@ -889,22 +903,27 @@ export class CharacterMesh {
       // forearm cocked back; knees hooked backward.
       applyBowPose();
     } else if (this.pose === 'spike_swing' || this.pose === 'spike') {
-      // === STATE 3B (HIGHEST IN-MATCH PRIORITY): 2-STAGE EXPLOSIVE WHIP SPIKE ARC ===
-      // Stage 1 (pp 0->0.36): Right arm whips UP in a big sweeping arc from deep low-back bowR -> high overhead whipApexR
-      // Stage 2 (pp 0.36->1.0): Right arm slashes violently downward whipApexR -> swingR as torso crunches forward into pike!
-      const sApex = THREE.MathUtils.clamp(pp / 0.36, 0, 1);
-      const sSlash = THREE.MathUtils.clamp((pp - 0.36) / 0.44, 0, 1);
+      // === STATE 3B (HIGHEST IN-MATCH PRIORITY): EXPLOSIVE 2-STAGE WHIP SPIKE (Lerp 28x!) ===
+      // Stage 1 (pp 0->0.34): Right clavicle surges forward + right arm whips straight overhead to 130° (whipApexR, lowerArm=0°!)
+      // Stage 2 (pp 0.34->1.0): Right arm slashes violently down with 40° wrist snap as torso crunches forward & left arm pulls to ribs!
+      const sApex = THREE.MathUtils.clamp(pp / 0.34, 0, 1);
+      const sSlash = THREE.MathUtils.clamp((pp - 0.34) / 0.44, 0, 1);
       const easeSlash = sSlash * sSlash * (3 - 2 * sSlash);
-      const torsoCrunch = THREE.MathUtils.clamp(pp / 0.65, 0, 1);
-      spineX = THREE.MathUtils.lerp(-0.1, 0.32, torsoCrunch);
+      const torsoCrunch = THREE.MathUtils.clamp(pp / 0.6, 0, 1);
+      spineX = THREE.MathUtils.lerp(-0.12, 0.32, torsoCrunch);
       chestX = THREE.MathUtils.lerp(-0.08, 0.22, torsoCrunch);
-      spineY = THREE.MathUtils.lerp(-0.18, 0.28, torsoCrunch);
+      spineY = THREE.MathUtils.lerp(-0.2, 0.28, torsoCrunch);
+      chestY = THREE.MathUtils.lerp(-0.1, 0.14, torsoCrunch);
       spineZ = THREE.MathUtils.lerp(0.02, -0.05, torsoCrunch);
+      lShY = THREE.MathUtils.lerp(-0.22, 0.14, torsoCrunch);
+      lShZ = THREE.MathUtils.lerp(0.18, -0.1, torsoCrunch);
+      rShY = THREE.MathUtils.lerp(-0.3, 0.26, sApex);
+      rShZ = THREE.MathUtils.lerp(0.1, -0.18, sApex);
       headX = -0.15;
-      headY = THREE.MathUtils.lerp(0.12, -0.2, torsoCrunch);
+      headY = THREE.MathUtils.lerp(0.18, -0.2, torsoCrunch);
       setArmL(blendArm(ARM_POSES.bowL, ARM_POSES.swingPullL, torsoCrunch));
       setArmR(
-        pp < 0.36
+        pp < 0.34
           ? blendArm(ARM_POSES.bowR, ARM_POSES.whipApexR, sApex)
           : blendArm(ARM_POSES.whipApexR, ARM_POSES.swingR, easeSlash)
       );
@@ -1056,7 +1075,9 @@ export class CharacterMesh {
       headX = THREE.MathUtils.clamp(targetPitch - (spineX + chestX) * 0.65, -0.58, 0.42);
     }
 
-    const lerp = Math.min(1, dt * 15);
+    // Explosive high-speed lerp (28x) on spike whip swing for maximum snap contrast!
+    const lerpRate = this.pose === 'spike_swing' || this.pose === 'spike' ? 28 : 16;
+    const lerp = Math.min(1, dt * lerpRate);
     this.bodyGroup.position.x = THREE.MathUtils.lerp(this.bodyGroup.position.x, bodyX, lerp);
     this.bodyGroup.position.y = THREE.MathUtils.lerp(this.bodyGroup.position.y, bodyY, lerp);
     if (b.spine) {
@@ -1064,7 +1085,18 @@ export class CharacterMesh {
       b.spine.rotation.y = THREE.MathUtils.lerp(b.spine.rotation.y, spineY, lerp);
       b.spine.rotation.z = THREE.MathUtils.lerp(b.spine.rotation.z, spineZ, lerp);
     }
-    if (b.chest) b.chest.rotation.x = THREE.MathUtils.lerp(b.chest.rotation.x, chestX, lerp);
+    if (b.chest) {
+      b.chest.rotation.x = THREE.MathUtils.lerp(b.chest.rotation.x, chestX, lerp);
+      b.chest.rotation.y = THREE.MathUtils.lerp(b.chest.rotation.y, chestY, lerp);
+    }
+    if (b.lShoulder) {
+      b.lShoulder.rotation.y = THREE.MathUtils.lerp(b.lShoulder.rotation.y, lShY, lerp);
+      b.lShoulder.rotation.z = THREE.MathUtils.lerp(b.lShoulder.rotation.z, lShZ, lerp);
+    }
+    if (b.rShoulder) {
+      b.rShoulder.rotation.y = THREE.MathUtils.lerp(b.rShoulder.rotation.y, rShY, lerp);
+      b.rShoulder.rotation.z = THREE.MathUtils.lerp(b.rShoulder.rotation.z, rShZ, lerp);
+    }
     if (b.neck) b.neck.rotation.y = THREE.MathUtils.lerp(b.neck.rotation.y, neckY, lerp);
     if (b.head) {
       b.head.rotation.x = THREE.MathUtils.lerp(b.head.rotation.x, headX, lerp);

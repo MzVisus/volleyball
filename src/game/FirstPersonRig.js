@@ -10,14 +10,17 @@ const FPV = {
   // Straight arms pressed together low-centre (bend 0°); forearm twist turns the flat inner forearm UP
   bumpL: [-0.84, 0.87, -1.93, 0, 0, 0, -0.65, 0.3, -0.03],
   bumpR: [-0.84, -0.87, 1.93, 0, 0, 0, -0.65, -0.3, 0.03],
-  // Overhead-set triangle: hands high at the upper-left / upper-right of the view
-  setL: [0.75, -0.27, 0.7, 1.42, 1.16, 0.15, -1.1, 0.28, 0.5],
-  setR: [1.49, -0.37, -0.65, 0.67, -1.18, 0.09, -1.11, -0.14, -0.5],
-  // Airborne Deep Heavy Bow: Left 80° straight aiming arm (-0.37, +0.11), Right low-back draw BELOW ear level (+0.66, -0.23)!
-  bowL: [0, -1.25, 0.31, -0.24, 0, 0, -0.24, 0, 0],
-  bowR: [-0.51, 0.02, 0.81, -0.04, 1.41, -0.1, 0.22, 0.58, -0.59],
-  // 2-stage Whip Spike Arc: deep low-back bowR -> high overhead whipApexR (+0.13, +0.56) -> center reticle swingR (0.00, -0.11)!
-  whipApexR: [0.32, 1.63, -0.93, 0.09, 0.1, -0.03, 0.02, 0.15, -0.42],
+  // Photo-Accurate Overhead Set (matches real FPV Mikasa setting reference photo!):
+  // Wrists frame lower-left/right (±0.31, -0.08), fingers point UP & inward (±0.23, +0.32), backs of hands face camera!
+  setL: [-0.92, -0.14, -1.13, -0.1, -1.22, 0.08, 0.79, -0.6, 0.6],
+  setR: [-1.07, -0.14, 1.12, 0.04, 1.22, 0.09, 0.89, 0.6, -0.6],
+  // Airborne Clavicle-Coupled Extreme Bow:
+  // - Left arm 100% straight (0,0,0) pointing cleanly in upper-left (-0.38, +0.38) toward reticle!
+  // - Right arm deeply retracted back-right (+0.88, -0.30, elbow folded 100°)!
+  bowL: [-0.28, -0.89, 0.12, 0, 0, 0, 0, 0, 0],
+  bowR: [-0.64, 0.15, 0.68, 0.1, 1.74, 0.03, -0.42, -0.56, -0.6],
+  // 2-stage Whip Spike Arc: deep back bowR -> 130° straight overhead whipApexR (+0.13, +0.56) -> center reticle swingR (0.00, -0.11)!
+  whipApexR: [0.32, 1.63, -0.93, 0, 0, 0, 0.02, 0.15, -0.42],
   swingR: [-0.12, 1.82, 0.13, 0.75, -0.07, -0.1, -0.46, 0.02, -0.5],
   pullL: [0.02, 0.25, -1.08, 0.55, -1.32, -0.15, -0.85, -0.5, -0.5],
   // 165° Straight Overhead Net Block: palms facing opponent (+0.68 Y reaching past top screen edge!)
@@ -150,6 +153,8 @@ export class FirstPersonRig {
     this.swayGroup.add(vrm.scene);
     const h = vrm.humanoid;
     this.bones = {
+      lShoulder: h?.getNormalizedBoneNode('leftShoulder'),
+      rShoulder: h?.getNormalizedBoneNode('rightShoulder'),
       lUpper: h?.getNormalizedBoneNode('leftUpperArm'),
       lLower: h?.getNormalizedBoneNode('leftLowerArm'),
       lHand: h?.getNormalizedBoneNode('leftHand'),
@@ -380,6 +385,10 @@ export class FirstPersonRig {
         0,
       ];
       let bumpMode = false;
+      let lShY = 0;
+      let lShZ = 0;
+      let rShY = 0;
+      let rShZ = 0;
 
       if (isHoldingServe) {
         // Single Left Hand clearly extended forward-left, palm flat UP cradling the volleyball!
@@ -402,8 +411,14 @@ export class FirstPersonRig {
         this.swayGroup.position.z -= 0.14;
         this.swayGroup.position.y += 0.04;
       } else if (this.spikeAnim > 0) {
-        // === HIGHEST PRIORITY: 2-STAGE WHIP SPIKE (deep low-back bowR -> high whipApexR -> center reticle swingR!) ===
+        // === HIGHEST PRIORITY: 2-STAGE EXPLOSIVE WHIP SPIKE (Lerp 30x!) ===
+        // Right clavicle surges forward; Right arm whips bowR -> 130° straight overhead whipApexR -> center reticle swingR!
         const p = 1 - this.spikeAnim;
+        const surge = THREE.MathUtils.smoothstep(p, 0.0, 0.45);
+        lShY = THREE.MathUtils.lerp(-0.28, 0.12, surge);
+        lShZ = THREE.MathUtils.lerp(0.26, -0.08, surge);
+        rShY = THREE.MathUtils.lerp(-0.32, 0.24, surge);
+        rShZ = THREE.MathUtils.lerp(0.14, -0.16, surge);
         if (p < 0.34) {
           const sApex = THREE.MathUtils.smoothstep(p, 0.0, 0.34);
           R = blendArm(FPV.bowR, FPV.whipApexR, sApex);
@@ -412,20 +427,33 @@ export class FirstPersonRig {
           R = blendArm(FPV.whipApexR, FPV.swingR, sSlash);
         }
         R[1] += this.wristSnapDir * 0.18 * THREE.MathUtils.smoothstep(p, 0.25, 0.7);
-        const sL = THREE.MathUtils.smoothstep(p, 0.0, 0.65);
+        const sL = THREE.MathUtils.smoothstep(p, 0.0, 0.62);
         L = blendArm(FPV.bowL, FPV.pullL, sL);
       } else if (isAirborne && this.setAnim <= 0) {
-        // === AIRBORNE DEEP HEAVY BOW: Left 80° straight aiming arm + Right low-back deep heavy bow draw! ===
+        // === AIRBORNE CLAVICLE-COUPLED BOW: Left 100% straight upper-left aiming arm + Right deep back-right draw! ===
+        lShY = -0.28;
+        lShZ = 0.26;
+        rShY = -0.32;
+        rShZ = 0.14;
         L = FPV.bowL.slice();
         R = FPV.bowR.slice();
       } else if (this.setAnim > 0) {
-        // Overhead set: hands rise to the upper-left / upper-right forming the triangle, wrists snap up
-        const s = THREE.MathUtils.clamp(Math.sin(this.setAnim * Math.PI) * 1.25, 0, 1);
+        // === PHOTO-ACCURATE OVERHEAD SET: backs of hands facing player, fingers up framing center ball, spring forward-up! ===
+        const s = THREE.MathUtils.clamp(Math.sin(this.setAnim * Math.PI) * 1.32, 0, 1);
+        lShY = -0.18 * s;
+        lShZ = 0.14 * s;
+        rShY = 0.18 * s;
+        rShZ = -0.14 * s;
         L = blendArm(L, FPV.setL, s);
         R = blendArm(R, FPV.setR, s);
-        const snap = THREE.MathUtils.clamp((0.5 - this.setAnim) * 4, 0, 1) * s;
-        L[6] += 0.45 * snap;
-        R[6] += 0.45 * snap;
+        // Elastic push-up & forward wrist snap during ball release!
+        const snap = THREE.MathUtils.clamp((0.55 - this.setAnim) * 3.2, 0, 1) * s;
+        this.swayGroup.position.y += snap * 0.075;
+        this.swayGroup.position.z -= snap * 0.085;
+        L[4] += 0.42 * snap;
+        R[4] -= 0.42 * snap;
+        L[6] -= 0.35 * snap;
+        R[6] -= 0.35 * snap;
       } else if (isReceiveReady || this.bumpAnim > 0) {
         // === LOW BUMP: straight, pressed-together forearm platform low in the centre ===
         bumpMode = true;
@@ -452,7 +480,16 @@ export class FirstPersonRig {
       this.swayGroup.rotation.x += bumpLift * 0.1;
       this.swayGroup.rotation.z += this.bumpTilt;
 
-      const lerp = Math.min(1, dt * 20);
+      const lerpRate = this.spikeAnim > 0 ? 30 : 20;
+      const lerp = Math.min(1, dt * lerpRate);
+      if (b.lShoulder) {
+        b.lShoulder.rotation.y = THREE.MathUtils.lerp(b.lShoulder.rotation.y, lShY, lerp);
+        b.lShoulder.rotation.z = THREE.MathUtils.lerp(b.lShoulder.rotation.z, lShZ, lerp);
+      }
+      if (b.rShoulder) {
+        b.rShoulder.rotation.y = THREE.MathUtils.lerp(b.rShoulder.rotation.y, rShY, lerp);
+        b.rShoulder.rotation.z = THREE.MathUtils.lerp(b.rShoulder.rotation.z, rShZ, lerp);
+      }
       const drive = (upper, lower, hand, a) => {
         if (upper) {
           upper.rotation.x = THREE.MathUtils.lerp(upper.rotation.x, a[0], lerp);
