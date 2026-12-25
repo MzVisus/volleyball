@@ -13,9 +13,9 @@ const FPV = {
   // Overhead-set triangle: hands high at the upper-left / upper-right of the view
   setL: [0.75, -0.27, 0.7, 1.42, 1.16, 0.15, -1.1, 0.28, 0.5],
   setR: [1.49, -0.37, -0.65, 0.67, -1.18, 0.09, -1.11, -0.14, -0.5],
-  // Airborne Deep Heavy Bow: Left 80° straight aiming arm (-0.37, +0.11), Right low-back deep heavy draw (+0.64, +0.09, NOT overhead!)
+  // Airborne Deep Heavy Bow: Left 80° straight aiming arm (-0.37, +0.11), Right low-back draw BELOW ear level (+0.66, -0.23)!
   bowL: [0, -1.25, 0.31, -0.24, 0, 0, -0.24, 0, 0],
-  bowR: [-0.7, 0.15, 0.64, -0.08, 1.37, -0.03, 0.3, 0.59, -0.6],
+  bowR: [-0.51, 0.02, 0.81, -0.04, 1.41, -0.1, 0.22, 0.58, -0.59],
   // 2-stage Whip Spike Arc: deep low-back bowR -> high overhead whipApexR (+0.13, +0.56) -> center reticle swingR (0.00, -0.11)!
   whipApexR: [0.32, 1.63, -0.93, 0.09, 0.1, -0.03, 0.02, 0.15, -0.42],
   swingR: [-0.12, 1.82, 0.13, 0.75, -0.07, -0.1, -0.46, 0.02, -0.5],

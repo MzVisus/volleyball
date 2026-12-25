@@ -25,9 +25,9 @@ const ARM_POSES = {
   setR: [1.23, -0.73, -0.92, 0, -1.12, -0.09, -1.36, 0.07, -0.6],
   setPopL: [1.23, 0.73, 0.92, 0, 0.5, 0.09, -0.62, -0.07, 0.6],
   setPopR: [1.23, -0.73, -0.92, 0, -0.5, -0.09, -0.62, 0.07, -0.6],
-  // Airborne Deep Heavy Bow-and-Arrow: Left 80° straight aiming arm + Right deep low-back heavy bow draw (elbow <= shoulder!)
+  // Airborne Deep Heavy Bow-and-Arrow: Left 80° straight aiming arm + Right low-back draw clearly BELOW ear level (y ≈ 1.35m)!
   bowL: [0, -1.37, -0.17, 1.4, 0, 0, -1.09, 0, 0.4],
-  bowR: [-1.44, -0.46, -0.53, 0.05, 1.45, 0.04, 0.81, -0.6, -0.59],
+  bowR: [-1.51, -0.65, -0.41, -0.06, 1.4, -0.1, 0.62, -0.6, -0.6],
   // 2-stage Whip Spike Arc: deep low-back bowR -> high overhead whipApexR -> downward slash swingR!
   whipApexR: [-0.02, 1.31, -1.25, 0.07, 0.07, 0, -0.16, 0.55, -0.25],
   swingR: [0.03, 1.17, -0.06, -1.19, -0.07, -0.15, -0.44, -0.29, -0.5],
