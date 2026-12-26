@@ -11,6 +11,9 @@
 
 export const FLOW_STATE = {
   TITLE: 'TITLE',
+  FREE_MATCH: 'FREE_MATCH',
+  CHARACTER_STUDIO: 'CHARACTER_STUDIO',
+  VENUE_SHOWCASE: 'VENUE_SHOWCASE',
   STORY_SELECT: 'STORY_SELECT',
   PLAYING: 'PLAYING',
   PAUSED: 'PAUSED',
@@ -75,6 +78,18 @@ export class GameFlowManager {
 
   toTitle() {
     this._transition(FLOW_STATE.TITLE, {});
+  }
+
+  toFreeMatch() {
+    this._transition(FLOW_STATE.FREE_MATCH, {});
+  }
+
+  toCharacterStudio() {
+    this._transition(FLOW_STATE.CHARACTER_STUDIO, {});
+  }
+
+  toVenueShowcase() {
+    this._transition(FLOW_STATE.VENUE_SHOWCASE, {});
   }
 
   toStorySelect() {

@@ -538,11 +538,17 @@ export class AIController {
   }
 
   setAllVisible() {
-    this.all.forEach((a) => (a.mesh.root.visible = true));
+    if (!Array.isArray(this.all)) return;
+    this.all.forEach((a) => {
+      if (a?.mesh?.root) a.mesh.root.visible = true;
+    });
   }
 
   setAllHidden() {
-    this.all.forEach((a) => (a.mesh.root.visible = false));
+    if (!Array.isArray(this.all)) return;
+    this.all.forEach((a) => {
+      if (a?.mesh?.root) a.mesh.root.visible = false;
+    });
   }
 
   // Opponent serves the ball toward player's court

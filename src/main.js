@@ -19,10 +19,29 @@ const game = new VolleyballGame(container);
 
 // === Flow Overlays ===
 const titleScreen = document.getElementById('title-screen');
+const freeMatchOverlay = document.getElementById('free-match-overlay');
+const characterStudioOverlay = document.getElementById('character-studio-overlay');
+const venueShowcaseOverlay = document.getElementById('venue-showcase-overlay');
 const storySelectOverlay = document.getElementById('story-select-overlay');
 const pauseOverlay = document.getElementById('pause-overlay');
 const resultOverlay = document.getElementById('result-overlay');
 const resultPanel = document.getElementById('result-panel');
+
+// === Clean Main Menu & Independent Studio / Venue Showcase Navigation ===
+const btnOpenFreeMatch = document.getElementById('btn-open-free-match');
+const btnOpenCharStudio = document.getElementById('btn-open-char-studio');
+const btnOpenVenueShowcase = document.getElementById('btn-open-venue-showcase');
+const btnFreeMatchBack = document.getElementById('btn-free-match-back');
+const btnStudioBack = document.getElementById('btn-studio-back');
+const btnVenueBack = document.getElementById('btn-venue-back');
+const btnVenueConfirm = document.getElementById('btn-venue-confirm');
+const btnFmGotoVenue = document.getElementById('btn-fm-goto-venue');
+const btnFmPractice = document.getElementById('btn-fm-practice');
+const fmVenueQuickSelect = document.getElementById('fm-venue-quick-select');
+const fmVenueCatTag = document.getElementById('fm-venue-cat-tag');
+const fmVenueSummary = document.getElementById('fm-venue-summary');
+const mainMenuVenuePill = document.getElementById('main-menu-venue-pill');
+const vsVenueTitle = document.getElementById('vs-venue-title');
 
 // === Story Mode UI Controls ===
 const titleUnlockedBadge = document.getElementById('title-unlocked-badge');
@@ -383,14 +402,24 @@ game.onStoryProgressChange = () => {
 };
 
 function applyFlowUI(state, payload = {}) {
-  titleScreen.classList.toggle('hidden', state !== FLOW_STATE.TITLE);
+  titleScreen?.classList.toggle('hidden', state !== FLOW_STATE.TITLE);
+  freeMatchOverlay?.classList.toggle('hidden', state !== FLOW_STATE.FREE_MATCH);
+  characterStudioOverlay?.classList.toggle('hidden', state !== FLOW_STATE.CHARACTER_STUDIO);
+  venueShowcaseOverlay?.classList.toggle('hidden', state !== FLOW_STATE.VENUE_SHOWCASE);
   storySelectOverlay?.classList.toggle('hidden', state !== FLOW_STATE.STORY_SELECT);
-  pauseOverlay.classList.toggle('hidden', state !== FLOW_STATE.PAUSED);
+  pauseOverlay?.classList.toggle('hidden', state !== FLOW_STATE.PAUSED);
 
-  if (state === FLOW_STATE.TITLE || state === FLOW_STATE.STORY_SELECT) {
+  if (
+    state === FLOW_STATE.TITLE ||
+    state === FLOW_STATE.FREE_MATCH ||
+    state === FLOW_STATE.CHARACTER_STUDIO ||
+    state === FLOW_STATE.VENUE_SHOWCASE ||
+    state === FLOW_STATE.STORY_SELECT
+  ) {
     renderStorySelectUI();
     renderFreeMatchStarSelector();
     renderHeroUpgradeUI();
+    syncVenueSelection(selectedVenueId);
   }
 
   if (state === FLOW_STATE.MATCH_RESULT) {
@@ -504,7 +533,12 @@ tabBtnAppearance?.addEventListener('click', () => setActiveCharTab('appearance')
 tabBtnStats?.addEventListener('click', () => setActiveCharTab('stats'));
 
 function renderFreeMatchStarSelector() {
-  const maxUnlockedStar = game.storyProgress.getHighestClearedStar();
+  const maxUnlockedStar =
+    typeof game.getHighestClearedStar === 'function'
+      ? game.getHighestClearedStar()
+      : typeof game.storyProgress?.getHighestClearedStar === 'function'
+      ? game.storyProgress.getHighestClearedStar()
+      : 1.0;
   if (unlockedStarPillEl) {
     unlockedStarPillEl.textContent = `已解鎖 ≤ ${maxUnlockedStar.toFixed(1)}★`;
   }
@@ -692,11 +726,41 @@ function syncEnvironmentControlsUI() {
   }
 }
 
+function populateFreeMatchVenueSelect() {
+  if (!fmVenueQuickSelect) return;
+  fmVenueQuickSelect.innerHTML = '';
+  VENUE_CATEGORIES.forEach((cat) => {
+    const grp = document.createElement('optgroup');
+    grp.label = `${cat.emoji} ${cat.label}`;
+    cat.venueIds.forEach((vid) => {
+      const m = VENUE_REGISTRY[vid];
+      if (!m) return;
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      opt.textContent = `${m.emoji} ${m.name}`;
+      grp.appendChild(opt);
+    });
+    fmVenueQuickSelect.appendChild(grp);
+  });
+}
+
+populateFreeMatchVenueSelect();
+fmVenueQuickSelect?.addEventListener('change', () => {
+  syncVenueSelection(fmVenueQuickSelect.value);
+  game.setVenue(fmVenueQuickSelect.value);
+});
+
 function syncVenueSelection(venueId) {
   const meta = VENUE_REGISTRY[venueId] || VENUE_REGISTRY.anime_gym;
   selectedVenueId = meta.id;
   renderVenuePillsForCategory(meta.category);
   if (optPauseVenue) optPauseVenue.value = meta.id;
+  if (fmVenueQuickSelect) fmVenueQuickSelect.value = meta.id;
+  const catObj = VENUE_CATEGORIES.find((c) => c.id === meta.category);
+  if (fmVenueCatTag && catObj) fmVenueCatTag.textContent = `${catObj.emoji} ${catObj.label}`;
+  if (fmVenueSummary) fmVenueSummary.textContent = `${meta.emoji} ${meta.name}・${meta.subtitle}`;
+  if (mainMenuVenuePill) mainMenuVenuePill.textContent = `目前選定場地：${meta.emoji} ${meta.name}`;
+  if (vsVenueTitle) vsVenueTitle.textContent = `${meta.emoji} ${meta.name}`;
   syncEnvironmentControlsUI();
 }
 
@@ -846,6 +910,51 @@ btnStoryMode?.addEventListener('click', () => {
   game.openStorySelect();
 });
 
+btnOpenFreeMatch?.addEventListener('click', () => {
+  blurActive();
+  game.openFreeMatch();
+});
+
+btnOpenCharStudio?.addEventListener('click', () => {
+  blurActive();
+  game.openCharacterStudio();
+});
+
+btnOpenVenueShowcase?.addEventListener('click', () => {
+  blurActive();
+  game.openVenueShowcase();
+});
+
+btnFreeMatchBack?.addEventListener('click', () => {
+  blurActive();
+  game.returnToTitle();
+});
+
+btnStudioBack?.addEventListener('click', () => {
+  blurActive();
+  game.returnToTitle();
+});
+
+btnVenueBack?.addEventListener('click', () => {
+  blurActive();
+  game.returnToTitle();
+});
+
+btnVenueConfirm?.addEventListener('click', () => {
+  blurActive();
+  game.confirmVenueFromShowcase();
+});
+
+btnFmGotoVenue?.addEventListener('click', () => {
+  blurActive();
+  game.openVenueShowcase();
+});
+
+btnFmPractice?.addEventListener('click', () => {
+  blurActive();
+  game.startPractice('spike');
+});
+
 btnStoryBack?.addEventListener('click', () => {
   blurActive();
   game.returnToTitle();
@@ -983,17 +1092,27 @@ function renderStatRowsInto(containerEl, snap, compact = false) {
       </div>
       <div class="upg-bar-and-btn">
         <div class="energy-blocks-track">${blocksHtml}</div>
-        <span class="upgrade-plus-wrap" title="${isMax ? `已達上限 Lv.${MAX_STAT_LEVEL}` : canUpgrade ? '消耗 1 點強化' : '可用點數不足（通關劇情關卡獲得）'}">
-          <button type="button" class="upgrade-plus-btn" data-stat="${meta.key}" ${canUpgrade ? '' : 'disabled'}>＋</button>
-        </span>
+        <div class="upg-action-btns">
+          ${compact ? `<button type="button" class="upgrade-demo-btn" data-demo-stat="${meta.key}" title="預覽${meta.title}帥氣動作演示">▶</button>` : ''}
+          <span class="upgrade-plus-wrap" title="${isMax ? `已達上限 Lv.${MAX_STAT_LEVEL}` : canUpgrade ? '消耗 1 點強化並播放演示動作' : '可用點數不足（通關劇情關卡獲得）'}">
+            <button type="button" class="upgrade-plus-btn" data-stat="${meta.key}" ${canUpgrade ? '' : 'disabled'}>＋</button>
+          </span>
+        </div>
       </div>
       <div class="upg-row-metrics">${metricsHtml}</div>
     `;
 
     const plusWrap = row.querySelector('.upgrade-plus-wrap');
     const plusBtn = row.querySelector('.upgrade-plus-btn');
+    const demoBtn = row.querySelector('.upgrade-demo-btn');
     const metricsEl = row.querySelector('.upg-row-metrics');
     const blocks = row.querySelectorAll('.energy-block');
+
+    if (demoBtn) {
+      demoBtn.addEventListener('click', () => {
+        game.triggerStudioStatDemo(meta.key);
+      });
+    }
 
     if (plusWrap && !isMax) {
       const setPreviewVisual = (active) => {

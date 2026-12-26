@@ -326,7 +326,7 @@
     </div>
   </div>
 
-  <!-- ==================== 1. ANIME TITLE & HERO CUSTOMIZER OVERLAY ==================== -->
+  <!-- ==================== 1. CLEAN MAIN MENU OVERLAY (4 PRIMARY BUTTONS + OPEN STADIUM HERO) ==================== -->
   <div id="title-screen">
     <!-- Top Anime Speed Header -->
     <header class="anime-title-header">
@@ -336,12 +336,140 @@
       <div class="title-speed-bar"></div>
     </header>
 
-    <!-- Open Center Stage: Left Hero Customizer | Center 3D Live Hero | Right Match & Venue Panel -->
-    <div class="title-stage-grid">
-      <!-- LEFT PANEL: Unified Character Setup (Tab 1: Appearance | Tab 2: 4-Stat Lv.15 Allocation) -->
-      <aside class="anime-side-panel panel-left">
-        <div class="panel-heading"><span>01</span> 調整角色（CHARACTER SETUP）</div>
+    <!-- Clean 4-Button Main Menu (Left-Anchored so Open Center-Right 3D Hero & Stadium Shine!) -->
+    <div class="main-menu-body">
+      <nav class="main-menu-stack" aria-label="主選單">
+        <button type="button" id="btn-story-mode" class="menu-hero-btn is-story">
+          <span class="mhb-index">01</span>
+          <span class="mhb-text">
+            <strong>📖 劇情模式 <small>STORY MODE</small></strong>
+            <em>第一章：排球猴的一生（1.1 ~ 1.11・1.0★→3.5★）</em>
+          </span>
+          <span class="mhb-arrow">▶</span>
+        </button>
 
+        <button type="button" id="btn-open-free-match" class="menu-hero-btn is-match">
+          <span class="mhb-index">02</span>
+          <span class="mhb-text">
+            <strong>🏐 自由對戰 <small>FREE MATCH</small></strong>
+            <em>選擇已解鎖星級難度與球場開打 15 分制</em>
+          </span>
+          <span class="mhb-arrow">▶</span>
+        </button>
+
+        <button type="button" id="btn-open-char-studio" class="menu-hero-btn is-studio">
+          <span class="mhb-index">03</span>
+          <span class="mhb-text">
+            <strong>
+              🎨 調整角色 <small>CHARACTER STUDIO</small>
+              <span id="title-upgrade-pts-badge" class="upgrade-pts-badge hidden">+0</span>
+            </strong>
+            <em>360° 角色展示間・外觀造型＆能力配點 Lv.15</em>
+          </span>
+          <span class="mhb-arrow">▶</span>
+        </button>
+
+        <button type="button" id="btn-open-venue-showcase" class="menu-hero-btn is-venue">
+          <span class="mhb-index">04</span>
+          <span class="mhb-text">
+            <strong>🏟️ 場地一覽 <small>VENUE SHOWCASE</small></strong>
+            <em>360° 環繞欣賞室內／半室內／室外球場與天氣</em>
+          </span>
+          <span class="mhb-arrow">▶</span>
+        </button>
+
+        <div class="main-menu-utils">
+          <button type="button" id="btn-play-practice" class="menu-util-btn">🏐 自由訓練場</button>
+          <button type="button" id="btn-toggle-guide" class="menu-util-btn">📖 操作指南</button>
+        </div>
+
+        <!-- Collapsible Compact Controls Guide -->
+        <div id="controls-drawer" class="controls-drawer hidden">
+          <ul>
+            <li><b>WASD</b> 自動加速助跑 ｜ <b>Space</b> 起跳 ｜ <b>E</b> 攔網 ｜ <b>F</b> 魚躍 ｜ <b>C</b> 低重心</li>
+            <li><b>發球</b>：左鍵高遠前拋（按住調遠）／右鍵或 R 矮拋跳飄</li>
+            <li><b>接球</b>：按住左鍵半圓擺動 ／ <b>Q</b> 高手接飄球與二傳舉球</li>
+            <li><b>空中進攻</b>：左鍵扣球（擊球瞬間甩鼠轉手腕）／右鍵飄球／滾輪上下搓球</li>
+            <li><b>戰術呼叫</b>：<b>1</b> 高球 ｜ <b>2</b> 平球 ｜ <b>3</b> 快攻 ｜ <b>4</b> 後排 ｜ <b>5</b> 我來！</li>
+          </ul>
+        </div>
+      </nav>
+    </div>
+
+    <div class="main-menu-footer">
+      <span class="live-tag">● LIVE 3D STADIUM</span>
+      <span class="live-hint" id="main-menu-venue-pill">目前選定場地：全國大賽體育館</span>
+    </div>
+  </div>
+
+  <!-- ==================== 1B. FREE MATCH SETUP OVERLAY (STORY-GATED 1.0★~6.0★) ==================== -->
+  <div id="free-match-overlay" class="hidden" aria-label="自由對戰設定">
+    <div class="studio-topbar">
+      <div class="studio-title-group">
+        <span class="studio-kicker">FREE MATCH • 3V3 15-POINT DEUCE</span>
+        <h2 class="studio-heading">🏐 自由對戰設定</h2>
+      </div>
+      <button type="button" id="btn-free-match-back" class="btn-back-main">← 返回主選單</button>
+    </div>
+
+    <div class="free-match-layout">
+      <aside class="anime-side-panel free-match-card">
+        <div class="panel-heading"><span>01</span> 對手星級 &amp; 開賽設定</div>
+
+        <div class="custom-section">
+          <div class="custom-label">
+            對手難度（1.0★ ～ 6.0★）
+            <span id="unlocked-star-pill" class="unlocked-star-pill">已解鎖 ≤ 1.0★</span>
+          </div>
+          <div class="diff-star-grid cols-4" id="diff-cards"></div>
+          <div class="diff-tier-detail" id="diff-tier-detail">1.0★ 野場入門：保底 Lv.1 ＋ 隨機 2 點</div>
+        </div>
+
+        <div class="custom-section fm-venue-box">
+          <div class="custom-label">
+            比賽場地 <span id="fm-venue-cat-tag">🏠 室內場</span>
+          </div>
+          <div class="fm-venue-select-row">
+            <select id="fm-venue-quick-select" aria-label="快速切換場地"></select>
+            <button type="button" id="btn-fm-goto-venue" class="btn-reroll" title="前往 360° 場地一覽預覽與調整天氣">🏟️ 360°預覽</button>
+          </div>
+          <div id="fm-venue-summary" class="fm-venue-summary">🏆 全國大賽體育館・無窗零眩光</div>
+        </div>
+
+        <div class="custom-section team-row-compact">
+          <label for="opt-team-mode">隊伍組成</label>
+          <select id="opt-team-mode">
+            <option value="mixed" selected>男女混排</option>
+            <option value="male">男子排球</option>
+            <option value="female">女子排球</option>
+          </select>
+          <button type="button" id="btn-reroll-team" class="btn-reroll" title="重新隨機隊友外觀與背號">🎲 隨機隊友</button>
+        </div>
+
+        <div class="start-cta-stack">
+          <button type="button" id="btn-play-match" class="btn-anime-start">
+            <span class="cta-main">START MATCH</span>
+            <span class="cta-sub">開始 3v3 正式比賽（15分制・14:14 Deuce）</span>
+          </button>
+          <button type="button" id="btn-fm-practice" class="btn-anime-sec">🏐 進入自由訓練場</button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ==================== 1C. INDEPENDENT 360° CHARACTER STUDIO (APPEARANCE + LV.15 STATS + DEMO ANIMS) ==================== -->
+  <div id="character-studio-overlay" class="hidden" aria-label="360度角色展示間">
+    <div class="studio-topbar">
+      <div class="studio-title-group">
+        <span class="studio-kicker">360° CHARACTER STUDIO</span>
+        <h2 class="studio-heading">🎨 角色展示間 &amp; 能力配點</h2>
+      </div>
+      <div class="orbit-hint-pill">🖱️ 按住空白處左右拖曳 360° 旋轉 ｜ 滾輪拉近看臉部表情</div>
+      <button type="button" id="btn-studio-back" class="btn-back-main">← 返回主選單</button>
+    </div>
+
+    <div class="studio-stage-layout">
+      <aside class="anime-side-panel studio-panel">
         <div class="char-setup-tabs" role="tablist" aria-label="角色設定分頁">
           <button type="button" class="char-tab-btn active" id="tab-btn-appearance" data-char-tab="appearance" role="tab" aria-selected="true">
             🎨 外觀與服裝
@@ -409,9 +537,30 @@
               <button type="button" id="btn-num-up" class="num-step-btn">＋</button>
             </div>
           </div>
+
+          <!-- External VRoid (.vrm / .glb / .fbx) Model Switch -->
+          <div class="custom-section vrm-import-box">
+            <div class="vrm-toggle-row">
+              <label class="vrm-switch-label">
+                <input type="checkbox" id="opt-use-imported" checked />
+                <span>外部 VRM 模型</span>
+              </label>
+              <span class="vrm-status-pill" id="vrm-status-pill">預設風格</span>
+            </div>
+            <div class="vrm-upload-row">
+              <label class="vrm-file-btn">
+                📂 載入男 .vrm
+                <input type="file" id="file-vrm-male" accept=".vrm,.glb,.gltf,.fbx" hidden />
+              </label>
+              <label class="vrm-file-btn">
+                📂 載入女 .vrm
+                <input type="file" id="file-vrm-female" accept=".vrm,.glb,.gltf,.fbx" hidden />
+              </label>
+            </div>
+          </div>
         </div>
 
-        <!-- TAB 2: 4-Attribute Lv.15 Stat Allocation -->
+        <!-- TAB 2: 4-Attribute Lv.15 Stat Allocation + Demo Animations -->
         <div id="char-tab-stats" class="char-tab-pane hidden">
           <div class="left-stats-summary-bar">
             <div class="left-stats-pts">
@@ -423,7 +572,7 @@
 
           <div class="upgrade-curve-note is-compact">
             ⚡ 動能遞減曲線 <code>((Lv-1)/14)^0.55</code>（上限 Lv.15）<br />
-            🛡️ 防守 Lv.1~4 易接噴／過網，懸停 <b>＋</b> 可預覽下格成長！
+            🎬 點擊 <b>＋</b> 升級或 <b>▶</b> 可立即觀賞主角專屬演示動作！
           </div>
 
           <div id="left-upgrade-stats-list" class="upgrade-stats-list is-compact"></div>
@@ -433,45 +582,41 @@
           </div>
         </div>
       </aside>
+    </div>
+  </div>
 
-      <!-- CENTER OPEN VIEWPORT (3D Hero Showcase + Orbiting Stadium!) -->
-      <div class="center-stage-caption">
-        <span class="live-tag">● LIVE 3D HERO SHOWCASE</span>
-        <span class="live-hint">即時預覽主角熱身與外觀・比賽中按 F1/F2 可快切</span>
+  <!-- ==================== 1D. INDEPENDENT 360° VENUE SHOWCASE (PURE COURT ORBIT) ==================== -->
+  <div id="venue-showcase-overlay" class="hidden" aria-label="360度場地展示間">
+    <div class="venue-topbar">
+      <div class="studio-title-group">
+        <span class="studio-kicker">360° VENUE SHOWCASE • CINEMATIC ORBIT</span>
+        <h2 class="studio-heading" id="vs-venue-title">🏆 全國大賽體育館</h2>
       </div>
+      <div class="orbit-hint-pill">🖱️ 按住畫面自由 360° 環繞球場 ｜ 滾輪縮放遠近</div>
+      <button type="button" id="btn-venue-back" class="btn-back-main">← 返回主選單</button>
+    </div>
 
-      <!-- RIGHT PANEL: Difficulty + 4 Venues + Team Mode + START MATCH -->
-      <aside class="anime-side-panel panel-right">
-        <div class="panel-heading"><span>02</span> 賽事難度 &amp; 場地選擇</div>
-
-        <div class="custom-section">
-          <div class="custom-label">
-            對手難度（1.0★ ～ 6.0★）
-            <span id="unlocked-star-pill" class="unlocked-star-pill">已解鎖 ≤ 1.0★</span>
-          </div>
-          <div class="diff-star-grid cols-4" id="diff-cards"></div>
-          <div class="diff-tier-detail" id="diff-tier-detail">1.0★ 野場入門：保底 Lv.1 ＋ 隨機 2 點</div>
-        </div>
+    <div class="venue-stage-layout">
+      <aside class="anime-side-panel venue-panel">
+        <div class="panel-heading"><span>01</span> 選擇球場 &amp; 光影天氣</div>
 
         <div class="custom-section">
           <div class="custom-label">比賽場地 <span id="venue-count-tag">16 VENUES</span></div>
-          <!-- Category Filter Tabs: Indoor / Semi-Indoor / Outdoor -->
           <div class="venue-cat-tabs" id="venue-cat-tabs">
-            <button type="button" class="venue-cat-tab active" data-cat="indoor">🏠 室內場 <small>(7)</small></button>
-            <button type="button" class="venue-cat-tab" data-cat="semi_indoor">⛱️ 半室內 <small>(2)</small></button>
-            <button type="button" class="venue-cat-tab" data-cat="outdoor">🌤️ 室外場 <small>(7)</small></button>
+            <button type="button" class="venue-cat-tab active" data-cat="indoor">🏠 室內場</button>
+            <button type="button" class="venue-cat-tab" data-cat="semi_indoor">⛱️ 半室內</button>
+            <button type="button" class="venue-cat-tab" data-cat="outdoor">🌤️ 室外場</button>
           </div>
-          <div class="venue-cat-note" id="venue-cat-note">室內無風雨干擾・啟用隨機燈光機制</div>
+          <div class="venue-cat-note" id="venue-cat-note">室內無風雨干擾・獨立固定光影</div>
           <div class="venue-pills-grid" id="venue-pills"></div>
         </div>
 
-        <!-- Dynamic Weather & Wind Speed Selector (Locked on Indoor, Visual-only Weather on Semi-Indoor, Full Physics on Outdoor!) -->
         <div class="custom-section env-control-box" id="env-control-box">
           <div class="custom-label">
             天氣 &amp; 風速 <span id="env-lock-badge">🏠 室內無風雨</span>
           </div>
           <div id="env-indoor-lock-msg" class="env-indoor-lock-msg">
-            🔒 室內場不受天氣與風速影響（開局隨機燈光：正常／過亮眩光／昏暗老舊）
+            🔒 室內場不受天氣與風速影響
           </div>
           <div id="env-selectors-wrap" class="hidden">
             <div class="env-row">
@@ -506,65 +651,9 @@
           </div>
         </div>
 
-        <div class="custom-section team-row-compact">
-          <label for="opt-team-mode">隊伍組成</label>
-          <select id="opt-team-mode">
-            <option value="mixed" selected>男女混排</option>
-            <option value="male">男子排球</option>
-            <option value="female">女子排球</option>
-          </select>
-          <button type="button" id="btn-reroll-team" class="btn-reroll" title="重新隨機隊友外觀與背號">🎲 隨機隊友</button>
-        </div>
-
-        <!-- One-Click External VRoid (.vrm / .glb / .fbx) Model Switch -->
-        <div class="custom-section vrm-import-box">
-          <div class="vrm-toggle-row">
-            <label class="vrm-switch-label">
-              <input type="checkbox" id="opt-use-imported" checked />
-              <span>使用外部匯入模型 (UseImportedModels)</span>
-            </label>
-            <span class="vrm-status-pill" id="vrm-status-pill">預設風格</span>
-          </div>
-          <div class="vrm-upload-row">
-            <label class="vrm-file-btn">
-              📂 載入男 .vrm/.fbx
-              <input type="file" id="file-vrm-male" accept=".vrm,.glb,.gltf,.fbx" hidden />
-            </label>
-            <label class="vrm-file-btn">
-              📂 載入女 .vrm/.fbx
-              <input type="file" id="file-vrm-female" accept=".vrm,.glb,.gltf,.fbx" hidden />
-            </label>
-          </div>
-        </div>
-
-        <div class="start-cta-stack">
-          <button id="btn-story-mode" class="btn-anime-story">
-            <span class="cta-main">📖 STORY MODE 劇情模式</span>
-            <span class="cta-sub">第一章：排球猴的一生（1.1 ~ 1.11・1.0★→3.5★ 成長篇）</span>
-          </button>
-          <button id="btn-play-match" class="btn-anime-start">
-            <span class="cta-main">START MATCH</span>
-            <span class="cta-sub">開始 3v3 正式比賽（15分制・14:14 Deuce）</span>
-          </button>
-          <div class="secondary-cta-row">
-            <button type="button" id="btn-open-upgrade-title" class="btn-anime-upgrade">
-              ⚡ 能力配點 <span id="title-upgrade-pts-badge" class="upgrade-pts-badge hidden">+0</span>
-            </button>
-            <button id="btn-play-practice" class="btn-anime-sec">🏐 自由訓練場</button>
-            <button type="button" id="btn-toggle-guide" class="btn-anime-sec">📖 指南</button>
-          </div>
-        </div>
-
-        <!-- Collapsible Compact Controls Guide -->
-        <div id="controls-drawer" class="controls-drawer hidden">
-          <ul>
-            <li><b>WASD</b> 自動加速助跑 ｜ <b>Space</b> 起跳 ｜ <b>E</b> 攔網 ｜ <b>F</b> 魚躍 ｜ <b>C</b> 低重心</li>
-            <li><b>發球</b>：左鍵高遠前拋（按住調遠）／右鍵或 R 矮拋跳飄</li>
-            <li><b>接球</b>：按住左鍵半圓擺動 ／ <b>Q</b> 高手接飄球</li>
-            <li><b>空中進攻</b>：左鍵扣球（擊球瞬間甩鼠轉手腕）／右鍵飄球／滾輪上下搓球</li>
-            <li><b>戰術呼叫</b>：<b>1</b> 高球 ｜ <b>2</b> 平球 ｜ <b>3</b> 快攻 ｜ <b>4</b> 後排 ｜ <b>5</b> 我來！</li>
-          </ul>
-        </div>
+        <button type="button" id="btn-venue-confirm" class="btn-anime-start small-cta">
+          ✔ 選定此場地並返回主選單
+        </button>
       </aside>
     </div>
   </div>

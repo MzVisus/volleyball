@@ -133,10 +133,35 @@ export class VolleyballGame {
     });
     this.heroShowcase.root.position.set(0, 0, 1.5);
     this.showcaseBall = this._createShowcaseBall();
+    this.studioVfx = this._createStudioVfx();
     this.ball.mesh.visible = false;
     this.ball.shadowMesh.visible = false;
     this.rig.root.visible = false; // Hidden during TITLE & MATCH_RESULT 3rd-person showcase
-    this.ai.setAllHidden(); // Title Screen Spotlight: ONLY the Protagonist stands center-court!
+    this.ai?.setAllHidden?.(); // Title Screen Spotlight: ONLY the Protagonist stands center-court!
+
+    // === 360° Character Studio & 360° Venue Showcase Orbit Camera States ===
+    this.studioOrbit = {
+      yaw: 0.16,
+      pitch: 0.08,
+      dist: 3.15,
+      targetDist: 3.15,
+      dragging: false,
+      lastX: 0,
+      lastY: 0,
+    };
+    this.venueOrbit = {
+      yaw: 0.65,
+      pitch: 0.36,
+      dist: 16.5,
+      targetDist: 16.5,
+      autoOrbit: true,
+      idleResumeTimer: 0,
+      dragging: false,
+      lastX: 0,
+      lastY: 0,
+    };
+    this.studioDemo = null; // { type: 'attack'|'defense'|'jump'|'stamina', t, duration, level, peakJumpH, swung, landed, prevExpr }
+    this._bindShowcaseOrbitControls();
 
     this.mvpCameraState = {
       active: false,
@@ -278,6 +303,143 @@ export class VolleyballGame {
     ball.position.set(0.32, r + 0.018, 1.88);
     this.scene.add(ball);
     return ball;
+  }
+
+  _createStudioVfx() {
+    // 1. Warm Anime Studio Spotlight (active ONLY inside 360° Character Studio!)
+    const spotlight = new THREE.PointLight(0xfff5e0, 0, 8.5, 1.6);
+    spotlight.position.set(0.9, 2.75, 3.35);
+    this.scene.add(spotlight);
+
+    // 2. Golden Wind-Slash Crescent Arc (Attack Demo Animation!)
+    const slashGeo = new THREE.RingGeometry(0.45, 0.88, 28, 1, -0.35, Math.PI * 0.92);
+    const slashMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const slashArc = new THREE.Mesh(slashGeo, slashMat);
+    slashArc.visible = false;
+    this.scene.add(slashArc);
+
+    // 3. Expanding Aura Ring & Rising Energy Pillar (Stamina & Defense Demo Animations!)
+    const auraGroup = new THREE.Group();
+    const auraRingMat = new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const auraRing = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.68, 36), auraRingMat);
+    auraRing.rotation.x = -Math.PI / 2;
+    auraRing.position.y = 0.04;
+
+    const auraPillarMat = new THREE.MeshBasicMaterial({
+      color: 0x2dd4bf,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const auraPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.48, 2.0, 24, 1, true), auraPillarMat);
+    auraPillar.position.y = 1.02;
+
+    auraGroup.add(auraRing, auraPillar);
+    auraGroup.position.set(0, 0, 1.5);
+    auraGroup.visible = false;
+    this.scene.add(auraGroup);
+
+    return { spotlight, slashArc, slashMat, auraGroup, auraRing, auraRingMat, auraPillar, auraPillarMat };
+  }
+
+  _bindShowcaseOrbitControls() {
+    const isInteractiveUiTarget = (target) =>
+      target instanceof Element &&
+      Boolean(
+        target.closest(
+          '.anime-side-panel, .studio-panel, .studio-topbar, .venue-panel, .venue-topbar, .free-match-card, .main-menu-stack, .main-menu-footer, #pause-overlay, #result-overlay, #story-select-overlay, #story-dialogue-overlay, #story-epilogue-overlay, #upgrade-modal-overlay, #vrm-error-banner, button, input, select, label'
+        )
+      );
+
+    window.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || this.mode !== 'menu') return;
+      if (isInteractiveUiTarget(e.target)) return;
+      const st = this.flow.state;
+      if (st === FLOW_STATE.CHARACTER_STUDIO) {
+        this.studioOrbit.dragging = true;
+        this.studioOrbit.lastX = e.clientX;
+        this.studioOrbit.lastY = e.clientY;
+        document.body.classList.add('is-orbit-dragging');
+      } else if (st === FLOW_STATE.VENUE_SHOWCASE) {
+        this.venueOrbit.dragging = true;
+        this.venueOrbit.lastX = e.clientX;
+        this.venueOrbit.lastY = e.clientY;
+        this.venueOrbit.idleResumeTimer = 2.8;
+        document.body.classList.add('is-orbit-dragging');
+      }
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (this.studioOrbit.dragging) {
+        const dx = e.clientX - this.studioOrbit.lastX;
+        const dy = e.clientY - this.studioOrbit.lastY;
+        this.studioOrbit.lastX = e.clientX;
+        this.studioOrbit.lastY = e.clientY;
+        this.studioOrbit.yaw -= dx * 0.0095;
+        this.studioOrbit.pitch = THREE.MathUtils.clamp(this.studioOrbit.pitch + dy * 0.0045, -0.22, 0.58);
+      } else if (this.venueOrbit.dragging) {
+        const dx = e.clientX - this.venueOrbit.lastX;
+        const dy = e.clientY - this.venueOrbit.lastY;
+        this.venueOrbit.lastX = e.clientX;
+        this.venueOrbit.lastY = e.clientY;
+        this.venueOrbit.yaw -= dx * 0.0075;
+        this.venueOrbit.pitch = THREE.MathUtils.clamp(this.venueOrbit.pitch + dy * 0.0055, 0.08, 1.15);
+        this.venueOrbit.idleResumeTimer = 2.8;
+      }
+    });
+
+    const endDrag = () => {
+      if (this.studioOrbit.dragging || this.venueOrbit.dragging) {
+        this.studioOrbit.dragging = false;
+        this.venueOrbit.dragging = false;
+        document.body.classList.remove('is-orbit-dragging');
+      }
+    };
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    window.addEventListener('blur', endDrag);
+
+    window.addEventListener(
+      'wheel',
+      (e) => {
+        if (this.mode !== 'menu') return;
+        if (isInteractiveUiTarget(e.target)) return;
+        const st = this.flow.state;
+        if (st === FLOW_STATE.CHARACTER_STUDIO) {
+          e.preventDefault();
+          this.studioOrbit.targetDist = THREE.MathUtils.clamp(
+            this.studioOrbit.targetDist + Math.sign(e.deltaY) * 0.28,
+            1.42,
+            4.55
+          );
+        } else if (st === FLOW_STATE.VENUE_SHOWCASE) {
+          e.preventDefault();
+          this.venueOrbit.targetDist = THREE.MathUtils.clamp(
+            this.venueOrbit.targetDist + Math.sign(e.deltaY) * 1.45,
+            6.5,
+            28.5
+          );
+          this.venueOrbit.idleResumeTimer = 2.2;
+        }
+      },
+      { passive: false }
+    );
   }
 
   _createAimBeacon() {
@@ -658,7 +820,13 @@ export class VolleyballGame {
     this.rig.root.visible = false;
     this.ball.mesh.visible = false;
     this.ball.shadowMesh.visible = false;
-    this.ai.setAllHidden(); // Title Screen Spotlight: Hide all teammates & opponents, show ONLY Hero!
+    this.studioDemo = null;
+    if (this.studioVfx) {
+      this.studioVfx.spotlight.intensity = 0;
+      this.studioVfx.slashArc.visible = false;
+      this.studioVfx.auraGroup.visible = false;
+    }
+    this.ai?.setAllHidden?.(); // Title Screen Spotlight: Hide all teammates & opponents, show ONLY Hero!
     this.heroShowcase.root.visible = true;
     this.showcaseBall.visible = true;
     this.flow.toStorySelect();
@@ -679,6 +847,12 @@ export class VolleyballGame {
     this.storyStage = stage;
     this.mode = 'story';
     this.paused = false;
+    this.studioDemo = null;
+    if (this.studioVfx) {
+      this.studioVfx.spotlight.intensity = 0;
+      this.studioVfx.slashArc.visible = false;
+      this.studioVfx.auraGroup.visible = false;
+    }
     this.mvpCameraState.active = false;
     this.heroShowcase.root.visible = false;
     this.showcaseBall.visible = false;
@@ -1242,6 +1416,128 @@ export class VolleyballGame {
    * Returns player's unified 4-Attribute cultivated stats (Lv.1 ~ Lv.15, Attack / Defense / Jump / Stamina)
    * used consistently across both Story Mode & Free Match (free Reset Points lets players test builds anytime!).
    */
+  getHighestClearedStar() {
+    if (typeof this.storyProgress?.getHighestClearedStar === 'function') {
+      return this.storyProgress.getHighestClearedStar();
+    }
+    const cleared = this.storyProgress?.data?.clearedStages;
+    if (!Array.isArray(cleared) || cleared.length === 0) return 1.0;
+    let best = 1.0;
+    for (const sid of cleared) {
+      const st = getStageById(sid);
+      if (st && typeof st.difficultyStars === 'number' && st.difficultyStars > best) {
+        best = st.difficultyStars;
+      }
+    }
+    return best;
+  }
+
+  openFreeMatch() {
+    this._resetStoryRuntime();
+    this.studioDemo = null;
+    this.paused = false;
+    this.mode = 'menu';
+    this.phase = 'IDLE';
+    this.player.isGameActive = false;
+    this.player.unlockPointer();
+    this.mvpCameraState.active = false;
+    this.hud.root.classList.add('hidden');
+    this.rig.root.visible = false;
+    this.ball.mesh.visible = false;
+    this.ball.shadowMesh.visible = false;
+    this.ai?.setAllHidden?.();
+    this.heroShowcase.root.visible = true;
+    this.showcaseBall.visible = true;
+    this.flow.toFreeMatch();
+  }
+
+  openCharacterStudio() {
+    this._resetStoryRuntime();
+    this.studioDemo = null;
+    this.paused = false;
+    this.mode = 'menu';
+    this.phase = 'IDLE';
+    this.player.isGameActive = false;
+    this.player.unlockPointer();
+    this.mvpCameraState.active = false;
+    this.hud.root.classList.add('hidden');
+    this.rig.root.visible = false;
+    this.ball.mesh.visible = false;
+    this.ball.shadowMesh.visible = false;
+    this.ai?.setAllHidden?.();
+    this.heroShowcase.root.visible = true;
+    this.heroShowcase.root.position.set(0, 0, 1.5);
+    this.heroShowcase.setExpression(this.heroProfile.faceStyle || 'confident');
+    this.showcaseBall.visible = true;
+    this.studioOrbit.yaw = 0.16;
+    this.studioOrbit.pitch = 0.08;
+    this.studioOrbit.dist = 3.15;
+    this.studioOrbit.targetDist = 3.15;
+    this.flow.toCharacterStudio();
+  }
+
+  openVenueShowcase() {
+    this._resetStoryRuntime();
+    this.studioDemo = null;
+    this.paused = false;
+    this.mode = 'menu';
+    this.phase = 'IDLE';
+    this.player.isGameActive = false;
+    this.player.unlockPointer();
+    this.mvpCameraState.active = false;
+    this.hud.root.classList.add('hidden');
+    this.rig.root.visible = false;
+    this.ball.mesh.visible = false;
+    this.ball.shadowMesh.visible = false;
+    this.ai?.setAllHidden?.();
+    this.heroShowcase.root.visible = false;
+    this.showcaseBall.visible = false;
+    this.venueOrbit.yaw = 0.65;
+    this.venueOrbit.pitch = 0.36;
+    this.venueOrbit.dist = 16.5;
+    this.venueOrbit.targetDist = 16.5;
+    this.venueOrbit.idleResumeTimer = 0;
+    this.flow.toVenueShowcase();
+  }
+
+  confirmVenueFromShowcase() {
+    this._savedFreeplayVenue = this.court.venueId;
+    this.returnToTitle();
+  }
+
+  triggerStudioStatDemo(statKey, levelOverride = null) {
+    if (this.mode !== 'menu' || this.flow.state !== FLOW_STATE.CHARACTER_STUDIO) return;
+    const lv = levelOverride ?? this.heroStats.getLevel(statKey);
+    const heroOrigin = new THREE.Vector3(0, 0, 1.5);
+    const prevExpr = this.heroProfile.faceStyle || 'confident';
+
+    if (statKey === 'attack') {
+      this.studioDemo = { type: 'attack', t: 0, duration: 1.08, level: lv, swung: false, prevExpr };
+      this.heroShowcase.triggerPose('spike_charge', 0.32);
+      this.heroShowcase.setExpression('fierce');
+      this._spawnSparks(new THREE.Vector3(0.25, 1.55, 1.55), 0xfacc15, 10);
+    } else if (statKey === 'defense') {
+      this.studioDemo = { type: 'defense', t: 0, duration: 1.15, level: lv, prevExpr };
+      this.heroShowcase.triggerPose('bump', 0.92);
+      this.heroShowcase.setExpression('cool');
+      this._spawnSparks(new THREE.Vector3(0, 0.25, 1.65), 0x38bdf8, 12);
+    } else if (statKey === 'jump') {
+      const jumpCurve = (Math.max(1, Math.min(15, lv)) - 1) / 14;
+      const peakJumpH = 0.48 + Math.pow(jumpCurve, 0.55) * 0.72; // 0.48m (Lv.1) -> 1.20m (Lv.15)!
+      this.studioDemo = { type: 'jump', t: 0, duration: 1.26, level: lv, peakJumpH, landed: false, prevExpr };
+      this.heroShowcase.triggerPose('bump', 0.22);
+      this.heroShowcase.setExpression('fierce');
+      this._spawnSparks(new THREE.Vector3(0, 0.08, 1.5), 0xf97316, 10);
+    } else if (statKey === 'stamina') {
+      this.studioDemo = { type: 'stamina', t: 0, duration: 1.28, level: lv, prevExpr };
+      this.heroShowcase.triggerPose('stamina_pump', 1.15);
+      this.heroShowcase.setExpression('confident');
+      this._spawnSparks(new THREE.Vector3(0, 1.05, 1.55), 0x34d399, 18);
+      this._spawnSparks(new THREE.Vector3(0, 0.35, 1.55), 0x5eead4, 12);
+    }
+    this.showcaseBall.visible = false;
+  }
+
   getActiveHeroStats() {
     return this.heroStats.getEffectiveStats();
   }
@@ -1250,6 +1546,7 @@ export class VolleyballGame {
     const res = this.heroStats.upgradeStat(statKey);
     if (res.ok) {
       this.audio.playUpgradeChime(res.newLevel);
+      this.triggerStudioStatDemo(statKey, res.newLevel);
     }
     return res;
   }
@@ -1277,6 +1574,12 @@ export class VolleyballGame {
     this.flow.resetStats();
     this.mode = 'match';
     this.paused = false;
+    this.studioDemo = null;
+    if (this.studioVfx) {
+      this.studioVfx.spotlight.intensity = 0;
+      this.studioVfx.slashArc.visible = false;
+      this.studioVfx.auraGroup.visible = false;
+    }
     this.mvpCameraState.active = false;
     this.heroShowcase.root.visible = false;
     this.showcaseBall.visible = false;
@@ -1372,7 +1675,13 @@ export class VolleyballGame {
     this.rig.root.visible = false;
     this.ball.mesh.visible = false;
     this.ball.shadowMesh.visible = false;
-    this.ai.setAllHidden(); // Title Screen Spotlight: Hide all teammates & opponents, show ONLY Hero!
+    this.studioDemo = null;
+    if (this.studioVfx) {
+      this.studioVfx.spotlight.intensity = 0;
+      this.studioVfx.slashArc.visible = false;
+      this.studioVfx.auraGroup.visible = false;
+    }
+    this.ai?.setAllHidden?.(); // Title Screen Spotlight: Hide all teammates & opponents, show ONLY Hero!
     this.heroShowcase.root.visible = true;
     this.heroShowcase.root.position.set(0, 0, 1.5);
     this.heroShowcase.setExpression(this.heroProfile.faceStyle || 'confident');
@@ -3727,8 +4036,181 @@ export class VolleyballGame {
       return;
     }
 
-    // === FLOW STATE: TITLE -> Orbiting Sunlit Stadium + Proud Upright 3D Hero Star Showcase! ===
+    // === FLOW STATES: TITLE / FREE_MATCH / CHARACTER_STUDIO (360° + STAT DEMOS) / VENUE_SHOWCASE (360°) ===
     if (this.mode === 'menu') {
+      const st = this.flow.state;
+      this.ai?.setAllHidden?.();
+
+      // Default hide studio VFX unless active inside CHARACTER_STUDIO
+      if (this.studioVfx) {
+        this.studioVfx.spotlight.intensity = st === FLOW_STATE.CHARACTER_STUDIO ? 2.4 : 0;
+        if (st !== FLOW_STATE.CHARACTER_STUDIO) {
+          this.studioVfx.slashArc.visible = false;
+          this.studioVfx.auraGroup.visible = false;
+        }
+      }
+
+      if (st === FLOW_STATE.VENUE_SHOWCASE) {
+        // Pure 360° Cinematic & Free-Orbit Stadium Showcase (Hero & AI completely hidden!)
+        this.heroShowcase.root.visible = false;
+        this.showcaseBall.visible = false;
+        if (!this.venueOrbit.dragging) {
+          if (this.venueOrbit.idleResumeTimer > 0) {
+            this.venueOrbit.idleResumeTimer = Math.max(0, this.venueOrbit.idleResumeTimer - dt);
+          } else if (this.venueOrbit.autoOrbit) {
+            this.venueOrbit.yaw += dt * 0.16;
+          }
+        }
+        this.venueOrbit.dist = THREE.MathUtils.lerp(this.venueOrbit.dist, this.venueOrbit.targetDist, Math.min(1, dt * 8));
+        const r = this.venueOrbit.dist;
+        const cosP = Math.cos(this.venueOrbit.pitch);
+        const camX = Math.sin(this.venueOrbit.yaw) * r * cosP;
+        const camZ = Math.cos(this.venueOrbit.yaw) * r * cosP;
+        const camY = Math.max(1.15, 1.85 + Math.sin(this.venueOrbit.pitch) * r);
+        this.camera.position.set(camX, camY, camZ);
+        this.camera.lookAt(0, 1.75, 0);
+        this.env.update(dt, this.camera, null);
+        this._updateLightingOverlays(dt);
+        this.court.update(dt, this.env.getPhysicsEnv());
+        return;
+      }
+
+      if (st === FLOW_STATE.CHARACTER_STUDIO) {
+        // 360° Character Studio: Spotlighted Hero center-court, drag to rotate 360°, wheel to zoom face!
+        const heroPos = new THREE.Vector3(0, 0, 1.5);
+        this.studioOrbit.dist = THREE.MathUtils.lerp(this.studioOrbit.dist, this.studioOrbit.targetDist, Math.min(1, dt * 10));
+        const zoomFaceBlend = THREE.MathUtils.clamp((2.25 - this.studioOrbit.dist) / 0.85, 0, 1);
+        const lookY = THREE.MathUtils.lerp(1.06, 1.48, zoomFaceBlend);
+        const r = this.studioOrbit.dist;
+        const cosP = Math.cos(this.studioOrbit.pitch);
+        // Offset camera slightly right so Hero sits cleanly centered in the open right-of-panel stage!
+        const camX = Math.sin(this.studioOrbit.yaw) * r * cosP;
+        const camZ = heroPos.z + Math.cos(this.studioOrbit.yaw) * r * cosP;
+        const camY = Math.max(0.55, lookY + 0.14 + Math.sin(this.studioOrbit.pitch) * r * 0.85);
+        this.camera.position.set(camX, camY, camZ);
+        // Shift lookAt slightly left in camera-right space so Hero stands nicely in the visible right 2/3 viewport!
+        const rightX = Math.cos(this.studioOrbit.yaw);
+        const rightZ = -Math.sin(this.studioOrbit.yaw);
+        const frameShift = -0.34 * (r / 3.15);
+        this.camera.lookAt(heroPos.x + rightX * frameShift, lookY, heroPos.z + rightZ * frameShift);
+
+        if (this.studioVfx) {
+          this.studioVfx.spotlight.position.set(camX * 0.65, 2.75, heroPos.z + (camZ - heroPos.z) * 0.65);
+        }
+
+        // Drive Stat Upgrade Demo Animation (Attack / Defense / Jump / Stamina) or calm Title Hero idle!
+        let isAirborneDemo = false;
+        this.heroShowcase.root.visible = true;
+        if (this.studioDemo) {
+          const d = this.studioDemo;
+          d.t += dt;
+          const p = THREE.MathUtils.clamp(d.t / d.duration, 0, 1);
+
+          if (d.type === 'attack') {
+            if (!d.swung && d.t >= 0.28) {
+              d.swung = true;
+              this.heroShowcase.triggerPose('spike_swing', 0.64, 0, 0.25);
+              this._spawnSparks(new THREE.Vector3(0.28, 1.72, 1.78), 0xfacc15, 22);
+              this._spawnSparks(new THREE.Vector3(0.22, 1.55, 1.85), 0xff6b00, 14);
+            }
+            if (this.studioVfx) {
+              const slashP = THREE.MathUtils.clamp((d.t - 0.28) / 0.36, 0, 1);
+              const showSlash = d.swung && slashP < 1;
+              this.studioVfx.slashArc.visible = showSlash;
+              if (showSlash) {
+                this.studioVfx.slashArc.position.set(0.26, 1.66 - slashP * 0.42, 1.74 + slashP * 0.28);
+                this.studioVfx.slashArc.rotation.set(-0.35 + slashP * 1.15, 0.35, -0.8 - slashP * 1.65);
+                const sc = 0.72 + slashP * 0.65;
+                this.studioVfx.slashArc.scale.set(sc, sc, sc);
+                this.studioVfx.slashMat.opacity = Math.sin(slashP * Math.PI) * 0.92;
+              }
+              this.studioVfx.auraGroup.visible = false;
+            }
+          } else if (d.type === 'defense') {
+            if (this.studioVfx) {
+              this.studioVfx.slashArc.visible = false;
+              const ringP = THREE.MathUtils.clamp(d.t / 0.72, 0, 1);
+              this.studioVfx.auraGroup.visible = ringP < 1;
+              if (ringP < 1) {
+                this.studioVfx.auraRingMat.color.setHex(0x38bdf8);
+                this.studioVfx.auraPillarMat.color.setHex(0x0ea5e9);
+                const s = 0.7 + ringP * 1.45;
+                this.studioVfx.auraRing.scale.set(s, s, 1);
+                this.studioVfx.auraRingMat.opacity = (1 - ringP) * 0.78;
+                this.studioVfx.auraPillarMat.opacity = 0;
+              }
+            }
+          } else if (d.type === 'jump') {
+            if (d.t >= 0.20 && d.t <= 1.02) {
+              const u = (d.t - 0.20) / 0.82;
+              heroPos.y = 4 * d.peakJumpH * u * (1 - u);
+              isAirborneDemo = heroPos.y > 0.04;
+              if (isAirborneDemo && this.heroShowcase.pose !== 'spike_charge') {
+                this.heroShowcase.triggerPose('spike_charge', 0.82);
+              }
+            } else if (d.t > 1.02 && !d.landed) {
+              d.landed = true;
+              this._spawnSparks(new THREE.Vector3(0, 0.06, 1.5), 0xfacc15, 16);
+              this.heroShowcase.triggerPose('bump', 0.20);
+            }
+            if (this.studioVfx) {
+              this.studioVfx.slashArc.visible = false;
+              const ringP = THREE.MathUtils.clamp((d.t - 0.18) / 0.55, 0, 1);
+              this.studioVfx.auraGroup.visible = d.t >= 0.18 && ringP < 1;
+              if (this.studioVfx.auraGroup.visible) {
+                this.studioVfx.auraRingMat.color.setHex(0xf97316);
+                const s = 0.65 + ringP * 1.5;
+                this.studioVfx.auraRing.scale.set(s, s, 1);
+                this.studioVfx.auraRingMat.opacity = (1 - ringP) * 0.72;
+                this.studioVfx.auraPillarMat.opacity = 0;
+              }
+            }
+          } else if (d.type === 'stamina') {
+            if (this.studioVfx) {
+              this.studioVfx.slashArc.visible = false;
+              this.studioVfx.auraGroup.visible = true;
+              const pulse = Math.sin(p * Math.PI);
+              this.studioVfx.auraRingMat.color.setHex(0x34d399);
+              this.studioVfx.auraPillarMat.color.setHex(0x2dd4bf);
+              const rs = 0.75 + p * 1.75;
+              this.studioVfx.auraRing.scale.set(rs, rs, 1);
+              this.studioVfx.auraRingMat.opacity = pulse * 0.88;
+              this.studioVfx.auraPillar.scale.set(0.92 + pulse * 0.22, 0.85 + pulse * 0.3, 0.92 + pulse * 0.22);
+              this.studioVfx.auraPillar.rotation.y += dt * 2.4;
+              this.studioVfx.auraPillarMat.opacity = pulse * 0.26;
+            }
+          }
+
+          if (d.t >= d.duration) {
+            this.heroShowcase.setExpression(d.prevExpr || this.heroProfile.faceStyle || 'confident');
+            this.studioDemo = null;
+            if (this.studioVfx) {
+              this.studioVfx.slashArc.visible = false;
+              this.studioVfx.auraGroup.visible = false;
+            }
+          }
+        } else {
+          this.heroShowcase.pose = 'title_hero';
+          this.heroShowcase.poseTimer = 999;
+        }
+
+        // Hero faces +Z steadily inside 360° Studio so dragging orbits cleanly around front, sides, back & jersey #!
+        this.heroShowcase.update(dt, heroPos, 0, 0, isAirborneDemo, this.elapsed, null);
+        const showBall = !this.studioDemo;
+        this.showcaseBall.visible = showBall;
+        if (showBall) {
+          this.heroShowcase.getBallCradleWorldPos(this.showcaseBall.position, 0);
+          this.showcaseBall.rotation.y += dt * 0.45;
+        }
+
+        this._updateSparks(dt);
+        this.env.update(dt, this.camera, null);
+        this._updateLightingOverlays(dt);
+        this.court.update(dt, this.env.getPhysicsEnv());
+        return;
+      }
+
+      // Default TITLE / FREE_MATCH / STORY_SELECT: Wide sunlit stadium + Hero spotlight center-court!
       const heroPos = new THREE.Vector3(0, 0, 1.5);
       const orbitA = Math.sin(this.elapsed * 0.24) * 0.65;
       const camX = Math.sin(orbitA) * 3.85;
@@ -3752,8 +4234,6 @@ export class VolleyballGame {
       this.heroShowcase.getBallCradleWorldPos(this.showcaseBall.position, heroFaceYaw);
       this.showcaseBall.rotation.y += dt * 0.45;
 
-      // Strictly hide ALL AI teammates & opponents on Title Screen so ONLY the Protagonist stands alone center-court!
-      this.ai.setAllHidden();
       this.env.update(dt, this.camera, null);
       this._updateLightingOverlays(dt);
       this.court.update(dt, this.env.getPhysicsEnv());

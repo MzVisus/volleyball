@@ -982,6 +982,45 @@ export class CharacterMesh {
         lFootZ = -0.065;
         rFootZ = 0.065;
       }
+    } else if (this.pose === 'stamina_pump') {
+      // === STUDIO DEMO: STAMINA DOUBLE-FIST POWER PUMP (雙手握拳熱血振臂!) ===
+      const pump = Math.sin(pp * Math.PI * 3.0);
+      const lift = Math.max(0, Math.sin(pp * Math.PI));
+      rightFingerMode = 'wrap';
+      spineX = -0.10 - lift * 0.08;
+      chestX = -0.08 - lift * 0.06;
+      spineY = pump * 0.06;
+      spineZ = 0;
+      lShZ = 0.16 + lift * 0.14;
+      rShZ = -0.16 - lift * 0.14;
+      headX = -0.12 - lift * 0.06;
+      headY = pump * 0.08;
+      // Both arms raised diagonally outward & elbows bent tight in clenched fist power-pumps!
+      lArmZ = -0.28 + lift * 0.42 + pump * 0.14;
+      rArmZ = 0.28 - lift * 0.42 - pump * 0.14;
+      lArmY = -0.28;
+      rArmY = 0.28;
+      lArmX = -0.32 - lift * 0.22;
+      rArmX = -0.32 - lift * 0.22;
+      lElbowY = -1.72 - lift * 0.18;
+      rElbowY = 1.72 + lift * 0.18;
+      lHandZ = 0.25;
+      rHandZ = -0.25;
+      // Solid athletic power stance
+      const sqT = -0.26;
+      const sqK = 0.48;
+      lLegX = sqT;
+      rLegX = sqT;
+      lKneeX = sqK;
+      rKneeX = sqK;
+      lFootX = -(sqT + sqK);
+      rFootX = -(sqT + sqK);
+      lLegZ = 0.12;
+      rLegZ = -0.12;
+      lFootZ = -0.10;
+      rFootZ = 0.10;
+      bodyX = 0;
+      bodyY = -this._legDrop(sqT, sqK) + lift * 0.04;
     } else if (this.pose === 'victory') {
       // === STATE 2A: MVP VICTORY CHEER ===
       const hop = Math.abs(Math.sin(time * 5.2));
@@ -1251,6 +1290,7 @@ export class CharacterMesh {
     if (
       lookTargetPos &&
       this.pose !== 'title_hero' &&
+      this.pose !== 'stamina_pump' &&
       this.pose !== 'victory' &&
       this.pose !== 'defeat'
     ) {
