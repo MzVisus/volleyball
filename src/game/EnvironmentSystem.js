@@ -1208,12 +1208,12 @@ export class EnvironmentSystem {
       }
     }
 
-    // 2. Direct Overhead Ceiling Lamp Glare (strongest when staring directly into school gym lamps!)
-    if (allowLampGlare && camFwd.y > 0.16) {
+    // 2. Direct Overhead Ceiling Lamp Glare (punchy stinging glare when staring directly into school gym lamps!)
+    if (allowLampGlare && camFwd.y > 0.14) {
       const isSchoolGymGlare =
         this.venueMeta.id === 'campus_practice_gym' || this.venueMeta.id === 'campus_gym_night_glare';
-      const dotThreshold = lp.glareEnabled ? 0.72 : isSchoolGymGlare ? 0.78 : 0.85;
-      const capMax = lp.glareEnabled ? 0.68 : isSchoolGymGlare ? 0.58 : 0.42;
+      const dotThreshold = lp.glareEnabled ? 0.70 : isSchoolGymGlare ? 0.73 : 0.80;
+      const capMax = lp.glareEnabled ? 0.82 : isSchoolGymGlare ? 0.74 : 0.56;
       for (const pos of this.activeVenue.lightFixturePositions) {
         toSrc.subVectors(pos, camPos);
         const dist = toSrc.length();
@@ -1222,8 +1222,8 @@ export class EnvironmentSystem {
         const dot = camFwd.dot(toSrc);
         if (dot > dotThreshold) {
           const align =
-            Math.pow((dot - dotThreshold) / (1 - dotThreshold), 1.45) *
-            THREE.MathUtils.clamp(20 / Math.max(6, dist), 0.60, 1.18);
+            Math.pow((dot - dotThreshold) / (1 - dotThreshold), 1.32) *
+            THREE.MathUtils.clamp(21 / Math.max(6, dist), 0.65, 1.25);
           const val = THREE.MathUtils.clamp(align * capMax, 0, capMax);
           if (val > bestStrength) {
             bestStrength = val;

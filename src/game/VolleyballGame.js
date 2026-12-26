@@ -1681,11 +1681,12 @@ export class VolleyballGame {
             `radial-gradient(circle at ${fx1}% ${fy1}%, rgba(186,230,253,0.18) 0%, rgba(254,240,138,0.12) 7%, rgba(255,255,255,0) 15%)`,
           ].join(', ');
         } else {
-          // Crisp Overhead Ceiling Fixture Direct Lamp Glare + Soft Cool-White Lens Halo!
-          this.hud.lightingGlare.style.opacity = Math.min(0.62, g * 0.94).toFixed(3);
+          // Punchy Overhead Ceiling Fixture Direct Lamp Glare + Crisp Cool-White Lens Halo!
+          this.hud.lightingGlare.style.opacity = Math.min(0.78, g * 1.05).toFixed(3);
           this.hud.lightingGlare.style.background = [
-            `radial-gradient(circle at ${px}% ${py}%, rgba(255,255,255,0.86) 0%, rgba(224,242,254,0.48) 14%, rgba(186,230,253,0.18) 32%, rgba(255,255,255,0) 56%)`,
-            `radial-gradient(circle at ${fx2}% ${fy2}%, rgba(224,242,254,0.22) 0%, rgba(147,197,253,0.09) 8%, rgba(255,255,255,0) 16%)`,
+            `radial-gradient(circle at ${px}% ${py}%, rgba(255,255,255,0.95) 0%, rgba(235,246,255,0.64) 17%, rgba(196,232,255,0.28) 38%, rgba(255,255,255,0) 64%)`,
+            `radial-gradient(circle at ${fx2}% ${fy2}%, rgba(224,242,254,0.30) 0%, rgba(147,197,253,0.13) 10%, rgba(255,255,255,0) 20%)`,
+            `radial-gradient(circle at ${fx1}% ${fy1}%, rgba(255,255,255,0.20) 0%, rgba(186,230,253,0.09) 7%, rgba(255,255,255,0) 15%)`,
           ].join(', ');
         }
       }
