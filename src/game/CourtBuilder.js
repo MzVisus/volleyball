@@ -365,12 +365,18 @@ export class CourtBuilder {
     }
   }
 
+  triggerOfficialSignal(signalType = 'in', scoringTeam = 'player', meta = {}) {
+    if (this.venue && this.venue.triggerOfficialSignal) {
+      this.venue.triggerOfficialSignal(signalType, scoringTeam, meta);
+    }
+    if (this.officialsOverlay) {
+      this.officialsOverlay.triggerSignal(signalType, scoringTeam, meta);
+    }
+  }
+
   triggerCrowdCheer(intensity = 1.0, triggerWave = false) {
     if (this.venue && this.venue.triggerCrowdCheer) {
       this.venue.triggerCrowdCheer(intensity, triggerWave);
-    }
-    if (this.officialsOverlay) {
-      this.officialsOverlay.triggerSignal(triggerWave ? 1 : -1);
     }
   }
 

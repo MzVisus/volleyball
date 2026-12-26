@@ -484,11 +484,14 @@ export class AnimeVolleyballGym {
     this.net.trigger(impactPos);
   }
 
+  triggerOfficialSignal(signalType = 'in', scoringTeam = 'player', meta = {}) {
+    if (this.officials) {
+      this.officials.triggerSignal(signalType, scoringTeam, meta);
+    }
+  }
+
   triggerCrowdCheer(intensity = 1.0, triggerWave = false) {
     this.crowd.triggerCheer(intensity, triggerWave);
-    if (this.officials) {
-      this.officials.triggerSignal(triggerWave ? 1 : -1);
-    }
   }
 
   update(dt) {

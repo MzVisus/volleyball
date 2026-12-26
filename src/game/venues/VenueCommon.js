@@ -2172,41 +2172,57 @@ export function createMatchOfficialsSystem(parentGroup, config = {}) {
     headPivot.add(head, hair);
     fig.add(headPivot);
 
-    // Left & Right Articulated Arm Pivots (raise smoothly to signal scores or wave flags!)
+    // Left & Right Articulated 3-Joint Arms (Shoulder -> Upper -> Elbow -> Lower -> Open Palm Hand!)
+    // Local coords: +Y = UP, +Z = FORWARD (chest/whistle), +X = armPosX, -X = armNegX
     const makeArm = (side) => {
       const shoulder = new THREE.Group();
       shoulder.position.set(side * 0.23, hipY + 0.44, 0);
-      const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.20, 4, 8), shirtMat);
-      upper.position.y = -0.13;
-      const lower = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.22, 4, 8), skinMat);
-      lower.position.set(0, -0.35, seated ? 0.10 : 0.04);
-      lower.rotation.x = seated ? -Math.PI * 0.36 : -0.18;
-      shoulder.add(upper, lower);
+
+      const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.050, 0.18, 4, 8), shirtMat);
+      upper.position.y = -0.12;
+      shoulder.add(upper);
+
+      const elbow = new THREE.Group();
+      elbow.position.set(0, -0.24, 0);
+      const lower = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.18, 4, 8), skinMat);
+      lower.position.y = -0.11;
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.115, 0.028), skinMat);
+      hand.position.set(0, -0.24, 0);
+      elbow.add(lower, hand);
+      shoulder.add(elbow);
+
       if (seated) {
-        shoulder.rotation.x = -0.58;
+        shoulder.rotation.x = -0.52;
+        elbow.rotation.x = -0.78;
+      } else {
+        shoulder.rotation.x = -0.12;
+        elbow.rotation.x = -0.16;
       }
       fig.add(shoulder);
-      return shoulder;
+      return { shoulder, elbow, hand };
     };
-    const leftArm = makeArm(-1);
-    const rightArm = makeArm(1);
+    const negXArm = makeArm(-1); // at x = -0.23
+    const posXArm = makeArm(1);  // at x = +0.23
 
-    // Optional Red-Yellow Line Judge Signal Flag held firmly in Right Hand!
+    // Optional Red-Yellow Line Judge Signal Flag held cleanly along forearm extension (-Y from hand)!
+    // Wherever posXArm points, the checkered flag extends straight in that exact direction:
+    //  - Ball IN  (界內): Arm + Flag angle 45° DOWN toward court floor!
+    //  - Ball OUT (界外): Arm + Flag raise STRAIGHT UP vertically!
+    //  - TOUCH    (觸球): Flag raised overhead + other palm taps top of flag!
     let flagPivot = null;
     if (holdFlag) {
       flagPivot = new THREE.Group();
-      flagPivot.position.set(0, -0.45, 0.08);
-      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.56, 6), steelMat);
-      handle.rotation.x = Math.PI * 0.48;
-      handle.position.set(0, -0.02, 0.24);
-      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.34), flagMat);
-      cloth.position.set(0.0, -0.14, 0.36);
+      flagPivot.position.set(0, -0.25, 0);
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.62, 6), steelMat);
+      handle.position.set(0, -0.28, 0);
+      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.36), flagMat);
+      cloth.position.set(0, -0.44, 0.19);
       cloth.rotation.y = Math.PI / 2;
       flagPivot.add(handle, cloth);
-      rightArm.add(flagPivot);
+      posXArm.elbow.add(flagPivot);
     }
 
-    return { group: fig, headPivot, leftArm, rightArm, flagPivot };
+    return { group: fig, headPivot, negXArm, posXArm, flagPivot };
   };
 
   // === 1. 主審（1st Referee）+ Optional Elevated Stand ===
@@ -2335,40 +2351,238 @@ export function createMatchOfficialsSystem(parentGroup, config = {}) {
     });
   }
 
-  let signalTimer = 0;
-  let signalDir = 1; // +1 or -1 side for referee arm extension
+  /**
+   * Official FIVB Hand Signal & Line Judge Flag State Machine:
+   * - signalType: 'idle' | 'serve_auth' | 'team_point' | 'in' | 'out' | 'touch_out' |
+   *               'net_touch' | 'block_fault' | 'over_net' | 'four_hits' | 'replay' | 'match_end'
+   * - scoringTeam: 'player' (world +Z) | 'opp' (world -Z)
+   * - landingSide: 'player' | 'opp' (used for Ball IN downward floor point)
+   */
+  let signalType = 'idle';
+  let signalElapsed = 0;
+  let signalDuration = 0;
+  let signalTeam = 'player';
+  let signalLandingSide = 'opp';
+
+  const lerpArm = (arm, sx, sy, sz, ex, ey, ez, rate) => {
+    arm.shoulder.rotation.x = THREE.MathUtils.lerp(arm.shoulder.rotation.x, sx, rate);
+    arm.shoulder.rotation.y = THREE.MathUtils.lerp(arm.shoulder.rotation.y, sy, rate);
+    arm.shoulder.rotation.z = THREE.MathUtils.lerp(arm.shoulder.rotation.z, sz, rate);
+    arm.elbow.rotation.x = THREE.MathUtils.lerp(arm.elbow.rotation.x, ex, rate);
+    arm.elbow.rotation.y = THREE.MathUtils.lerp(arm.elbow.rotation.y, ey, rate);
+    arm.elbow.rotation.z = THREE.MathUtils.lerp(arm.elbow.rotation.z, ez, rate);
+  };
 
   return {
     root,
-    triggerSignal(scoringSide = 1) {
-      signalTimer = 2.2;
-      signalDir = scoringSide >= 0 ? 1 : -1;
+    /**
+     * Trigger an authentic FIVB official gesture!
+     * Supports both new structured signature `triggerSignal(type, team, meta)`
+     * and legacy numeric `triggerSignal(1 | -1)` calls gracefully.
+     */
+    triggerSignal(typeOrSide = 'in', scoringTeam = 'player', meta = {}) {
+      if (typeof typeOrSide === 'number') {
+        signalType = 'in';
+        signalTeam = typeOrSide >= 0 ? 'player' : 'opp';
+        signalLandingSide = signalTeam === 'player' ? 'opp' : 'player';
+        signalElapsed = 0;
+        signalDuration = 2.4;
+        return;
+      }
+      signalType = typeOrSide || 'in';
+      signalTeam = scoringTeam === 'opp' ? 'opp' : 'player';
+      signalLandingSide = meta?.landingSide || (signalTeam === 'player' ? 'opp' : 'player');
+      signalElapsed = 0;
+      signalDuration =
+        signalType === 'serve_auth'
+          ? 1.45
+          : signalType === 'match_end'
+          ? 4.0
+          : 2.55;
     },
     update(dt, elapsed) {
-      if (signalTimer > 0) signalTimer = Math.max(0, signalTimer - dt);
-      const sigBlend = signalTimer > 0 ? Math.min(1, signalTimer / 0.45) : 0;
+      if (signalDuration > 0) {
+        signalElapsed += dt;
+        if (signalElapsed >= signalDuration) {
+          signalType = 'idle';
+          signalElapsed = 0;
+          signalDuration = 0;
+        }
+      }
+      const active = signalType !== 'idle' && signalDuration > 0;
+      const rate = Math.min(1, dt * 13);
+
+      // Map world court side ('player' = +Z, 'opp' = -Z) to Main Ref's local +X / -X axis!
+      // When mainRefSide = -1 (x=-5.7, yaw=+PI/2): local +X = world -Z (opp), local -X = world +Z (player).
+      // When mainRefSide = +1 (x=+5.75, yaw=-PI/2): local +X = world +Z (player), local -X = world -Z (opp).
+      const teamLocalSign = mainRefSide * (signalTeam === 'player' ? 1 : -1);
+      const landLocalSign = mainRefSide * (signalLandingSide === 'player' ? 1 : -1);
 
       for (const o of animatedOfficials) {
         // Attentive head scanning tracking rallies across the court!
-        o.headPivot.rotation.y = Math.sin(elapsed * 1.1 + o.phase) * 0.26 * (1 - sigBlend * 0.4);
+        o.headPivot.rotation.y = Math.sin(elapsed * 1.1 + o.phase) * 0.24 * (active ? 0.25 : 1.0);
 
         if (o.role === 'main_ref') {
-          // Main referee extends arm out horizontally pointing toward the scoring side!
-          const targetR = signalDir > 0 ? -1.45 * sigBlend : -0.12;
-          const targetL = signalDir < 0 ? 1.45 * sigBlend : 0.12;
-          o.rightArm.rotation.z = THREE.MathUtils.lerp(o.rightArm.rotation.z, targetR, Math.min(1, dt * 10));
-          o.leftArm.rotation.z = THREE.MathUtils.lerp(o.leftArm.rotation.z, targetL, Math.min(1, dt * 10));
-          o.rightArm.rotation.x = THREE.MathUtils.lerp(o.rightArm.rotation.x, sigBlend > 0.1 ? -0.35 : -0.18, Math.min(1, dt * 10));
+          // Default calm standing attention pose
+          let pS = [-0.10, 0, 0.08];
+          let pE = [-0.15, 0, 0];
+          let nS = [-0.10, 0, -0.08];
+          let nE = [-0.15, 0, 0];
+
+          if (active) {
+            if (signalType === 'serve_auth') {
+              // Chart 1 Row 1 Left (發球): Extend arm toward serving side -> sweep forearm across chest!
+              const sweepP = THREE.MathUtils.clamp((signalElapsed - 0.42) / 0.48, 0, 1);
+              const sweepEase = sweepP * sweepP * (3 - 2 * sweepP);
+              if (teamLocalSign > 0) {
+                // +X arm extends out horizontally (+1.55), then sweeps horizontally across chest!
+                pS = [-0.25 - sweepEase * 1.15, 0, THREE.MathUtils.lerp(1.55, -0.25, sweepEase)];
+                pE = [-0.10 - sweepEase * 0.95, 0, -sweepEase * 1.25];
+              } else {
+                // -X arm extends out horizontally (-1.55), then sweeps horizontally across chest!
+                nS = [-0.25 - sweepEase * 1.15, 0, THREE.MathUtils.lerp(-1.55, 0.25, sweepEase)];
+                nE = [-0.10 - sweepEase * 0.95, 0, sweepEase * 1.25];
+              }
+            } else if (signalType === 'match_end') {
+              // Chart 2 Row 1 Left (一局或一場結束): Both arms crossed in an X across chest!
+              pS = [-1.05, 0, 0.28];
+              pE = [-0.45, 0, -1.48];
+              nS = [-1.05, 0, -0.28];
+              nE = [-0.45, 0, 1.48];
+            } else if (signalType === 'team_point' || signalElapsed < 0.62) {
+              // Phase 1 of EVERY scoring call — Chart 1 Row 2 Left (球隊發球):
+              // Extend arm horizontally toward the scoring / next-serving team!
+              if (teamLocalSign > 0) {
+                pS = [-0.08, 0, 1.56];
+                pE = [0, 0, 0];
+              } else {
+                nS = [-0.08, 0, -1.56];
+                nE = [0, 0, 0];
+              }
+            } else if (signalType === 'in') {
+              // Phase 2 — Chart 1 Row 4 Right (界內球): Extend arm 45° downward pointing to in-bounds floor!
+              if (landLocalSign > 0) {
+                pS = [-0.34, 0, 0.78];
+                pE = [0, 0, 0];
+              } else {
+                nS = [-0.34, 0, -0.78];
+                nE = [0, 0, 0];
+              }
+            } else if (signalType === 'out') {
+              // Phase 2 — Chart 1 Row 5 Right (界外球): Both forearms vertical in front of shoulders, palms facing back!
+              pS = [-1.28, 0, 0.16];
+              pE = [-1.58, 0, 0];
+              nS = [-1.28, 0, -0.16];
+              nE = [-1.58, 0, 0];
+            } else if (signalType === 'touch_out') {
+              // Phase 2 — Chart 2 Row 4 Right (打手出界 / 觸手出界):
+              // Hold one hand vertical at forehead height, brush other palm vertically across fingertips!
+              const brush = Math.sin((signalElapsed - 0.62) * 11.5);
+              nS = [-2.25, 0, -0.42];
+              nE = [-0.55, 0, 0.68];
+              pS = [-2.42 + brush * 0.34, 0, 0.48];
+              pE = [-0.42 - brush * 0.22, 0, -0.78];
+            } else if (signalType === 'net_touch') {
+              // Chart 2 Row 1 Right (觸網): Arm extends straight forward pointing at the net!
+              if (teamLocalSign > 0) {
+                nS = [-1.48, 0, -0.12];
+                nE = [0, 0, 0];
+              } else {
+                pS = [-1.48, 0, 0.12];
+                pE = [0, 0, 0];
+              }
+            } else if (signalType === 'block_fault') {
+              // Chart 1 Row 2 Right (攔網犯規): Both arms raised straight vertically overhead, palms forward!
+              pS = [-3.04, 0, 0.08];
+              pE = [0, 0, 0];
+              nS = [-3.04, 0, -0.08];
+              nE = [0, 0, 0];
+            } else if (signalType === 'over_net') {
+              // Chart 2 Row 2 Right (過網擊球): One forearm held flat horizontally above net, palm down!
+              pS = [-1.62, 0, 0.25];
+              pE = [-0.15, 0, -1.35];
+            } else if (signalType === 'four_hits') {
+              // Four Hits (四次擊球): Raise single forearm vertically beside head!
+              pS = [-1.95, 0, 0.22];
+              pE = [-1.05, 0, 0];
+            } else if (signalType === 'replay') {
+              // Chart 2 Row 3 Right (爭球): Both forearms raised with thumbs up!
+              pS = [-0.72, 0, 0.26];
+              pE = [-1.42, 0, 0];
+              nS = [-0.72, 0, -0.26];
+              nE = [-1.42, 0, 0];
+            }
+          }
+
+          lerpArm(o.posXArm, pS[0], pS[1], pS[2], pE[0], pE[1], pE[2], rate);
+          lerpArm(o.negXArm, nS[0], nS[1], nS[2], nE[0], nE[1], nE[2], rate);
         } else if (o.role === 'second_ref') {
-          o.rightArm.rotation.z = THREE.MathUtils.lerp(o.rightArm.rotation.z, -0.85 * sigBlend, Math.min(1, dt * 8));
+          let pS = [-0.12, 0, 0.08];
+          let pE = [-0.20, 0, 0];
+          let nS = [-0.12, 0, -0.08];
+          let nE = [-0.20, 0, 0];
+          if (active) {
+            if (signalType === 'match_end') {
+              pS = [-1.05, 0, 0.28];
+              pE = [-0.45, 0, -1.48];
+              nS = [-1.05, 0, -0.28];
+              nE = [-0.45, 0, 1.48];
+            } else if (signalType === 'net_touch') {
+              pS = [-1.45, 0, 0.12];
+              pE = [0, 0, 0];
+            } else if (signalType === 'block_fault') {
+              pS = [-3.02, 0, 0.08];
+              pE = [0, 0, 0];
+              nS = [-3.02, 0, -0.08];
+              nE = [0, 0, 0];
+            }
+          }
+          lerpArm(o.posXArm, pS[0], pS[1], pS[2], pE[0], pE[1], pE[2], rate);
+          lerpArm(o.negXArm, nS[0], nS[1], nS[2], nE[0], nE[1], nE[2], rate);
         } else if (o.role === 'line_judge') {
-          // Line judges raise their red-yellow signal flag decisively on points (pointing IN/OUT)!
-          const flagLift = sigBlend > 0.05 ? -2.35 * sigBlend : -0.12 + Math.sin(elapsed * 1.6 + o.phase) * 0.03;
-          o.rightArm.rotation.x = THREE.MathUtils.lerp(o.rightArm.rotation.x, flagLift, Math.min(1, dt * 11));
-          o.rightArm.rotation.z = THREE.MathUtils.lerp(o.rightArm.rotation.z, -0.22 * sigBlend, Math.min(1, dt * 11));
+          // === OFFICIAL FIVB LINE JUDGE FLAG SIGNALS ===
+          // - IN (界內 / Inside)  : Flag points 45° DOWNWARD toward inside court floor!
+          // - OUT (界外 / Out)    : Flag raises STRAIGHT UP vertically toward sky!
+          // - TOUCH (觸手 / Touch): Flag raises overhead + OTHER hand palm taps top of the flag!
+          const idleSway = Math.sin(elapsed * 1.5 + o.phase) * 0.03;
+          let pS = [-0.16 + idleSway, 0, 0.08];
+          let pE = [-0.12, 0, 0];
+          let nS = [-0.12, 0, -0.08];
+          let nE = [-0.16, 0, 0];
+
+          if (active) {
+            if (signalType === 'in') {
+              // INSIDE -> Flag points decisively 45° DOWNWARD toward court floor!
+              pS = [-0.74, 0, -0.10];
+              pE = [0, 0, 0];
+            } else if (signalType === 'out') {
+              // OUT -> Flag raises STRAIGHT UP vertically to the sky!
+              pS = [-3.08, 0, 0.04];
+              pE = [0, 0, 0];
+            } else if (signalType === 'touch_out') {
+              // BALL TOUCHED (觸球手勢) -> Raise flag high + tap/place other palm directly on top of flag!
+              const tap = Math.sin(signalElapsed * 10.5) * 0.14;
+              pS = [-2.52, 0, -0.14];
+              pE = [-0.14, 0, 0];
+              nS = [-2.56 + tap, 0, 0.56];
+              nE = [-0.42 + tap * 0.5, 0, 0.52];
+            }
+          }
+          lerpArm(o.posXArm, pS[0], pS[1], pS[2], pE[0], pE[1], pE[2], rate);
+          lerpArm(o.negXArm, nS[0], nS[1], nS[2], nE[0], nE[1], nE[2], rate);
         } else if (o.role === 'table_official') {
-          // Seated table officials subtly jot scores / flip scoreboard cards!
-          o.rightArm.rotation.x = -0.58 + Math.sin(elapsed * 2.2 + o.phase) * 0.08 - sigBlend * 0.22;
+          // Seated table officials jot scores & flip scoreboard cards when points happen!
+          const jot = active ? -0.22 : 0;
+          lerpArm(
+            o.posXArm,
+            -0.54 + Math.sin(elapsed * 2.2 + o.phase) * 0.07 + jot,
+            0,
+            0.05,
+            -0.78,
+            0,
+            0,
+            rate
+          );
         }
       }
     },

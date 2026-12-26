@@ -2125,6 +2125,7 @@ export class VolleyballGame {
       this._setStatus('你的發球 (可後退蓄力)');
       this.ai.updateMatchExpressions(this.playerScore, this.oppScore, 'player_serve');
       this.audio.playWhistle(false);
+      this.court.triggerOfficialSignal('serve_auth', 'player');
     } else {
       this.phase = 'OPP_SERVE_WAIT';
       this.activeTeamSide = 'opp';
@@ -2134,6 +2135,7 @@ export class VolleyballGame {
       this._setStatus('對手發球');
       this.ai.updateMatchExpressions(this.playerScore, this.oppScore, 'opp_serve');
       this.audio.playWhistle(false);
+      this.court.triggerOfficialSignal('serve_auth', 'opp');
     }
   }
 
@@ -3596,7 +3598,7 @@ export class VolleyballGame {
 
     if ((this.mode === 'match' || this.mode === 'story') && this.teamTouches > 3 && role !== 'block') {
       const winner = team === 'player' ? 'opp' : 'player';
-      this._awardPoint(winner, team === 'player' ? '四次擊球犯規' : '對手四次擊球犯規！');
+      this._awardPoint(winner, team === 'player' ? '四次擊球犯規' : '對手四次擊球犯規！', 'four_hits');
     }
   }
 
@@ -3628,6 +3630,17 @@ export class VolleyballGame {
         ? '落在我方場地 — 再來一球！'
         : '漂亮界內得分 (IN)！🔥';
       this._showToast(msg, !inBounds ? '#f59e0b' : landedOnPlayerSide ? '#fb7185' : '#34d399');
+      const practiceSig = !inBounds ? (isBlockOut ? 'touch_out' : 'out') : 'in';
+      const practiceWinner = !inBounds
+        ? this.ball.lastTouchTeam === 'player'
+          ? 'opp'
+          : 'player'
+        : landedOnPlayerSide
+        ? 'opp'
+        : 'player';
+      this.court.triggerOfficialSignal(practiceSig, practiceWinner, {
+        landingSide: landedOnPlayerSide ? 'player' : 'opp',
+      });
       this.phase = 'POINT_PAUSE';
       this.phaseTimer = 1.45;
       return;
@@ -3848,6 +3861,22 @@ export class VolleyballGame {
       );
     }
 
+    // === Official FIVB Main Referee & Line Judge Hand/Flag Signals! ===
+    // - block_out        -> Main Ref: Team Point -> Touch-Out Brush | Line Judge: Raise Flag + Other Palm Taps Flag!
+    // - out / serve_out  -> Main Ref: Team Point -> Both Forearms Up | Line Judge: Flag STRAIGHT UP!
+    // - four_hits        -> Main Ref: Team Point -> Raise 4 Fingers  | Line Judge: Idle
+    // - point/ace/block  -> Main Ref: Team Point -> Point 45° Down   | Line Judge: Flag POINT 45° DOWN (INSIDE)!
+    const officialSigType =
+      pointKind === 'block_out'
+        ? 'touch_out'
+        : pointKind === 'out' || pointKind === 'serve_out'
+        ? 'out'
+        : pointKind === 'four_hits'
+        ? 'four_hits'
+        : 'in';
+    const ballLandingSide = this.ball.pos.z >= 0 ? 'player' : 'opp';
+    this.court.triggerOfficialSignal(officialSigType, winner, { landingSide: ballLandingSide });
+
     if (scoreEval.winner) {
       // Story 1.11 Guarantee: if match would conclude before the fated knee climax fired, trigger it right now!
       if (this.mode === 'story' && this.storyStage?.isChapterFinale && !this.storyState.climaxTriggered) {
@@ -3859,6 +3888,8 @@ export class VolleyballGame {
       this.player.isGameActive = false;
       this.player.unlockPointer();
       this.audio.playEndMatchWhistle();
+      // Main & Second Referees cross forearms across chest for End of Match!
+      this.court.triggerOfficialSignal('match_end', winner);
       this.court.triggerCrowdCheer(scoreEval.playerWon ? 1.9 : 1.0, scoreEval.playerWon);
       this._enterMvpCamera(scoreEval.playerWon);
 
