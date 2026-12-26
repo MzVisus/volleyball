@@ -136,6 +136,7 @@ export class VolleyballGame {
     this.ball.mesh.visible = false;
     this.ball.shadowMesh.visible = false;
     this.rig.root.visible = false; // Hidden during TITLE & MATCH_RESULT 3rd-person showcase
+    this.ai.setAllHidden(); // Title Screen Spotlight: ONLY the Protagonist stands center-court!
 
     this.mvpCameraState = {
       active: false,
@@ -657,6 +658,7 @@ export class VolleyballGame {
     this.rig.root.visible = false;
     this.ball.mesh.visible = false;
     this.ball.shadowMesh.visible = false;
+    this.ai.setAllHidden(); // Title Screen Spotlight: Hide all teammates & opponents, show ONLY Hero!
     this.heroShowcase.root.visible = true;
     this.showcaseBall.visible = true;
     this.flow.toStorySelect();
@@ -714,7 +716,7 @@ export class VolleyballGame {
     this.ai.setCustomDifficulty(stage.aiConfig, getStoryAIStatTier(stage.id));
     this.ai.setSetterAccuracyProfile(this._getStorySetterProfile(stage));
     this.player.applyHeroStats(this.getActiveHeroStats());
-    this.player.stamina = PLAYER.MAX_STAMINA;
+    this.player.stamina = this.player.maxStamina;
 
     // Apply Initial Buffs / Debuffs & Permanent 1.6 Cut-Spin Mastery Bonus (for stages 1.7+)
     if (stage.initialBuffs) {
@@ -1237,14 +1239,11 @@ export class VolleyballGame {
 
   // === Public API for Menus & GameFlowManager ===
   /**
-   * Returns active 3D Hero Stats:
-   * - Story Mode: earned progression stats (Lv.2 base + earned clear points)
-   * - Free Match & Practice: unlimited sandbox stats so players can freely test builds (including Lv.10 Max!)
+   * Returns player's unified 4-Attribute cultivated stats (Lv.1 ~ Lv.15, Attack / Defense / Jump / Stamina)
+   * used consistently across both Story Mode & Free Match (free Reset Points lets players test builds anytime!).
    */
   getActiveHeroStats() {
-    return this.mode === 'story'
-      ? this.heroStats.getEffectiveStats()
-      : this.heroStats.getSandboxEffectiveStats();
+    return this.heroStats.getEffectiveStats();
   }
 
   upgradeHeroStat(statKey) {
@@ -1261,25 +1260,6 @@ export class VolleyballGame {
       this.audio.playResetChime();
     }
     return ok;
-  }
-
-  adjustSandboxHeroStat(statKey, delta) {
-    const res = this.heroStats.adjustSandboxStat(statKey, delta);
-    if (res.ok) {
-      if (delta > 0) this.audio.playUpgradeChime(res.newLevel);
-      else this.audio.playResetChime();
-    }
-    return res;
-  }
-
-  setSandboxHeroMaxAll() {
-    this.heroStats.setSandboxMaxAll();
-    this.audio.playUpgradeChime(10);
-  }
-
-  syncSandboxHeroFromStory() {
-    this.heroStats.syncSandboxFromStory();
-    this.audio.playResetChime();
   }
 
   startMatch() {
@@ -1309,6 +1289,8 @@ export class VolleyballGame {
     this.servingTeam = 'player';
     this.lastHumanHitRole = null;
     this.ai.regenerateTeamRoster(this.teamMode);
+    // Roll fresh Base Floor + Random Bonus Points AI 4-stat builds for this match's star tier!
+    this.ai.setDifficulty(this.flow.difficulty || 'star_1_0');
     this.ai.setAllVisible();
     this.ai.setSetterAccuracyProfile({
       tier: 'official',
@@ -1318,7 +1300,7 @@ export class VolleyballGame {
       disableOverNet: false,
     });
     this.player.applyHeroStats(this.getActiveHeroStats());
-    this.player.stamina = PLAYER.MAX_STAMINA;
+    this.player.stamina = this.player.maxStamina;
     this.hud.root.classList.remove('hidden');
     this.hud.practiceBar.classList.add('hidden');
     this.hud.modeBadge.textContent = '15分制';
@@ -1354,7 +1336,7 @@ export class VolleyballGame {
     this.oppScore = 0;
     this.lastHumanHitRole = null;
     this.player.applyHeroStats(this.getActiveHeroStats());
-    this.player.stamina = PLAYER.MAX_STAMINA;
+    this.player.stamina = this.player.maxStamina;
     this.ai.setSetterAccuracyProfile({
       tier: 'official',
       horizErr: 0.22,
@@ -1390,6 +1372,7 @@ export class VolleyballGame {
     this.rig.root.visible = false;
     this.ball.mesh.visible = false;
     this.ball.shadowMesh.visible = false;
+    this.ai.setAllHidden(); // Title Screen Spotlight: Hide all teammates & opponents, show ONLY Hero!
     this.heroShowcase.root.visible = true;
     this.heroShowcase.root.position.set(0, 0, 1.5);
     this.heroShowcase.setExpression(this.heroProfile.faceStyle || 'confident');
@@ -2785,24 +2768,42 @@ export class VolleyballGame {
     const row = SHANK_RATES[rateKey];
     let shankProb = incomingType === 'float' ? row.float : row[speedTier];
 
-    // Modifiers: Timing, Low Stance, Defense Stat shank reduction, Miss zone & Low-Stamina Exhaustion!
+    // Modifiers: Timing, Low Stance, LOW-DEFENSE HIGH-ERROR MECHANISM (Lv.1~4 high shank / Lv.10~15 rock-solid!), Miss zone & Fatigue!
     if (timing.grade === 'perfect') shankProb *= 0.55;
     else if (timing.grade === 'early' || timing.grade === 'late') shankProb *= 1.55;
     if (zone === 'miss' && kind !== 'dive') shankProb += 0.2;
     if (this.player.isCrouching && kind === 'underhand') shankProb *= 0.72;
-    if (kind === 'underhand') shankProb *= defStat.shankReductionMult;
+    // Apply 4-stat Defense error delta (+34% at Lv.1 -> -24% at Lv.15, stronger vs heavy spikes!)
+    const spikeWeight = incomingType === 'spike' || speedTier === 'high' ? 1.15 : 0.85;
+    shankProb += defStat.errorRateDelta * spikeWeight;
     shankProb += fatigue.shankPenalty;
-    shankProb = THREE.MathUtils.clamp(shankProb, 0.01, 0.90);
+    shankProb = THREE.MathUtils.clamp(shankProb, 0.015, 0.92);
 
     const didShank = Math.random() < shankProb;
     this.playerTouchCooldown = 0.45;
 
     if (didShank) {
       this.ai.recordFirstTouchQuality('poor');
-      // === HIGH-POP SHANK (接噴飛高一點，讓舉球員跑過去高球修正！) ===
-      const wildX = (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 2.2);
-      const wildZ = 1.4 + Math.random() * 2.2;
-      const wildVel = new THREE.Vector3(wildX, 7.6 + Math.random() * 1.9, wildZ);
+      // Low Defense (Lv.1~Lv.4) can either shank wild out-of-bounds OR pop an Over-Net Overpass (一傳過網送分!)
+      const isOverNetOverpass =
+        kind !== 'dive' &&
+        Math.random() < defStat.overpassProb;
+
+      let wildVel;
+      if (isOverNetOverpass) {
+        const overpassDest = new THREE.Vector3(
+          THREE.MathUtils.clamp(this.ball.pos.x + (Math.random() - 0.5) * 3.2, -3.5, 3.5),
+          0.35,
+          -(1.7 + Math.random() * 2.2)
+        );
+        wildVel = BallPhysics.computeArcVelocity(this.ball.pos, overpassDest, 1.42);
+        wildVel.y = Math.max(wildVel.y, 5.2);
+      } else {
+        // Out-of-bounds / high wild shank!
+        const wildX = (Math.random() < 0.5 ? -1 : 1) * (3.2 + Math.random() * 2.6);
+        const wildZ = 1.6 + Math.random() * 2.4;
+        wildVel = new THREE.Vector3(wildX, 7.4 + Math.random() * 2.0, wildZ);
+      }
 
       this.ball.lastTouchTeam = 'player';
       this.ball.lastTouchRole = 'shank';
@@ -2819,8 +2820,10 @@ export class VolleyballGame {
       this.rig.triggerRecoilJolt(0.75 + speedFactor * 0.55);
       this.fovPunch = Math.max(this.fovPunch, 1.3 + speedFactor * 1.1);
 
-      let reason = '接點偏移';
-      if (kind === 'underhand' && incomingType === 'float') {
+      let reason = defStat.level <= 4 ? `防守 Lv.${defStat.level} 偏低接噴` : '接點偏移';
+      if (isOverNetOverpass) {
+        reason = `防守 Lv.${defStat.level} 一傳不到位直接過網送分！`;
+      } else if (kind === 'underhand' && incomingType === 'float') {
         reason = '低手接飄球易噴 (改Q)';
       } else if (kind === 'overhand' && (incomingType === 'spike' || speedTier === 'high')) {
         reason = '高手接重扣易噴 (改低手)';
@@ -2828,8 +2831,8 @@ export class VolleyballGame {
         reason = '打到側邊接噴';
       }
 
-      this._showGrade('接噴！', reason, '#fb7185');
-      this._setStatus('接噴！');
+      this._showGrade(isOverNetOverpass ? '一傳過網！' : '接飛噴球！', reason, '#fb7185');
+      this._setStatus(isOverNetOverpass ? '糟糕！一傳直接飛過網送分機！' : '接噴！');
       return;
     }
 
@@ -3749,18 +3752,11 @@ export class VolleyballGame {
       this.heroShowcase.getBallCradleWorldPos(this.showcaseBall.position, heroFaceYaw);
       this.showcaseBall.rotation.y += dt * 0.45;
 
-      this.env.update(dt, this.camera, this.ball.active && !this.ball.heldBy ? this.ball.pos : null);
+      // Strictly hide ALL AI teammates & opponents on Title Screen so ONLY the Protagonist stands alone center-court!
+      this.ai.setAllHidden();
+      this.env.update(dt, this.camera, null);
       this._updateLightingOverlays(dt);
       this.court.update(dt, this.env.getPhysicsEnv());
-      this.ai.update(dt, {
-        rallyActive: false,
-        playerPos: this.player.pos,
-        teamTouches: 0,
-        activeTeamSide: 'player',
-        tactic: this.tactic,
-        mineTimer: 0,
-        practiceDrill: null,
-      }, this.elapsed);
       return;
     }
 
@@ -4117,7 +4113,11 @@ export class VolleyballGame {
       this.hud.staminaFill.className = staminaStateClass;
     }
     if (this.hud.staminaPct) {
-      this.hud.staminaPct.textContent = fatigue.isExhausted ? `${pctInt}% 喘氣` : `${pctInt}%`;
+      const curStam = Math.round(p.stamina);
+      const maxStam = Math.round(p.maxStamina || PLAYER.MAX_STAMINA);
+      this.hud.staminaPct.textContent = fatigue.isExhausted
+        ? `${curStam}/${maxStam} 喘氣`
+        : `${curStam}/${maxStam}`;
       this.hud.staminaPct.className = staminaStateClass;
     }
     if (this.hud.portraitBox) {

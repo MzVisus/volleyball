@@ -338,63 +338,98 @@
 
     <!-- Open Center Stage: Left Hero Customizer | Center 3D Live Hero | Right Match & Venue Panel -->
     <div class="title-stage-grid">
-      <!-- LEFT PANEL: Hero Gender + Live Appearance Customization -->
+      <!-- LEFT PANEL: Unified Character Setup (Tab 1: Appearance | Tab 2: 4-Stat Lv.15 Allocation) -->
       <aside class="anime-side-panel panel-left">
-        <div class="panel-heading"><span>01</span> 選擇主角 &amp; 外觀自訂</div>
+        <div class="panel-heading"><span>01</span> 調整角色（CHARACTER SETUP）</div>
 
-        <div class="hero-big-toggle">
-          <button type="button" class="hero-big-btn active" id="hero-male" data-hero="male">
-            <img src="./models/male_thumb.jpg" alt="男主角" />
-            <div>
-              <b>男主角</b>
-              <small>熱血王牌</small>
-            </div>
+        <div class="char-setup-tabs" role="tablist" aria-label="角色設定分頁">
+          <button type="button" class="char-tab-btn active" id="tab-btn-appearance" data-char-tab="appearance" role="tab" aria-selected="true">
+            🎨 外觀與服裝
           </button>
-          <button type="button" class="hero-big-btn" id="hero-female" data-hero="female">
-            <img src="./models/female_thumb.jpg" alt="女主角" />
-            <div>
-              <b>女主角</b>
-              <small>疾風主攻</small>
-            </div>
+          <button type="button" class="char-tab-btn" id="tab-btn-stats" data-char-tab="stats" role="tab" aria-selected="false">
+            ⚡ 能力配點 Lv.15
+            <span id="left-tab-pts-badge" class="upgrade-pts-badge hidden">+0</span>
           </button>
         </div>
 
-        <div class="custom-section">
-          <div class="custom-label">髮型 <span>HAIR</span></div>
-          <div class="chip-row" id="cust-hair-style"></div>
-        </div>
+        <!-- TAB 1: Appearance & Costume -->
+        <div id="char-tab-appearance" class="char-tab-pane">
+          <div class="hero-big-toggle">
+            <button type="button" class="hero-big-btn active" id="hero-male" data-hero="male">
+              <img src="./models/male_thumb.jpg" alt="男主角" />
+              <div>
+                <b>男主角</b>
+                <small>熱血王牌</small>
+              </div>
+            </button>
+            <button type="button" class="hero-big-btn" id="hero-female" data-hero="female">
+              <img src="./models/female_thumb.jpg" alt="女主角" />
+              <div>
+                <b>女主角</b>
+                <small>疾風主攻</small>
+              </div>
+            </button>
+          </div>
 
-        <div class="custom-section">
-          <div class="custom-label">髮色 <span>HAIR COLOR</span></div>
-          <div class="swatch-row" id="cust-hair-color"></div>
-        </div>
+          <div class="custom-section">
+            <div class="custom-label">髮型 <span>HAIR</span></div>
+            <div class="chip-row" id="cust-hair-style"></div>
+          </div>
 
-        <div class="custom-section">
-          <div class="custom-label">膚色 <span>SKIN TONE</span></div>
-          <div class="swatch-row" id="cust-skin-tone"></div>
-        </div>
+          <div class="custom-section">
+            <div class="custom-label">髮色 <span>HAIR COLOR</span></div>
+            <div class="swatch-row" id="cust-hair-color"></div>
+          </div>
 
-        <div class="custom-section">
-          <div class="custom-label">臉部表情（即時預覽） <span>EXPRESSION</span></div>
-          <div class="expr-preview-row">
-            <canvas id="title-portrait-preview" width="128" height="128"></canvas>
-            <div class="chip-row" id="cust-face-style"></div>
+          <div class="custom-section">
+            <div class="custom-label">膚色 <span>SKIN TONE</span></div>
+            <div class="swatch-row" id="cust-skin-tone"></div>
+          </div>
+
+          <div class="custom-section">
+            <div class="custom-label">臉部表情（即時預覽） <span>EXPRESSION</span></div>
+            <div class="expr-preview-row">
+              <canvas id="title-portrait-preview" width="128" height="128"></canvas>
+              <div class="chip-row" id="cust-face-style"></div>
+            </div>
+          </div>
+
+          <div class="custom-section">
+            <div class="custom-label">瞳色 <span>EYE COLOR</span></div>
+            <div class="swatch-row" id="cust-eye-color"></div>
+          </div>
+
+          <div class="custom-section">
+            <div class="custom-label">球衣配色 &amp; 背號 <span>JERSEY</span></div>
+            <div class="jersey-row" id="cust-jersey-preset"></div>
+            <div class="number-row">
+              <span>主角背號 #</span>
+              <button type="button" id="btn-num-down" class="num-step-btn">−</button>
+              <input type="number" id="cust-hero-num" min="1" max="99" value="10" />
+              <button type="button" id="btn-num-up" class="num-step-btn">＋</button>
+            </div>
           </div>
         </div>
 
-        <div class="custom-section">
-          <div class="custom-label">瞳色 <span>EYE COLOR</span></div>
-          <div class="swatch-row" id="cust-eye-color"></div>
-        </div>
+        <!-- TAB 2: 4-Attribute Lv.15 Stat Allocation -->
+        <div id="char-tab-stats" class="char-tab-pane hidden">
+          <div class="left-stats-summary-bar">
+            <div class="left-stats-pts">
+              <span>剩餘可用點數</span>
+              <strong id="left-upgrade-avail-pts">0</strong>
+            </div>
+            <span id="left-upgrade-power" class="upgrade-power-pill">綜合戰力：30</span>
+          </div>
 
-        <div class="custom-section">
-          <div class="custom-label">球衣配色 &amp; 背號 <span>JERSEY</span></div>
-          <div class="jersey-row" id="cust-jersey-preset"></div>
-          <div class="number-row">
-            <span>主角背號 #</span>
-            <button type="button" id="btn-num-down" class="num-step-btn">−</button>
-            <input type="number" id="cust-hero-num" min="1" max="99" value="10" />
-            <button type="button" id="btn-num-up" class="num-step-btn">＋</button>
+          <div class="upgrade-curve-note is-compact">
+            ⚡ 動能遞減曲線 <code>((Lv-1)/14)^0.55</code>（上限 Lv.15）<br />
+            🛡️ 防守 Lv.1~4 易接噴／過網，懸停 <b>＋</b> 可預覽下格成長！
+          </div>
+
+          <div id="left-upgrade-stats-list" class="upgrade-stats-list is-compact"></div>
+
+          <div class="left-stats-footer">
+            <button type="button" id="btn-left-upgrade-reset" class="btn-upgrade-reset">↺ 重置配點（Reset Points）</button>
           </div>
         </div>
       </aside>
@@ -410,40 +445,12 @@
         <div class="panel-heading"><span>02</span> 賽事難度 &amp; 場地選擇</div>
 
         <div class="custom-section">
-          <div class="custom-label">對手難度（1.0★ ～ 3.5★ 曲線對齊）<span>AI TIER</span></div>
-          <div class="diff-star-grid" id="diff-cards">
-            <button type="button" class="diff-btn" data-diff="star_1_0" title="高中野場 Lv.1~2・反應0.45s・無攔網">
-              <b>1.0★</b><small>高中野場</small>
-            </button>
-            <button type="button" class="diff-btn" data-diff="star_1_5" title="野場進階 Lv.2~3・反應0.38s">
-              <b>1.5★</b><small>野場進階</small>
-            </button>
-            <button type="button" class="diff-btn" data-diff="star_2_0" title="大學系隊 Lv.3~4・反應0.32s・單人攔網">
-              <b>2.0★</b><small>大學系隊</small>
-            </button>
-            <button type="button" class="diff-btn active" data-diff="star_2_5" title="系際強校 Lv.5~6・反應0.24s・移位攔網">
-              <b>2.5★</b><small>系際強校</small>
-            </button>
-            <button type="button" class="diff-btn" data-diff="star_3_0" title="系際盃強敵 Lv.6~7・2.40m高打點・斜線變線">
-              <b>3.0★</b><small>系際強敵</small>
-            </button>
-            <button type="button" class="diff-btn is-boss-tier" data-diff="star_3_5" title="最終魔王 Lv.7~8・反應0.16s・雙人併跳攔網＋強跳發">
-              <b>3.5★</b><small>魔王雙攔</small>
-            </button>
+          <div class="custom-label">
+            對手難度（1.0★ ～ 6.0★）
+            <span id="unlocked-star-pill" class="unlocked-star-pill">已解鎖 ≤ 1.0★</span>
           </div>
-          <div class="diff-tier-detail" id="diff-tier-detail">Lv.5~6・高打點・反應 0.24s・移位攔網</div>
-        </div>
-
-        <!-- Free Match Unlimited Sandbox 3D Stat Allocation (Attack / Defense / Jump 1~10) -->
-        <div class="custom-section sandbox-stats-box">
-          <div class="sandbox-head-row">
-            <div class="custom-label" style="margin:0">自由對戰能力配點 <span>SANDBOX</span></div>
-            <div class="sandbox-quick-btns">
-              <button type="button" id="btn-sandbox-max" class="btn-sandbox-max" title="將攻擊、防守、跳躍全部拉滿至 Lv.10！">🔥 一鍵全滿 Lv.10</button>
-              <button type="button" id="btn-sandbox-sync" class="btn-sandbox-sync" title="套用目前劇情模式的配點等級">↺ 同步劇情</button>
-            </div>
-          </div>
-          <div id="sandbox-stats-rows" class="sandbox-stats-rows"></div>
+          <div class="diff-star-grid cols-4" id="diff-cards"></div>
+          <div class="diff-tier-detail" id="diff-tier-detail">1.0★ 野場入門：保底 Lv.1 ＋ 隨機 2 點</div>
         </div>
 
         <div class="custom-section">
@@ -855,15 +862,15 @@
     </div>
   </div>
 
-  <!-- ==================== 8. ANIME 3D ATTRIBUTE UPGRADE MODAL (ATTACK / DEFENSE / JUMP) ==================== -->
-  <div id="upgrade-modal-overlay" class="hidden" role="dialog" aria-label="主角能力配點">
+  <!-- ==================== 8. ANIME 4-ATTRIBUTE UPGRADE MODAL (ATTACK / DEFENSE / JUMP / STAMINA, Lv.15) ==================== -->
+  <div id="upgrade-modal-overlay" class="hidden" role="dialog" aria-label="主角四維能力配點">
     <div class="upgrade-modal-card">
       <div class="upgrade-modal-header">
         <div class="upgrade-hero-mini">
           <canvas id="upgrade-portrait-canvas" width="120" height="120"></canvas>
           <div>
-            <div class="upgrade-kicker">TRAINING UPGRADE • KINETIC ENERGY CURVE</div>
-            <h2 class="upgrade-title">主角三維能力配點</h2>
+            <div class="upgrade-kicker">TRAINING UPGRADE • KINETIC ENERGY CURVE (LV.15)</div>
+            <h2 class="upgrade-title">主角四維能力配點</h2>
           </div>
         </div>
         <div class="upgrade-pts-counter">
@@ -873,7 +880,7 @@
       </div>
 
       <div class="upgrade-curve-note">
-        <span>⚡ 物理動能成長曲線（<code>E = ½mv²</code>，<code>((Lv-1)/9)^0.55</code>）：初期每格爆發成長顯著，越逼近 Lv.10 單格邊際增幅越小！懸停 <b>＋</b> 按鈕可即時預覽下一格數值。</span>
+        <span>⚡ 物理動能成長曲線（<code>E = ½mv²</code>，<code>((Lv-1)/14)^0.55</code>）：初期每格成長顯著，越逼近 Lv.15 單格邊際增幅越小！防守 Lv.1~4 易接噴／過網送分，懸停 <b>＋</b> 按鈕可即時預覽下一格數值。</span>
       </div>
 
       <div id="upgrade-stats-list" class="upgrade-stats-list"></div>

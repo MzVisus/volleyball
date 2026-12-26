@@ -18,15 +18,18 @@ export const FLOW_STATE = {
 };
 
 export const DIFFICULTY_META = {
-  star_1_0: { id: 'star_1_0', label: '1.0★ 高中野場', badge: 'LV.1~2' },
-  star_1_5: { id: 'star_1_5', label: '1.5★ 野場進階', badge: 'LV.2~3' },
-  star_2_0: { id: 'star_2_0', label: '2.0★ 大學系隊', badge: 'LV.3~4' },
-  star_2_5: { id: 'star_2_5', label: '2.5★ 系際強校', badge: 'LV.5~6' },
-  star_3_0: { id: 'star_3_0', label: '3.0★ 系際盃強敵', badge: 'LV.6~7' },
-  star_3_5: { id: 'star_3_5', label: '3.5★ 系際魔王戰', badge: 'LV.7~8' },
-  casual: { id: 'casual', label: '1.5★ 新手', badge: 'ROOKIE' },
-  normal: { id: 'normal', label: '2.5★ 校隊', badge: 'VARSITY' },
-  pro: { id: 'pro', label: '3.5★ 魔王戰', badge: 'BOSS' },
+  star_1_0: { id: 'star_1_0', label: '1.0★ 野場入門', badge: 'BASE LV.1' },
+  star_1_5: { id: 'star_1_5', label: '1.5★ 野場進階', badge: 'BASE LV.1+4' },
+  star_2_0: { id: 'star_2_0', label: '2.0★ 系隊新手', badge: 'BASE LV.2' },
+  star_2_5: { id: 'star_2_5', label: '2.5★ 系隊校內', badge: 'BASE LV.3' },
+  star_3_0: { id: 'star_3_0', label: '3.0★ 系際盃強校', badge: 'BASE LV.4' },
+  star_3_5: { id: 'star_3_5', label: '3.5★ 第一章魔王', badge: 'BASE LV.5' },
+  star_4_0: { id: 'star_4_0', label: '4.0★ 全國預賽', badge: 'BASE LV.7' },
+  star_5_0: { id: 'star_5_0', label: '5.0★ 全國四強', badge: 'BASE LV.10' },
+  star_6_0: { id: 'star_6_0', label: '6.0★ 傳說王者', badge: 'BASE LV.13' },
+  casual: { id: 'casual', label: '1.0★ 野場', badge: 'ROOKIE' },
+  normal: { id: 'normal', label: '2.0★ 系隊', badge: 'VARSITY' },
+  pro: { id: 'pro', label: '3.5★ 魔王', badge: 'BOSS' },
 };
 
 export class GameFlowManager {
@@ -35,7 +38,7 @@ export class GameFlowManager {
     this.playMode = 'match'; // 'match' | 'practice' | 'story'
     this.targetScore = 15;
     this.winByTwo = true;
-    this.difficulty = 'star_2_5';
+    this.difficulty = 'star_1_0';
     this.listeners = new Set();
 
     this.stats = this._createEmptyStats();

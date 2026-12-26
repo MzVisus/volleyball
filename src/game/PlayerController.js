@@ -33,7 +33,8 @@ export class PlayerController {
     this.diveRecoveryTimer = 0;
     this.diveCooldown = 0;
     this.diveDir = new THREE.Vector3();
-    this.stamina = PLAYER.MAX_STAMINA;
+    this.maxStamina = PLAYER.MAX_STAMINA;
+    this.stamina = this.maxStamina;
 
     // Recoil Recovery, Heavy-Impact Knockdown (倒地), and Height-Scaled Jump Landing Cushion!
     this.recoilRecoveryTimer = 0;
@@ -52,11 +53,11 @@ export class PlayerController {
 
     // Story Mode dynamic speed multiplier (e.g., 0.86x rookie debuff -> 1.15x 考古題 buff!)
     this.speedMult = 1.0;
-    // Protagonist 3D Attribute Multipliers (from HeroStatsManager: Defense & Jump!)
+    // Protagonist 4D Attribute Multipliers (from HeroStatsManager: Defense, Jump & Stamina Lv.1~15!)
     this.statMoveMult = 1.0;
     this.statDiveSpeedMult = 1.0;
     this.statJumpVelMult = 1.0;
-    this.statJumpStaminaMult = 1.0;
+    this.statStaminaCostMult = 1.0;
     // Outdoor wet-court surface slipperiness (0 = dry crisp grip, 1 = subtle wet stopping slide!)
     this.wetSlipFactor = 0.0;
 
@@ -414,28 +415,34 @@ export class PlayerController {
     this.statMoveMult = effectiveStats.defense?.moveSpeedMult ?? 1.0;
     this.statDiveSpeedMult = effectiveStats.defense?.diveSpeedMult ?? 1.0;
     this.statJumpVelMult = effectiveStats.jump?.jumpVelMult ?? 1.0;
-    this.statJumpStaminaMult = effectiveStats.jump?.jumpStaminaMult ?? 1.0;
+    this.statStaminaCostMult = effectiveStats.stamina?.staminaCostMult ?? 1.0;
+    const prevMax = this.maxStamina || PLAYER.MAX_STAMINA;
+    const nextMax = effectiveStats.stamina?.maxStamina ?? PLAYER.MAX_STAMINA;
+    if (nextMax !== prevMax) {
+      const ratio = THREE.MathUtils.clamp(this.stamina / Math.max(1, prevMax), 0, 1);
+      this.maxStamina = nextMax;
+      this.stamina = Math.min(nextMax, ratio * nextMax);
+    }
   }
 
   consumeStamina(amount) {
     if (!amount || amount <= 0) return;
-    this.stamina = Math.max(0, this.stamina - amount);
+    this.stamina = Math.max(0, this.stamina - amount * this.statStaminaCostMult);
   }
 
   recoverStamina(amount) {
     if (!amount || amount <= 0) return;
-    this.stamina = Math.min(PLAYER.MAX_STAMINA, this.stamina + amount);
+    this.stamina = Math.min(this.maxStamina, this.stamina + amount);
   }
 
   /**
-   * Computes current Stamina & Fatigue multipliers:
-   * - Below 40% stamina: jump height scales down to 65% (vel scales by sqrt),
-   *   movement speed scales down to 70%, Perfect timing window shrinks to 55%,
-   *   receive shank rate rises (+24% max), and spike power softens (-18% max).
+   * Computes current Stamina & Fatigue multipliers (scales dynamically with Stamina Lv.1~15 max pool 80..200!):
+   * - Below 40% stamina: jump height scales down to 65%, move speed scales down to 70%,
+   *   Perfect timing window shrinks to 55%, receive shank rate rises (+24% max), spike power softens (-18%).
    * - Below 15% stamina: critical red exhaustion + panting sweat expression!
    */
   getFatigueMetrics() {
-    const pct = THREE.MathUtils.clamp((this.stamina / PLAYER.MAX_STAMINA) * 100, 0, 100);
+    const pct = THREE.MathUtils.clamp((this.stamina / Math.max(1, this.maxStamina)) * 100, 0, 100);
     const thresh = PLAYER.FATIGUE_THRESHOLD;
     const fatigueFactor = pct < thresh ? (thresh - pct) / thresh : 0; // 0 at >=40%, 1 at 0%
     const jumpHeightMult = 1.0 - fatigueFactor * 0.35; // 1.00 -> 0.65
@@ -469,8 +476,8 @@ export class PlayerController {
     const approachRatio = THREE.MathUtils.clamp(horizSpeed / PLAYER.SPRINT_SPEED, 0, 1);
     this.jumpApproachRatio = approachRatio;
 
-    // Deduct Jump Stamina (-10, reduced by Jump stat!) & apply Jump stat + low-stamina fatigue multipliers!
-    this.consumeStamina(PLAYER.JUMP_STAMINA_COST * this.statJumpStaminaMult);
+    // Deduct Jump Stamina (-10, scaled by Stamina Lv.1~15 costMult!) & apply Jump stat + fatigue!
+    this.consumeStamina(PLAYER.JUMP_STAMINA_COST);
     this.vel.y =
       (PLAYER.JUMP_VEL_BASE + approachRatio * PLAYER.JUMP_VEL_APPROACH_BONUS) *
       this.statJumpVelMult *
@@ -502,7 +509,7 @@ export class PlayerController {
 
     if (this.isGrounded) {
       const fatigue = this.getFatigueMetrics();
-      this.consumeStamina(PLAYER.JUMP_STAMINA_COST * this.statJumpStaminaMult);
+      this.consumeStamina(PLAYER.JUMP_STAMINA_COST);
       this.vel.y = PLAYER.BLOCK_JUMP_VEL * this.statJumpVelMult * fatigue.jumpVelMult;
       if (this.pos.z > 1.15) this.vel.z = -3.0 * fatigue.speedMult * this.statMoveMult;
       this.isGrounded = false;
@@ -553,7 +560,7 @@ export class PlayerController {
     this.diveCatchActive = true;
     this.diveTimer = PLAYER.DIVE_DURATION;
     this.diveCooldown = PLAYER.DIVE_COOLDOWN;
-    this.stamina = Math.max(0, this.stamina - PLAYER.DIVE_STAMINA_COST);
+    this.consumeStamina(PLAYER.DIVE_STAMINA_COST);
     this.diveDir.copy(move);
 
     this.audio.playDiveSlide();

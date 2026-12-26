@@ -3,7 +3,7 @@ import { VENUE_CATEGORIES, VENUE_REGISTRY } from './game/CourtBuilder.js';
 import { FLOW_STATE } from './game/GameFlowManager.js';
 import { drawHeroPortrait } from './game/AnimePortraitRenderer.js';
 import { CHAPTER_1_STAGES, CHAPTER_1_ACTS, MAX_DIFFICULTY_STARS } from './game/StoryData.js';
-import { AI_STAR_TIERS, MAX_STAT_LEVEL, MIN_STAT_LEVEL } from './game/HeroStatsManager.js';
+import { AI_STAR_TIERS, FREE_MATCH_STAR_LIST, MAX_STAT_LEVEL } from './game/HeroStatsManager.js';
 import {
   ANIME_EYE_COLORS,
   ANIME_HAIR_COLORS,
@@ -52,6 +52,7 @@ const btnUpgradeClose = document.getElementById('btn-upgrade-close');
 let lastMatchSummary = null;
 let lastUpgradedStatKey = null;
 let hoveredUpgradeStatKey = null;
+let selectedFreeMatchDiff = 'star_1_0';
 
 // === Title & Hero Customizer Controls ===
 const heroMaleBtn = document.getElementById('hero-male');
@@ -67,11 +68,19 @@ const custHeroNum = document.getElementById('cust-hero-num');
 const btnNumDown = document.getElementById('btn-num-down');
 const btnNumUp = document.getElementById('btn-num-up');
 
-const diffBtns = document.querySelectorAll('.diff-btn');
+const tabBtnAppearance = document.getElementById('tab-btn-appearance');
+const tabBtnStats = document.getElementById('tab-btn-stats');
+const leftTabPtsBadge = document.getElementById('left-tab-pts-badge');
+const charTabAppearance = document.getElementById('char-tab-appearance');
+const charTabStats = document.getElementById('char-tab-stats');
+const leftUpgradeAvailPtsEl = document.getElementById('left-upgrade-avail-pts');
+const leftUpgradePowerEl = document.getElementById('left-upgrade-power');
+const leftUpgradeStatsListEl = document.getElementById('left-upgrade-stats-list');
+const btnLeftUpgradeReset = document.getElementById('btn-left-upgrade-reset');
+
+const diffCardsEl = document.getElementById('diff-cards');
+const unlockedStarPillEl = document.getElementById('unlocked-star-pill');
 const diffTierDetailEl = document.getElementById('diff-tier-detail');
-const sandboxStatsRowsEl = document.getElementById('sandbox-stats-rows');
-const btnSandboxMax = document.getElementById('btn-sandbox-max');
-const btnSandboxSync = document.getElementById('btn-sandbox-sync');
 const venueCatTabs = document.querySelectorAll('.venue-cat-tab');
 const venueCatNote = document.getElementById('venue-cat-note');
 const venuePillsContainer = document.getElementById('venue-pills');
@@ -300,6 +309,7 @@ function renderStorySelectUI() {
   if (storySelectTitleChip) {
     storySelectTitleChip.classList.toggle('hidden', !hasMonkeyTitle);
   }
+  renderFreeMatchStarSelector();
   if (!storyStagesGrid) return;
 
   const stageById = new Map(CHAPTER_1_STAGES.map((s) => [s.id, s]));
@@ -367,7 +377,10 @@ function renderStorySelectUI() {
 }
 
 renderStorySelectUI();
-game.onStoryProgressChange = () => renderStorySelectUI();
+game.onStoryProgressChange = () => {
+  renderStorySelectUI();
+  renderFreeMatchStarSelector();
+};
 
 function applyFlowUI(state, payload = {}) {
   titleScreen.classList.toggle('hidden', state !== FLOW_STATE.TITLE);
@@ -376,6 +389,8 @@ function applyFlowUI(state, payload = {}) {
 
   if (state === FLOW_STATE.TITLE || state === FLOW_STATE.STORY_SELECT) {
     renderStorySelectUI();
+    renderFreeMatchStarSelector();
+    renderHeroUpgradeUI();
   }
 
   if (state === FLOW_STATE.MATCH_RESULT) {
@@ -447,7 +462,7 @@ function renderMatchResult(summary) {
     if (earned > 0) {
       resUpgMsg.textContent = `破關獎勵獲得 +${earned} 點能力點數！（目前剩餘 ${avail} 點可強化）`;
     } else if (avail > 0) {
-      resUpgMsg.textContent = `尚有 ${avail} 點能力點數尚未分配，立即強化主角三維！`;
+      resUpgMsg.textContent = `尚有 ${avail} 點能力點數尚未分配，立即強化主角四維！`;
     }
   }
 
@@ -470,92 +485,95 @@ game.flow.onStateChange((nextState, _prev, payload) => {
   applyFlowUI(nextState, payload);
 });
 
-// ==================== 3. DIFFICULTY (1.0★ ~ 3.5★), FREE MATCH SANDBOX STATS & VENUES ====================
-function syncDifficultyTierUI(diffKey) {
-  const tier = AI_STAR_TIERS[diffKey] || AI_STAR_TIERS.star_2_5;
-  diffBtns.forEach((b) => b.classList.toggle('active', b.dataset.diff === tier.id));
-  if (diffTierDetailEl) {
-    diffTierDetailEl.textContent = `${tier.label}：${tier.desc}`;
+// ==================== 3. FREE MATCH STORY-GATED DIFFICULTY (1.0★ ~ 6.0★), LEFT TABS & VENUES ====================
+
+function setActiveCharTab(tabName) {
+  const isStats = tabName === 'stats';
+  tabBtnAppearance?.classList.toggle('active', !isStats);
+  tabBtnStats?.classList.toggle('active', isStats);
+  tabBtnAppearance?.setAttribute('aria-selected', String(!isStats));
+  tabBtnStats?.setAttribute('aria-selected', String(isStats));
+  charTabAppearance?.classList.toggle('hidden', isStats);
+  charTabStats?.classList.toggle('hidden', !isStats);
+  if (isStats) {
+    renderHeroUpgradeUI();
   }
 }
 
-diffBtns.forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const diff = btn.dataset.diff;
-    syncDifficultyTierUI(diff);
-    game.setDifficulty(diff);
-  });
-});
-syncDifficultyTierUI('star_2_5');
-game.setDifficulty('star_2_5');
+tabBtnAppearance?.addEventListener('click', () => setActiveCharTab('appearance'));
+tabBtnStats?.addEventListener('click', () => setActiveCharTab('stats'));
 
-function renderFreeMatchSandboxStatsUI() {
-  if (!sandboxStatsRowsEl) return;
-  const snap = game.heroStats.getSnapshot();
-  const lvMap = snap.sandboxLevels;
-  const eff = snap.sandboxEffective;
+function renderFreeMatchStarSelector() {
+  const maxUnlockedStar = game.storyProgress.getHighestClearedStar();
+  if (unlockedStarPillEl) {
+    unlockedStarPillEl.textContent = `已解鎖 ≤ ${maxUnlockedStar.toFixed(1)}★`;
+  }
 
-  const rows = [
-    {
-      key: 'attack',
-      label: '🔥 攻擊',
-      readout: `${eff.attack.baseSpeedMs.toFixed(1)} m/s`,
-      sub: `旋轉 ${(eff.attack.spinMult * 100).toFixed(0)}%`,
-    },
-    {
-      key: 'defense',
-      label: '🛡️ 防守',
-      readout: `移速 +${eff.defense.moveBonusPct.toFixed(0)}%`,
-      sub: `容錯 +${eff.defense.receiveWindowBonusPct.toFixed(0)}%`,
-    },
-    {
-      key: 'jump',
-      label: '🚀 跳躍',
-      readout: `打點 ${eff.jump.maxReachHeightM.toFixed(2)}m`,
-      sub: `省力 -${eff.jump.jumpStaminaSavePct.toFixed(0)}%`,
-    },
-  ];
+  // Clamp currently selected Free Match difficulty if it exceeds Story unlocked star!
+  const currentTier = AI_STAR_TIERS[selectedFreeMatchDiff] || AI_STAR_TIERS.star_1_0;
+  if (currentTier.stars > maxUnlockedStar + 1e-6) {
+    const highestAllowed =
+      [...FREE_MATCH_STAR_LIST].reverse().find((t) => t.stars <= maxUnlockedStar + 1e-6) ||
+      AI_STAR_TIERS.star_1_0;
+    selectedFreeMatchDiff = highestAllowed.id;
+    game.setDifficulty(selectedFreeMatchDiff);
+  }
 
-  sandboxStatsRowsEl.innerHTML = '';
-  rows.forEach((r) => {
-    const lv = lvMap[r.key];
-    let miniBlocks = '';
-    for (let i = 1; i <= MAX_STAT_LEVEL; i++) {
-      miniBlocks += `<div class="sb-mini-block${i <= lv ? ' is-lit' : ''}"></div>`;
-    }
-    const rowEl = document.createElement('div');
-    rowEl.className = 'sb-stat-row';
-    rowEl.innerHTML = `
-      <div class="sb-row-main">
-        <span class="sb-stat-name">${r.label}</span>
-        <button type="button" class="sb-step-btn" data-act="dec" ${lv <= MIN_STAT_LEVEL ? 'disabled' : ''}>−</button>
-        <div class="sb-mini-blocks">${miniBlocks}</div>
-        <button type="button" class="sb-step-btn is-plus" data-act="inc" ${lv >= MAX_STAT_LEVEL ? 'disabled' : ''}>＋</button>
-      </div>
-      <div class="sb-stat-val">
-        <span>Lv.${lv} ・ ${r.readout}</span>
-        <span>${r.sub}</span>
-      </div>
+  const activeTier = AI_STAR_TIERS[selectedFreeMatchDiff] || AI_STAR_TIERS.star_1_0;
+  if (diffTierDetailEl) {
+    diffTierDetailEl.classList.remove('is-lock-warn');
+    diffTierDetailEl.textContent = `${activeTier.label}：${activeTier.desc}`;
+  }
+
+  if (!diffCardsEl) return;
+  diffCardsEl.innerHTML = '';
+
+  FREE_MATCH_STAR_LIST.forEach((tier) => {
+    const locked = tier.stars > maxUnlockedStar + 1e-6;
+    const isActive = !locked && tier.id === selectedFreeMatchDiff;
+    const shortTitle = tier.label.replace(/^[0-9.]+★\s*/, '');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.diff = tier.id;
+    btn.className = [
+      'diff-btn',
+      isActive ? 'active' : '',
+      locked ? 'is-locked' : '',
+      tier.stars >= 3.5 && tier.stars < 5.0 ? 'is-boss-tier' : '',
+      tier.stars >= 5.0 ? 'is-legend-tier' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    btn.title = locked
+      ? `🔒 尚未解鎖！需先在劇情模式通關對應星級（≥ ${tier.stars.toFixed(1)}★）解鎖`
+      : `${tier.label}｜${tier.desc}`;
+    btn.innerHTML = `
+      <b>${locked ? '🔒 ' : ''}${tier.shortLabel}</b>
+      <small>${locked ? '劇情解鎖' : shortTitle}</small>
     `;
-    rowEl.querySelector('[data-act="dec"]')?.addEventListener('click', () => {
-      game.adjustSandboxHeroStat(r.key, -1);
+
+    btn.addEventListener('click', () => {
+      if (locked) {
+        btn.classList.remove('lock-shake');
+        void btn.offsetWidth;
+        btn.classList.add('lock-shake');
+        if (diffTierDetailEl) {
+          diffTierDetailEl.classList.add('is-lock-warn');
+          diffTierDetailEl.textContent = `🔒 尚未解鎖 ${tier.shortLabel}！需先在劇情模式通關對應星級解鎖`;
+        }
+        return;
+      }
+      selectedFreeMatchDiff = tier.id;
+      game.setDifficulty(tier.id);
+      renderFreeMatchStarSelector();
     });
-    rowEl.querySelector('[data-act="inc"]')?.addEventListener('click', () => {
-      game.adjustSandboxHeroStat(r.key, 1);
-    });
-    sandboxStatsRowsEl.appendChild(rowEl);
+
+    diffCardsEl.appendChild(btn);
   });
 }
 
-btnSandboxMax?.addEventListener('click', () => {
-  game.setSandboxHeroMaxAll();
-});
-
-btnSandboxSync?.addEventListener('click', () => {
-  game.syncSandboxHeroFromStory();
-});
-
-renderFreeMatchSandboxStatsUI();
+game.setDifficulty(selectedFreeMatchDiff);
+renderFreeMatchStarSelector();
 
 let activeVenueCat = 'indoor';
 let selectedVenueId = 'anime_gym';
@@ -851,75 +869,80 @@ btnStoryResetProgress?.addEventListener('click', () => {
   game.storyProgress.resetProgress();
   game.heroStats.resetAllProgress();
   renderStorySelectUI();
+  renderFreeMatchStarSelector();
   renderHeroUpgradeUI();
 });
 
-// ==================== 3.5. PROTAGONIST 3D ATTRIBUTE UPGRADE MODAL UI ====================
+// ==================== 3.5. PROTAGONIST 4-ATTRIBUTE LV.15 ALLOCATION UI (LEFT TAB + MODAL) ====================
 const UPGRADE_STAT_META = [
   {
     key: 'attack',
     icon: '🔥',
     title: '攻擊',
     en: 'ATTACK',
-    desc: '提升扣球／發球初速（18.0→24.0 m/s）與切球馬格努斯旋轉極限',
+    desc: '提升扣球／發球初速（18.0→26.0 m/s）與切球馬格努斯旋轉幅度',
   },
   {
     key: 'defense',
     icon: '🛡️',
     title: '防守',
     en: 'DEFENSE',
-    desc: '提升地面移速（最高 +20%）、魚躍救球距離與低手接球光圈容錯（最高 +35%）',
+    desc: '降低接球噴飛／過網失誤率（低防 Lv.1~4 易失誤）、擴大接球光圈並提升移速',
   },
   {
     key: 'jump',
     icon: '🚀',
     title: '跳躍',
     en: 'JUMP',
-    desc: '提升起跳垂直初速與最高打點高度（1.95m→2.55m），並微幅節省起跳體力',
+    desc: '提升起跳垂直初速與最高打點高度（1.95m→2.75m）',
+  },
+  {
+    key: 'stamina',
+    icon: '⚡',
+    title: '體力',
+    en: 'STAMINA',
+    desc: '大幅提高最大體力上限（80→200）並降低跑跳／魚躍體力消耗（最高 -40%）',
   },
 ];
 
-function formatCurrentStatReadout(key, eff) {
+function formatCurrentStatReadout(key, eff, compact = false) {
   if (key === 'attack') {
     const s = eff.attack;
-    return `基礎初速 <b>${s.baseSpeedMs.toFixed(1)} m/s</b> ｜ 切球旋轉極限 <b>${(s.spinMult * 100).toFixed(0)}%</b>`;
+    return compact
+      ? `初速 <b>${s.baseSpeedMs.toFixed(1)} m/s</b> ｜ 旋轉 <b>${(s.spinMult * 100).toFixed(0)}%</b>`
+      : `基礎初速 <b>${s.baseSpeedMs.toFixed(1)} m/s</b> ｜ 切球旋轉極限 <b>${(s.spinMult * 100).toFixed(0)}%</b>`;
   }
   if (key === 'defense') {
     const s = eff.defense;
-    return `移速 <b>+${s.moveBonusPct.toFixed(1)}%</b> ｜ 接球容錯 <b>+${s.receiveWindowBonusPct.toFixed(1)}%</b> ｜ 魚躍距離 <b>+${(s.diveReachBonusM * 100).toFixed(0)}cm</b>`;
+    const winSign = s.receiveWindowBonusPct >= 0 ? '+' : '';
+    return compact
+      ? `失誤率 <b>~${s.displayErrorPct.toFixed(0)}%</b> ｜ 容錯 <b>${winSign}${s.receiveWindowBonusPct.toFixed(0)}%</b>`
+      : `重扣失誤率 <b>~${s.displayErrorPct.toFixed(0)}%</b> ｜ 光圈容錯 <b>${winSign}${s.receiveWindowBonusPct.toFixed(0)}%</b> ｜ 移速 <b>+${s.moveBonusPct.toFixed(1)}%</b>`;
   }
-  const s = eff.jump;
-  return `最高打點 <b>${s.maxReachHeightM.toFixed(2)} m</b> ｜ 起跳體力減免 <b>-${s.jumpStaminaSavePct.toFixed(1)}%</b>`;
+  if (key === 'jump') {
+    const s = eff.jump;
+    return compact
+      ? `最高打點 <b>${s.maxReachHeightM.toFixed(2)} m</b>`
+      : `最高打點 <b>${s.maxReachHeightM.toFixed(2)} m</b> ｜ 垂直起跳 <b>${(s.jumpVelMult * 100).toFixed(0)}%</b>`;
+  }
+  const s = eff.stamina;
+  return compact
+    ? `上限 <b>${s.maxStamina}</b> ｜ 省力 <b>-${s.costReductionPct.toFixed(0)}%</b>`
+    : `最大體力 <b>${s.maxStamina}</b> ｜ 跑跳／魚躍消耗 <b>-${s.costReductionPct.toFixed(1)}%</b>`;
 }
 
 function syncUpgradeBadges() {
   const avail = game.heroStats.getAvailablePoints();
-  [titleUpgradePtsBadge, storyUpgradePtsBadge].forEach((badge) => {
+  [titleUpgradePtsBadge, storyUpgradePtsBadge, leftTabPtsBadge].forEach((badge) => {
     if (!badge) return;
     badge.textContent = `+${avail}`;
     badge.classList.toggle('hidden', avail <= 0);
   });
 }
 
-function renderHeroUpgradeUI() {
-  syncUpgradeBadges();
-  const snap = game.heroStats.getSnapshot();
-
-  if (upgradePortraitCanvas) {
-    drawHeroPortrait(upgradePortraitCanvas, game.heroProfile, game.heroProfile.faceStyle || 'confident');
-  }
-  if (upgradeAvailPtsEl) {
-    upgradeAvailPtsEl.textContent = String(snap.availablePoints);
-  }
-  if (upgradePowerRatingEl) {
-    upgradePowerRatingEl.textContent = `綜合戰力：${snap.powerRating}`;
-  }
-  if (btnUpgradeReset) {
-    btnUpgradeReset.disabled = snap.spentPoints <= 0;
-  }
-  if (!upgradeStatsListEl) return;
-
-  upgradeStatsListEl.innerHTML = '';
+function renderStatRowsInto(containerEl, snap, compact = false) {
+  if (!containerEl) return;
+  containerEl.innerHTML = '';
 
   UPGRADE_STAT_META.forEach((meta) => {
     const lv = snap.levels[meta.key];
@@ -948,7 +971,7 @@ function renderHeroUpgradeUI() {
       blocksHtml += `<div class="${cls}" title="Lv.${i}"></div>`;
     }
 
-    const metricsHtml = `<span>${formatCurrentStatReadout(meta.key, snap.effective)}</span><span class="upg-marginal-tag">${isMax ? 'MAX 極限達成' : `下一格邊際 +${preview.curveDeltaPct.toFixed(1)}%`}</span>`;
+    const metricsHtml = `<span>${formatCurrentStatReadout(meta.key, snap.effective, compact)}</span><span class="upg-marginal-tag">${isMax ? 'MAX' : `+${preview.curveDeltaPct.toFixed(1)}%`}</span>`;
 
     row.innerHTML = `
       <div class="upg-row-top">
@@ -956,11 +979,11 @@ function renderHeroUpgradeUI() {
           <span>${meta.icon} ${meta.title}</span>
           <span class="upg-row-sub">${meta.en}</span>
         </div>
-        <span class="upg-lv-badge${isMax ? ' is-max' : ''}">${isMax ? 'Lv.10 MAX' : `Lv.${lv} / ${MAX_STAT_LEVEL}`}</span>
+        <span class="upg-lv-badge${isMax ? ' is-max' : ''}">${isMax ? `Lv.${MAX_STAT_LEVEL} MAX` : `Lv.${lv} / ${MAX_STAT_LEVEL}`}</span>
       </div>
       <div class="upg-bar-and-btn">
         <div class="energy-blocks-track">${blocksHtml}</div>
-        <span class="upgrade-plus-wrap" title="${isMax ? '已達上限 Lv.10' : canUpgrade ? '消耗 1 點強化' : '可用點數不足（通關劇情關卡獲得）'}">
+        <span class="upgrade-plus-wrap" title="${isMax ? `已達上限 Lv.${MAX_STAT_LEVEL}` : canUpgrade ? '消耗 1 點強化' : '可用點數不足（通關劇情關卡獲得）'}">
           <button type="button" class="upgrade-plus-btn" data-stat="${meta.key}" ${canUpgrade ? '' : 'disabled'}>＋</button>
         </span>
       </div>
@@ -975,17 +998,16 @@ function renderHeroUpgradeUI() {
     if (plusWrap && !isMax) {
       const setPreviewVisual = (active) => {
         row.classList.toggle('is-hovering', active);
-        const nextBlock = blocks[lv]; // 0-indexed -> block for lv+1
+        const nextBlock = blocks[lv];
         if (nextBlock) nextBlock.classList.toggle('is-preview', active);
         if (metricsEl) {
           metricsEl.classList.toggle('is-preview-mode', active);
           metricsEl.innerHTML = active
-            ? `<span>✨ ${preview.headline}</span><span class="upg-marginal-tag is-diminishing">曲線邊際 +${preview.curveDeltaPct.toFixed(1)}%</span>`
+            ? `<span>✨ ${preview.headline}</span><span class="upg-marginal-tag is-diminishing">邊際 +${preview.curveDeltaPct.toFixed(1)}%</span>`
             : metricsHtml;
         }
       };
 
-      // Trigger hover preview on wrapper span so it works smoothly even when availablePoints === 0 (zero DOM rebuild flicker!)
       plusWrap.addEventListener('mouseenter', () => {
         hoveredUpgradeStatKey = meta.key;
         setPreviewVisual(true);
@@ -1007,18 +1029,47 @@ function renderHeroUpgradeUI() {
       });
     }
 
-    // Preserve active hover preview right after clicking '+' continuously!
     if (hoveredUpgradeStatKey === meta.key && !isMax) {
       row.classList.add('is-hovering');
       if (blocks[lv]) blocks[lv].classList.add('is-preview');
       if (metricsEl) {
         metricsEl.classList.add('is-preview-mode');
-        metricsEl.innerHTML = `<span>✨ ${preview.headline}</span><span class="upg-marginal-tag is-diminishing">曲線邊際 +${preview.curveDeltaPct.toFixed(1)}%</span>`;
+        metricsEl.innerHTML = `<span>✨ ${preview.headline}</span><span class="upg-marginal-tag is-diminishing">邊際 +${preview.curveDeltaPct.toFixed(1)}%</span>`;
       }
     }
 
-    upgradeStatsListEl.appendChild(row);
+    containerEl.appendChild(row);
   });
+}
+
+function renderHeroUpgradeUI() {
+  syncUpgradeBadges();
+  const snap = game.heroStats.getSnapshot();
+
+  if (upgradePortraitCanvas) {
+    drawHeroPortrait(upgradePortraitCanvas, game.heroProfile, game.heroProfile.faceStyle || 'confident');
+  }
+  if (upgradeAvailPtsEl) {
+    upgradeAvailPtsEl.textContent = String(snap.availablePoints);
+  }
+  if (leftUpgradeAvailPtsEl) {
+    leftUpgradeAvailPtsEl.textContent = String(snap.availablePoints);
+  }
+  if (upgradePowerRatingEl) {
+    upgradePowerRatingEl.textContent = `綜合戰力：${snap.powerRating}`;
+  }
+  if (leftUpgradePowerEl) {
+    leftUpgradePowerEl.textContent = `綜合戰力：${snap.powerRating}`;
+  }
+  if (btnUpgradeReset) {
+    btnUpgradeReset.disabled = snap.spentPoints <= 0;
+  }
+  if (btnLeftUpgradeReset) {
+    btnLeftUpgradeReset.disabled = snap.spentPoints <= 0;
+  }
+
+  renderStatRowsInto(leftUpgradeStatsListEl, snap, true);
+  renderStatRowsInto(upgradeStatsListEl, snap, false);
 }
 
 function openUpgradeModal() {
@@ -1036,7 +1087,7 @@ function closeUpgradeModal() {
 
 btnOpenUpgradeTitle?.addEventListener('click', () => {
   blurActive();
-  openUpgradeModal();
+  setActiveCharTab('stats');
 });
 btnOpenUpgradeStory?.addEventListener('click', () => {
   blurActive();
@@ -1050,26 +1101,24 @@ btnUpgradeClose?.addEventListener('click', () => {
   blurActive();
   closeUpgradeModal();
 });
-btnUpgradeReset?.addEventListener('click', () => {
+const handleResetStatPoints = () => {
   blurActive();
   if (game.resetHeroStatPoints()) {
     lastUpgradedStatKey = null;
     hoveredUpgradeStatKey = null;
     renderHeroUpgradeUI();
   }
-});
+};
+btnUpgradeReset?.addEventListener('click', handleResetStatPoints);
+btnLeftUpgradeReset?.addEventListener('click', handleResetStatPoints);
 upgradeModalOverlay?.addEventListener('click', (e) => {
   if (e.target === upgradeModalOverlay) closeUpgradeModal();
 });
 
 game.heroStats.onChange(() => {
-  syncUpgradeBadges();
-  renderFreeMatchSandboxStatsUI();
-  if (upgradeModalOverlay && !upgradeModalOverlay.classList.contains('hidden')) {
-    renderHeroUpgradeUI();
-  }
+  renderHeroUpgradeUI();
 });
-syncUpgradeBadges();
+renderHeroUpgradeUI();
 
 btnPlayMatch?.addEventListener('click', () => {
   blurActive();

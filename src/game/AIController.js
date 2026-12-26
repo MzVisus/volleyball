@@ -3,7 +3,7 @@ import { COURT, DIFFICULTY, PHYSICS, PLAYER, TACTICS } from './constants.js';
 import { BallPhysics } from './BallPhysics.js';
 import { CharacterMesh } from './CharacterMesh.js';
 import { ANIME_HAIR_COLORS, ANIME_EYE_COLORS } from './CharacterModelLibrary.js';
-import { AI_STAR_TIERS, computeAIStatsFromLevels } from './HeroStatsManager.js';
+import { AI_STAR_TIERS, computeAIStatsFromLevels, rollAgentLevels } from './HeroStatsManager.js';
 
 class AIAgent {
   constructor(scene, config) {
@@ -228,22 +228,37 @@ export class AIController {
     };
     this.lastFirstTouchQuality = 'good'; // 'perfect' | 'good' | 'poor'
 
-    // === 3D Nonlinear Stat Profiles for Opponent & Ally AI (Same E = 1/2 mv^2 curve as Protagonist!) ===
-    this.oppAIStats = computeAIStatsFromLevels(AI_STAR_TIERS.star_2_5.oppLevels);
-    this.allyAIStats = computeAIStatsFromLevels(AI_STAR_TIERS.star_2_5.allyLevels);
+    // === 4D Nonlinear Stat Profiles (Lv.1~15) rolled per individual AI from Base Floor + Random Bonus Points! ===
+    this.currentStarTier = AI_STAR_TIERS.star_1_0;
+    this.oppAIStats = computeAIStatsFromLevels(rollAgentLevels(1, 2));
+    this.allyAIStats = computeAIStatsFromLevels(rollAgentLevels(2, 2));
     this.allowDoubleBlock = false;
+    this.setAIStatTier(AI_STAR_TIERS.star_1_0);
 
     this.onAITouch = null; // (team, role, actionLabel) => void
   }
 
   /**
-   * Aligns both Opponent AI and Ally AI to the shared nonlinear 3D Stat Curve (Attack/Defense/Jump Lv.1~10)!
+   * Generates fresh Base Floor + Random Bonus Points 4-stat Lv.1~15 builds for EVERY AI player on court!
+   * (1.0★ weak Lv.1+2 -> 5.0★ equal to player Lv.10+8 -> 6.0★ surpasses player Lv.13+8 with Lv.15 caps!)
    */
   setAIStatTier(tier = null) {
-    const t = tier || AI_STAR_TIERS.star_2_5;
-    this.oppAIStats = computeAIStatsFromLevels(t.oppLevels);
-    this.allyAIStats = computeAIStatsFromLevels(t.allyLevels);
+    const t = tier || AI_STAR_TIERS.star_1_0;
+    this.currentStarTier = t;
     this.allowDoubleBlock = Boolean(t.allowDoubleBlock);
+
+    this.opponents.forEach((agent) => {
+      const rolled = rollAgentLevels(t.baseLevel ?? 1, t.randomBonusPoints ?? 2);
+      agent.aiStats = computeAIStatsFromLevels(rolled);
+    });
+    this.allies.forEach((agent) => {
+      const rolled = rollAgentLevels(t.allyBaseLevel ?? Math.max(2, t.baseLevel ?? 2), t.allyBonusPoints ?? 3);
+      agent.aiStats = computeAIStatsFromLevels(rolled);
+    });
+
+    // Team summary references (from primary spiker / libero)
+    this.oppAIStats = this.oppSpiker.aiStats;
+    this.allyAIStats = this.libero.aiStats;
   }
 
   /**
@@ -311,15 +326,15 @@ export class AIController {
   }
 
   setDifficulty(key) {
-    const resolved = DIFFICULTY[key] ? key : 'star_2_5';
+    const resolved = DIFFICULTY[key] ? key : 'star_1_0';
     this.difficultyKey = resolved;
     this.customDifficultyOverride = null;
     const tierMap = {
-      casual: AI_STAR_TIERS.star_1_5,
-      normal: AI_STAR_TIERS.star_2_5,
+      casual: AI_STAR_TIERS.star_1_0,
+      normal: AI_STAR_TIERS.star_2_0,
       pro: AI_STAR_TIERS.star_3_5,
     };
-    const tier = AI_STAR_TIERS[resolved] || tierMap[resolved] || AI_STAR_TIERS.star_2_5;
+    const tier = AI_STAR_TIERS[resolved] || tierMap[resolved] || AI_STAR_TIERS.star_1_0;
     this.setAIStatTier(tier);
   }
 
@@ -524,6 +539,10 @@ export class AIController {
 
   setAllVisible() {
     this.all.forEach((a) => (a.mesh.root.visible = true));
+  }
+
+  setAllHidden() {
+    this.all.forEach((a) => (a.mesh.root.visible = false));
   }
 
   // Opponent serves the ball toward player's court
@@ -749,8 +768,8 @@ export class AIController {
 
     this.all.forEach((a) => {
       if (!a.mesh.root.visible) return;
-      const teamStats = a.team === 'player' ? this.allyAIStats : this.oppAIStats;
-      let spd = teamStats ? teamStats.aiMoveSpeed : diff.aiMoveSpeed;
+      const agentStats = a.aiStats || (a.team === 'player' ? this.allyAIStats : this.oppAIStats);
+      let spd = agentStats ? agentStats.aiMoveSpeed : diff.aiMoveSpeed;
       if (a.team === 'player' && allyChasing) spd *= 1.48;
       if (a.team === 'opp' && oppChasing) spd *= 1.42;
       a.updatePhysics(dt, spd, ballPos, playerPos, time);
@@ -1559,27 +1578,48 @@ export class AIController {
           return;
         }
 
-        // Stronger AI defense: still vulnerable to extreme speed/float, but much tougher overall!
+        // === UNIFIED LOW-DEFENSE HIGH-ERROR MECHANISM FOR AI RECEIVERS (Lv.1~4 shanks & overpasses often!) ===
+        const recStats = receiver.aiStats || this.oppAIStats;
         const speed = ball.vel.length();
         const spin = ball.omega.length();
-        const floatPenalty = ball.shotType === 'float' ? 0.24 : 0;
-        const tipPenalty = ball.shotType === 'tip' ? 0.16 : 0;
-        const digDifficulty = Math.max(0, (speed - 13.5) * 0.045) + spin * 0.009 + floatPenalty + tipPenalty;
-        if (Math.random() < digDifficulty - (this.difficultyKey === 'pro' ? 0.28 : 0.14)) {
+        const floatPenalty = ball.shotType === 'float' ? 0.22 : 0;
+        const tipPenalty = ball.shotType === 'tip' ? 0.14 : 0;
+        const defDelta = recStats ? recStats.aiReceiveErrorDelta : 0;
+        const digErrorProb = THREE.MathUtils.clamp(
+          Math.max(0, (speed - 12.2) * 0.042) + spin * 0.008 + floatPenalty + tipPenalty + defDelta,
+          0.02,
+          0.86
+        );
+        if (Math.random() < digErrorProb) {
           receiver.touchCooldown = 0.8;
           receiver.mesh.triggerPose('bump', 0.5);
+          const isOverpass = Math.random() < (recStats ? recStats.aiOverpassProb : 0.10);
+          if (isOverpass) {
+            // Low-defense Over-Net Overpass (一傳不到位直接飛過網送分機!)
+            receiver.mesh.showCallout('接太大力直接過網！💦', 1.25, 'rgba(251, 146, 60, 0.96)');
+            const overpassTarget = new THREE.Vector3((Math.random() - 0.5) * 4.5, 0.35, 1.8 + Math.random() * 2.2);
+            const overVel = BallPhysics.computeArcVelocity(ball.pos, overpassTarget, 1.45);
+            ball.lastTouchTeam = 'opp';
+            ball.lastTouchRole = 'dig_error';
+            ball.launch(overVel, new THREE.Vector3(), 0xfb923c, 'normal');
+            this.audio.playHit('shank', 'weak', 0);
+            if (this.onAITouch) {
+              this.onAITouch('opp', 'receive', '對手低防守失誤・一傳直接過網送機會球！🔥');
+            }
+            return;
+          }
           receiver.mesh.showCallout(
-            ball.shotType === 'float' ? '飄球接噴了！' : '接飛了！',
+            ball.shotType === 'float' ? '飄球接噴了！' : '接飛噴球！',
             1.2,
             'rgba(251, 146, 60, 0.95)'
           );
-          const shankVel = new THREE.Vector3((Math.random() - 0.5) * 4.5, 7.2, -3.5);
+          const shankVel = new THREE.Vector3((Math.random() < 0.5 ? -1 : 1) * (3.2 + Math.random() * 2.4), 7.2, -3.6);
           ball.lastTouchTeam = 'opp';
           ball.lastTouchRole = 'dig_error';
           ball.launch(shankVel, new THREE.Vector3(), 0xfb923c, 'normal');
           this.audio.playHit('shank', 'weak', 0);
           if (this.onAITouch) {
-            this.onAITouch('opp', 'receive', ball.shotType === 'float' ? '對手接飄球接噴！' : '對手一傳接飛！');
+            this.onAITouch('opp', 'receive', ball.shotType === 'float' ? '對手接飄球接噴！' : '對手低防守接飛噴球！');
           }
           return;
         }
@@ -1732,10 +1772,11 @@ export class AIController {
         attacker.targetPos.set(tgt.x, 0, strikeZ);
       }
 
+      const atkStats = attacker.aiStats || this.oppAIStats;
       const dist = Math.hypot(ball.pos.x - attacker.pos.x, ball.pos.z - attacker.pos.z);
       if (attacker.isGrounded && dist < 2.2 && arrival && arrival.time < 0.52 && ball.pos.y > 2.2) {
-        // Athletic forward approach leap scaled by Opponent Jump Stat (Lv.1~2 low ~1.98m -> Lv.7~8 high ~2.47m)!
-        attacker.jump(oppJumpVel);
+        // Athletic forward approach leap scaled by THIS individual AI's rolled Jump Stat (Lv.1 ~1.95m -> Lv.15 ~2.75m)!
+        attacker.jump(atkStats ? atkStats.aiJumpVel : oppJumpVel);
         attacker.vel.z = Math.max(attacker.vel.z, 2.4);
         attacker.mesh.triggerPose('spike_charge', 0.65);
         attacker.mesh.showCallout('助跑重扣！！', 0.9, 'rgba(225, 29, 72, 0.96)');
@@ -1804,12 +1845,13 @@ export class AIController {
 
         const targetPt = new THREE.Vector3(aimX, 0.22, aimZ);
         const horizDist = Math.hypot(aimX - ball.pos.x, aimZ - ball.pos.z);
-        // Faster pro AI spike speed + approach bonus!
+        // Scale strike power by THIS individual AI's rolled Attack Stat (Lv.1=18m/s -> Lv.15=26m/s curve)!
         const approachBonus = !attacker.isGrounded ? 1.12 : 1.0;
-        const aiFloatAtkSpd = THREE.MathUtils.clamp(12.2 + (diff.aiSpikePower - 14.2) * 0.42, 11.6, 14.5);
+        const agentSpikePower = atkStats ? atkStats.aiSpikeSpeed : diff.aiSpikePower;
+        const aiFloatAtkSpd = THREE.MathUtils.clamp(12.2 + (agentSpikePower - 14.2) * 0.42, 11.6, 14.5);
         const flightTime = doFloatAttack
           ? THREE.MathUtils.clamp(horizDist / aiFloatAtkSpd, 0.62, 1.16)
-          : THREE.MathUtils.clamp(horizDist / (diff.aiSpikePower * approachBonus), 0.46, 0.92);
+          : THREE.MathUtils.clamp(horizDist / (agentSpikePower * approachBonus), 0.42, 0.92);
         const vel = BallPhysics.computeArcVelocity(ball.pos, targetPt, flightTime);
 
         const topSpin = doFloatAttack ? 0 : doWristCut ? 18 : 13;

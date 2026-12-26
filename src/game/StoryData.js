@@ -1377,6 +1377,7 @@ export class StoryProgressStore {
       clearedStages: [],
       unlockedSkills: [],
       unlockedTitles: [],
+      highestClearedStar: 1.0, // Default unlocked Free Match star tier = 1.0★!
     };
   }
 
@@ -1385,18 +1386,38 @@ export class StoryProgressStore {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return this._defaultData();
       const parsed = JSON.parse(raw);
+      const clearedStages = Array.isArray(parsed.clearedStages) ? parsed.clearedStages : [];
+      const computedMax = this._computeMaxClearedStarFromIds(clearedStages);
+      const storedMax = Number.isFinite(parsed.highestClearedStar) ? parsed.highestClearedStar : 1.0;
       return {
         unlockedStages:
           Array.isArray(parsed.unlockedStages) && parsed.unlockedStages.length > 0
             ? Array.from(new Set(['1-1', ...parsed.unlockedStages]))
             : ['1-1'],
-        clearedStages: Array.isArray(parsed.clearedStages) ? parsed.clearedStages : [],
+        clearedStages,
         unlockedSkills: Array.isArray(parsed.unlockedSkills) ? parsed.unlockedSkills : [],
         unlockedTitles: Array.isArray(parsed.unlockedTitles) ? parsed.unlockedTitles : [],
+        highestClearedStar: Math.max(1.0, computedMax, storedMax),
       };
     } catch {
       return this._defaultData();
     }
+  }
+
+  _computeMaxClearedStarFromIds(stageIds = []) {
+    let best = 1.0;
+    for (const sid of stageIds) {
+      const st = getStageById(sid);
+      if (st && typeof st.difficultyStars === 'number' && st.difficultyStars > best) {
+        best = st.difficultyStars;
+      }
+    }
+    return best;
+  }
+
+  getHighestClearedStar() {
+    const computed = this._computeMaxClearedStarFromIds(this.data.clearedStages);
+    return Math.max(1.0, computed, this.data.highestClearedStar || 1.0);
   }
 
   _save() {
@@ -1430,6 +1451,10 @@ export class StoryProgressStore {
   markStageCleared(stageId) {
     if (!this.data.clearedStages.includes(stageId)) {
       this.data.clearedStages.push(stageId);
+    }
+    const stageObj = getStageById(stageId);
+    if (stageObj && typeof stageObj.difficultyStars === 'number') {
+      this.data.highestClearedStar = Math.max(this.data.highestClearedStar || 1.0, stageObj.difficultyStars);
     }
     const nextId = getNextStageId(stageId);
     if (nextId && !this.data.unlockedStages.includes(nextId)) {
