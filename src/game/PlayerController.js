@@ -236,7 +236,7 @@ export class PlayerController {
           e.target instanceof Element &&
           Boolean(
             e.target.closest(
-              '#vrm-error-banner, #title-screen, #tutorial-overlay, #free-match-overlay, #story-hub-overlay, #story-chapter-overlay, #character-studio-overlay, #venue-showcase-overlay, #pause-overlay, #result-overlay, #practice-bar, #story-select-overlay, #story-dialogue-overlay, #story-epilogue-overlay, #upgrade-modal-overlay, button, input, select, label'
+              '#vrm-error-banner, #title-screen, #tutorial-overlay, #free-match-overlay, #story-hub-overlay, #story-chapter-overlay, #story-prep-overlay, #character-studio-overlay, #venue-showcase-overlay, #pause-overlay, #result-overlay, #practice-bar, #story-select-overlay, #story-dialogue-overlay, #story-epilogue-overlay, #upgrade-modal-overlay, button, input, select, label'
             )
           );
         if (this.isGameActive && !hitUI) {

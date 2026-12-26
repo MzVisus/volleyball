@@ -26,6 +26,26 @@ const storyChapterOverlay = document.getElementById('story-chapter-overlay');
 const characterStudioOverlay = document.getElementById('character-studio-overlay');
 const venueShowcaseOverlay = document.getElementById('venue-showcase-overlay');
 const storySelectOverlay = document.getElementById('story-select-overlay');
+const storyPrepOverlay = document.getElementById('story-prep-overlay');
+const prepStageKicker = document.getElementById('prep-stage-kicker');
+const prepStageTitle = document.getElementById('prep-stage-title');
+const prepStageSummary = document.getElementById('prep-stage-summary');
+const prepFloorNote = document.getElementById('prep-floor-note');
+const prepFloorChips = document.getElementById('prep-floor-chips');
+const prepAceBox = document.getElementById('prep-ace-box');
+const prepNoAceBox = document.getElementById('prep-no-ace-box');
+const prepAceName = document.getElementById('prep-ace-name');
+const prepAceLook = document.getElementById('prep-ace-look');
+const prepAceStrengths = document.getElementById('prep-ace-strengths');
+const prepAceWeaknesses = document.getElementById('prep-ace-weaknesses');
+const prepAceTip = document.getElementById('prep-ace-tip');
+const prepHeroLvLine = document.getElementById('prep-hero-lv-line');
+const prepUpgradePtsBadge = document.getElementById('prep-upgrade-pts-badge');
+const btnPrepBack = document.getElementById('btn-prep-back');
+const btnPrepOpenUpgrade = document.getElementById('btn-prep-open-upgrade');
+const btnPrepStartStage = document.getElementById('btn-prep-start-stage');
+const prepStartSub = document.getElementById('prep-start-sub');
+let pendingPrepStageId = null;
 const pauseOverlay = document.getElementById('pause-overlay');
 const resultOverlay = document.getElementById('result-overlay');
 const resultPanel = document.getElementById('result-panel');
@@ -393,6 +413,9 @@ function renderStorySelectUI() {
       const tagsHtml = (stage.ruleTags || [])
         .map((t) => `<span class="stage-rule-tag">${t}</span>`)
         .join('');
+      const aceBadgeHtml = stage.featuredAce
+        ? `<div class="stage-ace-badge">⭐ 注目王牌：${stage.featuredAce.emoji} ${stage.featuredAce.title}</div>`
+        : '';
 
       card.innerHTML = `
         <div class="stage-card-top">
@@ -406,6 +429,7 @@ function renderStorySelectUI() {
           ${buildSixStarSvgHtml(stage.difficultyStars)}
         </div>
         <div class="stage-diff-tag-line">${stage.difficultyLabel}</div>
+        ${aceBadgeHtml}
         <p class="stage-card-summary">${stage.summary}</p>
         <div class="stage-rule-tags">${tagsHtml}</div>
       `;
@@ -413,7 +437,7 @@ function renderStorySelectUI() {
       if (unlocked) {
         card.addEventListener('click', () => {
           blurActive();
-          game.startStoryStage(stage.id);
+          openStoryPrepModal(stage);
         });
       }
       cardsRow.appendChild(card);
@@ -423,6 +447,93 @@ function renderStorySelectUI() {
     storyStagesGrid.appendChild(actSection);
   });
 }
+
+function syncPrepHeroSummary() {
+  const lv = game.heroStats.getSnapshot('story').levels;
+  const avail = game.heroStats.getAvailablePoints('story');
+  if (prepHeroLvLine) {
+    prepHeroLvLine.textContent = `🔥 攻 Lv.${lv.attack} ｜ 🛡️ 防 Lv.${lv.defense} ｜ 🚀 跳 Lv.${lv.jump} ｜ ⚡ 體 Lv.${lv.stamina}`;
+  }
+  if (prepUpgradePtsBadge) {
+    prepUpgradePtsBadge.textContent = `+${avail}`;
+    prepUpgradePtsBadge.classList.toggle('hidden', avail <= 0);
+  }
+}
+
+function openStoryPrepModal(stage) {
+  if (!stage || !storyPrepOverlay) {
+    if (stage) game.startStoryStage(stage.id);
+    return;
+  }
+  pendingPrepStageId = stage.id;
+  if (prepStageKicker) {
+    prepStageKicker.textContent = `STAGE ${stage.code} • ${stage.difficultyStars.toFixed(1)}★ / 6.0★（${stage.difficultyLabel}）`;
+  }
+  if (prepStageTitle) prepStageTitle.textContent = stage.title;
+  if (prepStageSummary) prepStageSummary.textContent = stage.summary;
+  if (prepFloorNote) prepFloorNote.textContent = stage.floorNote || '';
+
+  if (prepFloorChips) {
+    const f = stage.aiStatFloors || { attack: 1, defense: 1, jump: 1, stamina: 1 };
+    prepFloorChips.innerHTML = `
+      <div class="prep-floor-chip">🔥 扣球 <span>Lv.${f.attack}+</span></div>
+      <div class="prep-floor-chip">🛡️ 接防 <span>Lv.${f.defense}+</span></div>
+      <div class="prep-floor-chip">🚀 跳躍 <span>Lv.${f.jump}+</span></div>
+      <div class="prep-floor-chip">⚡ 體力 <span>Lv.${f.stamina}+</span></div>
+    `;
+  }
+
+  const ace = stage.featuredAce;
+  if (ace) {
+    prepAceBox?.classList.remove('hidden');
+    prepNoAceBox?.classList.add('hidden');
+    if (prepAceName) prepAceName.textContent = `${ace.emoji} ${ace.title}`;
+    if (prepAceLook) prepAceLook.textContent = `外觀特徵：${ace.appearanceDesc}`;
+    if (prepAceStrengths) {
+      prepAceStrengths.innerHTML = (ace.strengths || [])
+        .map((s) => `<div class="prep-trait-pill">${s}</div>`)
+        .join('');
+    }
+    if (prepAceWeaknesses) {
+      prepAceWeaknesses.innerHTML = (ace.weaknesses || [])
+        .map((w) => `<div class="prep-trait-pill">${w}</div>`)
+        .join('');
+    }
+    if (prepAceTip) prepAceTip.textContent = `💡 賽前配點建議：${ace.prepTip}`;
+  } else {
+    prepAceBox?.classList.add('hidden');
+    prepNoAceBox?.classList.remove('hidden');
+  }
+
+  if (prepStartSub) {
+    prepStartSub.textContent = `STAGE ${stage.code}・${(stage.ruleTags || []).join('｜')}`;
+  }
+  syncPrepHeroSummary();
+  storyPrepOverlay.classList.remove('hidden');
+}
+
+function closeStoryPrepModal() {
+  pendingPrepStageId = null;
+  storyPrepOverlay?.classList.add('hidden');
+}
+
+btnPrepBack?.addEventListener('click', () => {
+  blurActive();
+  closeStoryPrepModal();
+});
+storyPrepOverlay?.addEventListener('click', (e) => {
+  if (e.target === storyPrepOverlay) closeStoryPrepModal();
+});
+btnPrepOpenUpgrade?.addEventListener('click', () => {
+  blurActive();
+  openUpgradeModal();
+});
+btnPrepStartStage?.addEventListener('click', () => {
+  blurActive();
+  const sid = pendingPrepStageId;
+  closeStoryPrepModal();
+  if (sid) game.startStoryStage(sid);
+});
 
 renderStorySelectUI();
 game.onStoryProgressChange = () => {
@@ -1100,11 +1211,12 @@ function syncUpgradeBadges() {
   const storyAvail = game.heroStats.getAvailablePoints('story');
   const studioProfile = game.getStudioStatProfile();
   const studioAvail = game.heroStats.getAvailablePoints(studioProfile);
-  [titleUpgradePtsBadge, storyUpgradePtsBadge, storyHubPtsBadge].forEach((badge) => {
+  [titleUpgradePtsBadge, storyUpgradePtsBadge, storyHubPtsBadge, prepUpgradePtsBadge].forEach((badge) => {
     if (!badge) return;
     badge.textContent = `+${storyAvail}`;
     badge.classList.toggle('hidden', storyAvail <= 0);
   });
+  syncPrepHeroSummary();
   if (fmCharPtsBadge) {
     fmCharPtsBadge.textContent = '滿點';
     fmCharPtsBadge.classList.remove('hidden');

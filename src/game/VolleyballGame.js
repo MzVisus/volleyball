@@ -890,6 +890,7 @@ export class VolleyballGame {
     this.ai.regenerateTeamRoster(this.teamMode);
     this.ai.setAllVisible();
     this.ai.setCustomDifficulty(stage.aiConfig, getStoryAIStatTier(stage.id));
+    this.ai.applyStoryAceAndFloors(stage);
     this.ai.setSetterAccuracyProfile(this._getStorySetterProfile(stage));
     this.player.applyHeroStats(this.getActiveHeroStats());
     this.player.stamina = this.player.maxStamina;
@@ -1701,6 +1702,7 @@ export class VolleyballGame {
     this.servingTeam = 'player';
     this.lastHumanHitRole = null;
     this.ai.regenerateTeamRoster(this.teamMode);
+    this.ai.clearStoryFeaturedAce();
     // Roll fresh Base Floor + Random Bonus Points AI 4-stat builds for this match's star tier!
     this.ai.setDifficulty(this.flow.difficulty || 'star_1_0');
     this.ai.setAllVisible();

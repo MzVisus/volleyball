@@ -17,8 +17,8 @@ export const MIN_STAT_LEVEL = 1;
 export const DEFAULT_STAT_LEVEL = 2;
 export const MAX_STAT_LEVEL = 15;
 
-// Story Stage clear rewards: 1 pt normally, 2 pts on special training / milestone stages (1.3, 1.6, 1.7)
-const BONUS_TWO_POINT_STAGES = new Set(['1-3', '1-6', '1-7']);
+// Story Stage clear rewards: 1 pt normally, 2 pts on special training / milestone stages (1.2 考古題, 1.3, 1.6, 1.7)
+const BONUS_TWO_POINT_STAGES = new Set(['1-2', '1-3', '1-6', '1-7']);
 
 export function getStageRewardPoints(stageId) {
   if (!stageId) return 0;

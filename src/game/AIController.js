@@ -34,6 +34,28 @@ class AIAgent {
     this.roleTitle = config.roleTitle || config.name;
     this.jerseyNumber = config.number;
     this.gender = config.gender || 'male';
+
+    // Featured Ace Special Playstyle Multipliers & Glowing Court Aura Ring!
+    this.hangTimeMult = 1.0;
+    this.blockReachMult = 1.0;
+    this.moveSpeedMult = 1.0;
+    this.diveChanceBonus = 0;
+    this.isFeaturedAce = false;
+    this.aceTitle = '';
+
+    const auraMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.aceAuraRing = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.62, 32), auraMat);
+    this.aceAuraRing.rotation.x = -Math.PI / 2;
+    this.aceAuraRing.position.y = 0.035;
+    this.aceAuraRing.visible = false;
+    this.mesh.root.add(this.aceAuraRing);
   }
 
   reset() {
@@ -62,8 +84,9 @@ class AIAgent {
     const dz = this.targetPos.z - this.pos.z;
     const dist = Math.hypot(dx, dz);
 
+    const effectiveSpeed = moveSpeed * (this.moveSpeedMult || 1.0);
     if (dist > 0.08 && this.isGrounded) {
-      const spd = Math.min(moveSpeed, dist * 5.2);
+      const spd = Math.min(effectiveSpeed, dist * 5.2);
       this.vel.x = (dx / dist) * spd;
       this.vel.z = (dz / dist) * spd;
     } else if (this.isGrounded) {
@@ -72,13 +95,21 @@ class AIAgent {
     }
 
     if (!this.isGrounded) {
-      this.vel.y += PLAYER.JUMP_GRAVITY * dt;
+      const grav = PLAYER.JUMP_GRAVITY / Math.max(0.7, this.hangTimeMult || 1.0);
+      this.vel.y += grav * dt;
       this.pos.y += this.vel.y * dt;
       if (this.pos.y <= 0) {
         this.pos.y = 0;
         this.vel.y = 0;
         this.isGrounded = true;
       }
+    }
+
+    if (this.aceAuraRing && this.aceAuraRing.visible) {
+      const pulse = 1.0 + Math.sin(time * 4.2) * 0.08;
+      this.aceAuraRing.scale.set(pulse, pulse, 1);
+      this.aceAuraRing.rotation.z = time * 1.4;
+      this.aceAuraRing.position.y = 0.035 - Math.min(0, this.pos.y);
     }
 
     this.pos.x += this.vel.x * dt;
@@ -259,6 +290,96 @@ export class AIController {
     // Team summary references (from primary spiker / libero)
     this.oppAIStats = this.oppSpiker.aiStats;
     this.allyAIStats = this.libero.aiStats;
+  }
+
+  clearStoryFeaturedAce() {
+    this.forceTowerBlock = false;
+    this.all.forEach((a) => {
+      a.hangTimeMult = 1.0;
+      a.blockReachMult = 1.0;
+      a.moveSpeedMult = 1.0;
+      a.diveChanceBonus = 0;
+      a.isFeaturedAce = false;
+      a.aceTitle = '';
+      if (a.aceAuraRing) a.aceAuraRing.visible = false;
+    });
+  }
+
+  /**
+   * Enforces explicit Story-Stage AI Base Stat Floors across all opponents AND spawns any Featured Ace
+   * (跳跳人 / 鐵壁大高個 / 切球怪客 / 救球狂魔 / 冷面王牌 / 暴走重鎚) with unique 3D looks, aura & physics!
+   */
+  applyStoryAceAndFloors(stage = null) {
+    this.clearStoryFeaturedAce();
+    if (!stage) return;
+
+    // 1. Enforce explicit base stat floors on EVERY opponent so difficulty strictly matches stage star tier!
+    const floors = stage.aiStatFloors;
+    if (floors) {
+      this.opponents.forEach((agent) => {
+        const cur = agent.aiStats?.levels || { attack: 2, defense: 2, jump: 2, stamina: 2 };
+        const floored = {
+          attack: Math.max(cur.attack, floors.attack || 1),
+          defense: Math.max(cur.defense, floors.defense || 1),
+          jump: Math.max(cur.jump, floors.jump || 1),
+          stamina: Math.max(cur.stamina, floors.stamina || 1),
+        };
+        agent.aiStats = computeAIStatsFromLevels(floored);
+      });
+    }
+
+    // 2. Equip the Stage's Featured Ace with signature 3D VRM appearance, glowing aura & playstyle stats!
+    const ace = stage.featuredAce;
+    if (ace) {
+      const target =
+        ace.slot === 'oppBlocker'
+          ? this.oppBlocker
+          : ace.slot === 'oppSetter'
+          ? this.oppSetter
+          : this.oppSpiker;
+
+      if (target) {
+        const cur = target.aiStats?.levels || { attack: 2, defense: 2, jump: 2, stamina: 2 };
+        const aceLevels = {
+          attack: Math.max(cur.attack, ace.statFloors?.attack || cur.attack),
+          defense: Math.max(cur.defense, ace.statFloors?.defense || cur.defense),
+          jump: Math.max(cur.jump, ace.statFloors?.jump || cur.jump),
+          stamina: Math.max(cur.stamina, ace.statFloors?.stamina || cur.stamina),
+        };
+        target.aiStats = computeAIStatsFromLevels(aceLevels);
+        target.hangTimeMult = ace.hangTimeMult ?? 1.0;
+        target.blockReachMult = ace.blockReachMult ?? 1.0;
+        target.moveSpeedMult = ace.moveSpeedMult ?? 1.0;
+        target.diveChanceBonus = ace.diveChanceBonus ?? 0;
+        target.isFeaturedAce = true;
+        target.aceTitle = ace.title;
+        if (ace.forceTowerBlock) {
+          this.forceTowerBlock = true;
+        }
+
+        target.gender = ace.gender || 'male';
+        target.jerseyNumber = ace.jerseyNumber ?? 1;
+        target.mesh.rebuildAppearance({
+          name: ace.tagName || ace.title,
+          number: target.jerseyNumber,
+          team: 'opp',
+          role: target.role,
+          gender: target.gender,
+          faceStyle: ace.faceStyle || 'fierce',
+          customHairTint: ace.hairColor,
+          customEyeTint: ace.eyeColor,
+          customPalette: ace.customPalette || null,
+          heightScale: ace.heightScale || 1.05,
+        });
+
+        if (target.aceAuraRing) {
+          target.aceAuraRing.material.color.setHex(ace.auraColor ?? 0xfacc15);
+          target.aceAuraRing.visible = true;
+        }
+      }
+    }
+
+    this.oppAIStats = this.oppSpiker.aiStats;
   }
 
   /**
@@ -1427,7 +1548,10 @@ export class AIController {
     const land = ball.predictedLanding;
 
     // --- 1. OPPONENT NET BLOCKING (Single Read-Block on 1.5★~3.0★, Synchronized 2-MAN DOUBLE BLOCK on 3.5★ Bosses!) ---
-    const isDoubleBlockActive = Boolean(diff.allowDoubleBlock || this.allowDoubleBlock) && this.oppBlocker.mesh.root.visible && !practiceDrill;
+    const isDoubleBlockActive =
+      Boolean(diff.allowDoubleBlock || this.allowDoubleBlock || this.forceTowerBlock) &&
+      this.oppBlocker.mesh.root.visible &&
+      !practiceDrill;
     const oppJumpVel = this.oppAIStats ? this.oppAIStats.aiJumpVel : 5.65;
     const oppBlockReachOffset = this.oppAIStats ? Math.max(2.0, this.oppAIStats.aiMaxReachY) : 2.35;
 
@@ -1483,11 +1607,13 @@ export class AIController {
       const activeBlockers = isDoubleBlockActive ? [this.oppSetter, this.oppBlocker] : [this.oppSetter];
       for (const blk of activeBlockers) {
         if (!blk.isGrounded && blk.touchCooldown <= 0 && ball.vel.z < -4.0) {
-          const blockCenter = new THREE.Vector3(blk.pos.x, blk.pos.y + oppBlockReachOffset, -0.45);
+          const blkReachMult = blk.blockReachMult || 1.0;
+          const blkReachY = blk.aiStats ? Math.max(2.0, blk.aiStats.aiMaxReachY) : oppBlockReachOffset;
+          const blockCenter = new THREE.Vector3(blk.pos.x, blk.pos.y + blkReachY, -0.45);
           const dx = Math.abs(ball.pos.x - blockCenter.x);
           const signedDy = ball.pos.y - blockCenter.y;
           const dz = Math.abs(ball.pos.z - blockCenter.z);
-          if (dx < 0.78 && signedDy >= -0.76 && signedDy <= 0.70 && dz < 0.68) {
+          if (dx < 0.78 * blkReachMult && signedDy >= -0.76 * blkReachMult && signedDy <= 0.70 * blkReachMult && dz < 0.68 * blkReachMult) {
             this.oppSetter.touchCooldown = 0.65;
             this.oppBlocker.touchCooldown = 0.65;
             const res = BallPhysics.computeBlockDeflection(ball.pos, blockCenter, ball.vel, 'opp');

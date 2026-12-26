@@ -1102,6 +1102,72 @@
     </div>
   </div>
 
+  <!-- ==================== 7B. PRE-MATCH STORY PREP & FEATURED ACE SCOUTING OVERLAY ==================== -->
+  <div id="story-prep-overlay" class="hidden" role="dialog" aria-label="賽前王牌情報與能力整備">
+    <div class="story-prep-card">
+      <div class="prep-header">
+        <div>
+          <div class="prep-kicker" id="prep-stage-kicker">STAGE 1.4 • 2.0★ / 6.0★</div>
+          <h2 class="prep-title" id="prep-stage-title">大二第一場正式先發比賽</h2>
+        </div>
+        <button type="button" id="btn-prep-back" class="btn-anime-sec">← 返回關卡</button>
+      </div>
+
+      <p class="prep-summary" id="prep-stage-summary"></p>
+
+      <!-- Enemy Base Stat Floor Bar -->
+      <div class="prep-floors-box">
+        <div class="prep-box-label">
+          <span>📊 敵隊 AI 基礎能力下限（Lv.1 ～ Lv.15）</span>
+          <small id="prep-floor-note"></small>
+        </div>
+        <div class="prep-floor-chips" id="prep-floor-chips"></div>
+      </div>
+
+      <!-- Featured Ace Scouting Intel Card -->
+      <div class="prep-ace-box" id="prep-ace-box">
+        <div class="prep-ace-head">
+          <span class="prep-ace-kicker">⭐ 本場注目王牌情報 • FEATURED ACE SCOUTING</span>
+          <h3 class="prep-ace-name" id="prep-ace-name">🦘 彈簧腿「跳跳人」</h3>
+        </div>
+        <div class="prep-ace-look" id="prep-ace-look"></div>
+        <div class="prep-ace-traits">
+          <div class="prep-trait-col">
+            <span class="prep-trait-label is-str">🔥 專屬威脅</span>
+            <div id="prep-ace-strengths" class="prep-trait-pills"></div>
+          </div>
+          <div class="prep-trait-col">
+            <span class="prep-trait-label is-wk">💡 突破口</span>
+            <div id="prep-ace-weaknesses" class="prep-trait-pills"></div>
+          </div>
+        </div>
+        <div class="prep-ace-tip" id="prep-ace-tip"></div>
+      </div>
+
+      <div class="prep-no-ace-box hidden" id="prep-no-ace-box">
+        🏐 本關無特殊王牌球員，專注穩定團隊配合與接發節奏即可順利過關！
+      </div>
+
+      <!-- Protagonist Current Build + Quick Free Stat Allocation Button -->
+      <div class="prep-hero-strip">
+        <div class="prep-hero-stats-info">
+          <span class="prep-hero-label">我方主角目前配點</span>
+          <div class="prep-hero-lv-line" id="prep-hero-lv-line">🔥 攻 Lv.2 ｜ 🛡️ 防 Lv.2 ｜ 🚀 跳 Lv.2 ｜ ⚡ 體 Lv.2</div>
+        </div>
+        <button type="button" id="btn-prep-open-upgrade" class="btn-anime-upgrade">
+          ⚡ 賽前調整配點 <span id="prep-upgrade-pts-badge" class="upgrade-pts-badge hidden">+0</span>
+        </button>
+      </div>
+
+      <div class="prep-footer">
+        <button type="button" id="btn-prep-start-stage" class="btn-anime-start">
+          <span class="cta-main">🔥 進入比賽</span>
+          <span class="cta-sub" id="prep-start-sub">START STAGE</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== 8. ANIME 4-ATTRIBUTE UPGRADE MODAL (ATTACK / DEFENSE / JUMP / STAMINA, Lv.15) ==================== -->
   <div id="upgrade-modal-overlay" class="hidden" role="dialog" aria-label="主角四維能力配點">
     <div class="upgrade-modal-card">
