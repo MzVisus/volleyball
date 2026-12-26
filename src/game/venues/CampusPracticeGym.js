@@ -58,17 +58,21 @@ function createWornWoodTexture() {
 }
 
 export class CampusPracticeGym {
-  constructor(scene) {
-    this.id = 'campus_practice_gym';
-    this.displayName = '學校體育館';
+  constructor(scene, options = {}) {
+    this.id = options.id || 'campus_practice_gym';
+    this.displayName = options.displayName || '學校體育館（日・陽光＋燈炫）';
+    this.isNight = Boolean(options.isNight);
+    this.enableWindowGlare = options.enableWindowGlare !== false && !this.isNight;
+    this.enableLampGlare = options.enableLampGlare !== false;
+
     this.scene = scene;
     this.group = new THREE.Group();
     scene.add(this.group);
 
     this.elapsed = 0;
     this.lightFixturePositions = [];
-    this.windowGlareSources = []; // High side clerestory sunlit window emitters (Daytime ONLY!)
-    this._daytimeSunObjects = []; // Sun shafts & floor sunlit patches toggled off at night!
+    this.windowGlareSources = []; // High side clerestory sunlit window emitters (Daytime + Window Glare ONLY!)
+    this._daytimeSunObjects = []; // Sun shafts & floor sunlit patches (hidden on Night variants!)
 
     this._buildLighting();
     this._buildSchoolGymShell();
@@ -80,15 +84,22 @@ export class CampusPracticeGym {
   }
 
   _buildLighting() {
-    this.scene.background = new THREE.Color(0x243040);
-    this.scene.fog = new THREE.Fog(0x243040, 40, 86);
+    this.scene.background = new THREE.Color(this.isNight ? 0x101827 : 0x243040);
+    this.scene.fog = new THREE.Fog(this.isNight ? 0x101827 : 0x243040, 40, 86);
 
-    // Comfortable, natural School Gym room brightness (NOT overexposed — glare comes from looking directly at lamps/windows!)
-    const hemi = new THREE.HemisphereLight(0xfff4dc, 0x342317, 0.72);
+    // Comfortable, natural School Gym room brightness (Day = warm afternoon bounce | Night = crisp overhead indoor gym)
+    const hemi = new THREE.HemisphereLight(
+      this.isNight ? 0xdbeafe : 0xfff4dc,
+      this.isNight ? 0x1e2533 : 0x342317,
+      this.isNight ? 0.64 : 0.72
+    );
     this.group.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xffdfab, 1.32);
-    key.position.set(-16.5, 11.2, 5.5);
+    const key = new THREE.DirectionalLight(
+      this.isNight ? 0xf0f7ff : 0xffdfab,
+      this.isNight ? 1.18 : 1.32
+    );
+    key.position.set(this.isNight ? 0 : -16.5, this.isNight ? 14.5 : 11.2, this.isNight ? 4.0 : 5.5);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.near = 2;
@@ -100,16 +111,18 @@ export class CampusPracticeGym {
     key.shadow.bias = -0.0005;
     this.group.add(key);
 
-    const fill = new THREE.DirectionalLight(0xc2dcf8, 0.34);
+    const fill = new THREE.DirectionalLight(0xc2dcf8, this.isNight ? 0.28 : 0.34);
     fill.position.set(14, 12, -8);
     this.group.add(fill);
 
-    // Minimal 4-fixture school gym ceiling fluorescent lamps (clean count, triggers stinging glare when looked directly at!)
-    const lampMat = new THREE.MeshBasicMaterial({ color: 0xfffef2 });
+    // Minimal 4-fixture school gym ceiling fluorescent lamps (glare enabled only on glare variants!)
+    const lampMat = new THREE.MeshBasicMaterial({ color: this.enableLampGlare ? 0xffffff : 0xe2e8f0 });
     const frameMat = createCelMaterial({ color: 0x334155, bands: 2 });
     [-5.5, 5.5].forEach((z) => {
       [-3.8, 3.8].forEach((x) => {
-        this.lightFixturePositions.push(new THREE.Vector3(x, 10.6, z));
+        if (this.enableLampGlare) {
+          this.lightFixturePositions.push(new THREE.Vector3(x, 10.6, z));
+        }
         const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.20, 0.56), frameMat);
         body.position.set(x, 10.74, z);
         const tube = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.40), lampMat);
@@ -162,13 +175,15 @@ export class CampusPracticeGym {
       this.group.add(beam);
     }
 
-    // High Sunlit Clerestory Windows on Left & Right Walls + Diagonal Afternoon Sun Shafts + Floor Light Patches!
-    const winMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
+    // High Clerestory Windows: Bright sunlit glass in Daytime vs Deep Night Navy Glass at Night!
+    const winMat = new THREE.MeshBasicMaterial({
+      color: this.isNight ? 0x0f1a2e : this.enableWindowGlare ? 0xfff8dc : 0xdce8f4,
+    });
     const mullionMat = createCelMaterial({ color: 0x334155, bands: 2 });
     const rayMat = new THREE.MeshBasicMaterial({
       color: 0xffebb8,
       transparent: true,
-      opacity: 0.055,
+      opacity: this.enableWindowGlare ? 0.055 : 0.025,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
@@ -176,7 +191,7 @@ export class CampusPracticeGym {
     const floorPatchMat = new THREE.MeshBasicMaterial({
       color: 0xffe8b0,
       transparent: true,
-      opacity: 0.055,
+      opacity: this.enableWindowGlare ? 0.055 : 0.025,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -191,9 +206,11 @@ export class CampusPracticeGym {
         midBar.position.set(side * 14.1, 7.65, z);
         this.group.add(win, sill, midBar);
 
-        // Strong sunlit glare emitter on the sun-facing left high clerestory windows (Daytime ONLY!)
-        if (side < 0) {
-          this.windowGlareSources.push(new THREE.Vector3(-14.0, 7.7, z));
+        // Daytime sun shafts & floor patches (completely omitted on Night School Gym variants!)
+        if (side < 0 && !this.isNight) {
+          if (this.enableWindowGlare) {
+            this.windowGlareSources.push(new THREE.Vector3(-14.0, 7.7, z));
+          }
 
           const ray = new THREE.Mesh(new THREE.PlaneGeometry(4.1, 17.2), rayMat);
           ray.position.set(-7.8, 4.0, z + 0.5);
@@ -202,7 +219,6 @@ export class CampusPracticeGym {
           this.group.add(ray);
           this._daytimeSunObjects.push(ray);
 
-          // Soft angled warm sunlight projection patch glowing across the dark hardwood floor!
           const patch = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 3.8), floorPatchMat);
           patch.rotation.x = -Math.PI / 2;
           patch.position.set(-2.6, 0.002, z + 0.6);

@@ -1207,9 +1207,10 @@ export class EnvironmentSystem {
 
     // 2. Direct Overhead Ceiling Lamp Glare (strongest when staring directly into school gym lamps!)
     if (allowLampGlare && camFwd.y > 0.16) {
-      const isSchoolGym = this.venueMeta.id === 'campus_practice_gym';
-      const dotThreshold = lp.glareEnabled ? 0.72 : isSchoolGym ? 0.78 : 0.85;
-      const capMax = lp.glareEnabled ? 0.68 : isSchoolGym ? 0.58 : 0.42;
+      const isSchoolGymGlare =
+        this.venueMeta.id === 'campus_practice_gym' || this.venueMeta.id === 'campus_gym_night_glare';
+      const dotThreshold = lp.glareEnabled ? 0.72 : isSchoolGymGlare ? 0.78 : 0.85;
+      const capMax = lp.glareEnabled ? 0.68 : isSchoolGymGlare ? 0.58 : 0.42;
       for (const pos of this.activeVenue.lightFixturePositions) {
         toSrc.subVectors(pos, camPos);
         const dist = toSrc.length();

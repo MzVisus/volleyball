@@ -597,12 +597,19 @@ function syncEnvironmentControlsUI() {
   const isSemi = meta.category === 'semi_indoor';
 
   const hasWindowSun = Boolean(meta.hasClerestoryWindows);
+  const hasLampGlare = Boolean(meta.hasDirectLampGlare);
   if (envLockBadge) {
     envLockBadge.textContent = isIndoor
       ? meta.id === 'anime_gym'
         ? '🏆 無窗零眩光館'
-        : hasWindowSun
-        ? '☀️ 白天高窗眩光'
+        : hasWindowSun && hasLampGlare
+        ? '☀️ 白天雙眩光'
+        : !hasWindowSun && hasLampGlare && meta.isNightVenue
+        ? '🌙 夜晚頂燈眩光'
+        : !hasWindowSun && !hasLampGlare
+        ? meta.isNightVenue
+          ? '🌌 夜晚零眩光'
+          : '☀️ 白天零眩光'
         : '🏠 室內無風雨'
       : isSemi
       ? '⛱️ 遮雨乾地・可調風速'
@@ -611,9 +618,15 @@ function syncEnvironmentControlsUI() {
   envIndoorLockMsg?.classList.toggle('hidden', !isIndoor);
   if (envIndoorLockMsg && isIndoor) {
     if (meta.id === 'anime_gym') {
-      envIndoorLockMsg.textContent = '🏆 全國大賽體育館：全室內無窗設計・高對比專業照明（完全無眩光干擾）';
-    } else if (hasWindowSun) {
-      envIndoorLockMsg.textContent = '🏫 學校室內體育館：白天抬頭看高球將觸發「高窗斜射眩光」與「頂燈直射光暈」（暫停選單切夜晚可關閉窗光）';
+      envIndoorLockMsg.textContent = '🏆 全國大賽體育館：全室內無窗設計・自然正常亮度（完全無眩光干擾）';
+    } else if (meta.id === 'campus_practice_gym') {
+      envIndoorLockMsg.textContent = '🏫 學校體育館（日・陽光＋燈炫）：白天高窗陽光與 4 盞頂燈皆會於抬頭直視時產生刺眼眩光';
+    } else if (meta.id === 'campus_gym_night_glare') {
+      envIndoorLockMsg.textContent = '🌙 學校體育館（夜・燈光眩光）：夜晚無窗外陽光，僅抬頭直視天花板頂燈時觸發刺眼眩光';
+    } else if (meta.id === 'campus_gym_day_clean') {
+      envIndoorLockMsg.textContent = '☀️ 學校體育館（日・無眩光）：白天柔和採光與自然照明，完全無眩光干擾';
+    } else if (meta.id === 'campus_gym_night_clean') {
+      envIndoorLockMsg.textContent = '🌌 學校體育館（夜・無眩光）：夜晚柔和室內照明，完全無眩光干擾';
     } else {
       envIndoorLockMsg.textContent = '🔒 室內場不受天氣與風速影響（抬頭直視頂燈具微幅光暈效果）';
     }
@@ -622,7 +635,7 @@ function syncEnvironmentControlsUI() {
 
   todBtns.forEach((b) => {
     b.classList.toggle('active', b.dataset.tod === selectedTod);
-    b.disabled = isIndoor && !hasWindowSun;
+    b.disabled = isIndoor;
   });
   weatherBtns.forEach((b) => {
     b.classList.toggle('active', b.dataset.weather === selectedWeather);
@@ -635,7 +648,7 @@ function syncEnvironmentControlsUI() {
 
   if (optPauseTod) {
     optPauseTod.value = selectedTod;
-    optPauseTod.disabled = isIndoor && !hasWindowSun;
+    optPauseTod.disabled = isIndoor;
   }
   if (optPauseWeather) {
     optPauseWeather.value = selectedWeather;
