@@ -33,6 +33,7 @@ export const VENUE_CATEGORIES = [
       'anime_gym',
       'campus_practice_gym',
       'campus_gym_night_glare',
+      'campus_gym_dim',
       'campus_gym_day_clean',
       'campus_gym_night_clean',
       'royal_castle',
@@ -114,7 +115,7 @@ export const VENUE_REGISTRY = {
   },
   campus_gym_night_glare: {
     id: 'campus_gym_night_glare',
-    name: '學校體育館（夜・燈光眩光）',
+    name: '夜晚學校體育館（有眩光）',
     subtitle: '夜晚暗窗・抬頭直視頂燈刺眼眩光',
     emoji: '🌙',
     category: 'indoor',
@@ -128,10 +129,35 @@ export const VENUE_REGISTRY = {
     factory: (scene) =>
       new CampusPracticeGym(scene, {
         id: 'campus_gym_night_glare',
-        displayName: '學校體育館（夜・燈光眩光）',
+        displayName: '夜晚學校體育館（有眩光）',
         isNight: true,
+        isDim: false,
         enableWindowGlare: false,
         enableLampGlare: true,
+      }),
+  },
+  campus_gym_dim: {
+    id: 'campus_gym_dim',
+    name: '昏暗的學校體育館',
+    subtitle: '老舊微暗黃燈・深沉夜間練球氛圍',
+    emoji: '🕯️',
+    category: 'indoor',
+    hasArtificialLighting: true,
+    hasClerestoryWindows: false,
+    hasDirectLampGlare: false,
+    allowRandomGlare: false,
+    isNightVenue: true,
+    isDimVenue: true,
+    surfaceType: 'hardwood',
+    surfaceBounceMult: 1.0,
+    factory: (scene) =>
+      new CampusPracticeGym(scene, {
+        id: 'campus_gym_dim',
+        displayName: '昏暗的學校體育館',
+        isNight: true,
+        isDim: true,
+        enableWindowGlare: false,
+        enableLampGlare: false,
       }),
   },
   campus_gym_day_clean: {

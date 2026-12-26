@@ -62,6 +62,7 @@ export class CampusPracticeGym {
     this.id = options.id || 'campus_practice_gym';
     this.displayName = options.displayName || '學校體育館（日・陽光＋燈炫）';
     this.isNight = Boolean(options.isNight);
+    this.isDim = Boolean(options.isDim);
     this.enableWindowGlare = options.enableWindowGlare !== false && !this.isNight;
     this.enableLampGlare = options.enableLampGlare !== false;
 
@@ -84,20 +85,21 @@ export class CampusPracticeGym {
   }
 
   _buildLighting() {
-    this.scene.background = new THREE.Color(this.isNight ? 0x101827 : 0x243040);
-    this.scene.fog = new THREE.Fog(this.isNight ? 0x101827 : 0x243040, 40, 86);
+    const bgHex = this.isDim ? 0x080d17 : this.isNight ? 0x101827 : 0x243040;
+    this.scene.background = new THREE.Color(bgHex);
+    this.scene.fog = new THREE.Fog(bgHex, 36, 82);
 
-    // Comfortable, natural School Gym room brightness (Day = warm afternoon bounce | Night = crisp overhead indoor gym)
+    // Comfortable, natural School Gym brightness (Day = warm afternoon | Night = crisp overhead | Dim = moody old dark gym!)
     const hemi = new THREE.HemisphereLight(
-      this.isNight ? 0xdbeafe : 0xfff4dc,
-      this.isNight ? 0x1e2533 : 0x342317,
-      this.isNight ? 0.64 : 0.72
+      this.isDim ? 0x9db4cc : this.isNight ? 0xdbeafe : 0xfff4dc,
+      this.isDim ? 0x0e131d : this.isNight ? 0x1e2533 : 0x342317,
+      this.isDim ? 0.34 : this.isNight ? 0.64 : 0.72
     );
     this.group.add(hemi);
 
     const key = new THREE.DirectionalLight(
-      this.isNight ? 0xf0f7ff : 0xffdfab,
-      this.isNight ? 1.18 : 1.32
+      this.isDim ? 0xffe4ad : this.isNight ? 0xf0f7ff : 0xffdfab,
+      this.isDim ? 0.68 : this.isNight ? 1.18 : 1.32
     );
     key.position.set(this.isNight ? 0 : -16.5, this.isNight ? 14.5 : 11.2, this.isNight ? 4.0 : 5.5);
     key.castShadow = true;
@@ -111,12 +113,16 @@ export class CampusPracticeGym {
     key.shadow.bias = -0.0005;
     this.group.add(key);
 
-    const fill = new THREE.DirectionalLight(0xc2dcf8, this.isNight ? 0.28 : 0.34);
+    const fill = new THREE.DirectionalLight(
+      this.isDim ? 0x64748b : 0xc2dcf8,
+      this.isDim ? 0.14 : this.isNight ? 0.28 : 0.34
+    );
     fill.position.set(14, 12, -8);
     this.group.add(fill);
 
-    // Minimal 4-fixture school gym ceiling fluorescent lamps (glare enabled only on glare variants!)
-    const lampMat = new THREE.MeshBasicMaterial({ color: this.enableLampGlare ? 0xffffff : 0xe2e8f0 });
+    // Minimal 4-fixture school gym ceiling fluorescent lamps (dim aging yellow on dim gym, bright crisp on glare gym!)
+    const lampColor = this.isDim ? 0xc2b280 : this.enableLampGlare ? 0xffffff : 0xe2e8f0;
+    const lampMat = new THREE.MeshBasicMaterial({ color: lampColor });
     const frameMat = createCelMaterial({ color: 0x334155, bands: 2 });
     [-5.5, 5.5].forEach((z) => {
       [-3.8, 3.8].forEach((x) => {

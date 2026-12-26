@@ -602,6 +602,8 @@ function syncEnvironmentControlsUI() {
     envLockBadge.textContent = isIndoor
       ? meta.id === 'anime_gym'
         ? '🏆 無窗零眩光館'
+        : meta.id === 'campus_gym_dim'
+        ? '🕯️ 昏暗微光老館'
         : hasWindowSun && hasLampGlare
         ? '☀️ 白天雙眩光'
         : !hasWindowSun && hasLampGlare && meta.isNightVenue
@@ -622,7 +624,9 @@ function syncEnvironmentControlsUI() {
     } else if (meta.id === 'campus_practice_gym') {
       envIndoorLockMsg.textContent = '🏫 學校體育館（日・陽光＋燈炫）：白天高窗陽光與 4 盞頂燈皆會於抬頭直視時產生刺眼眩光';
     } else if (meta.id === 'campus_gym_night_glare') {
-      envIndoorLockMsg.textContent = '🌙 學校體育館（夜・燈光眩光）：夜晚無窗外陽光，僅抬頭直視天花板頂燈時觸發刺眼眩光';
+      envIndoorLockMsg.textContent = '🌙 夜晚學校體育館（有眩光）：夜晚暗窗，抬頭直視天花板 4 盞頂燈時會觸發刺眼眩光';
+    } else if (meta.id === 'campus_gym_dim') {
+      envIndoorLockMsg.textContent = '🕯️ 昏暗的學校體育館：偏暗老舊暖黃燈光氛圍，考驗昏暗環境下的視球反應';
     } else if (meta.id === 'campus_gym_day_clean') {
       envIndoorLockMsg.textContent = '☀️ 學校體育館（日・無眩光）：白天柔和採光與自然照明，完全無眩光干擾';
     } else if (meta.id === 'campus_gym_night_clean') {

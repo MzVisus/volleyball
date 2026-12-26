@@ -1088,11 +1088,14 @@ export class EnvironmentSystem {
       this.venueMeta.category !== 'indoor' && !this.isEffectiveNight() && this.weather === 'partly_sunny';
     const cloudyCut =
       this.venueMeta.category !== 'indoor' && this.weather !== 'sunny' && this.weather !== 'partly_sunny' ? -0.04 : 0;
+    const isDimVenue = Boolean(this.venueMeta?.isDimVenue);
     return {
-      exposure: THREE.MathUtils.clamp(lp.exposure + (isClearSunny ? 0.02 : isSoftPartly ? -0.01 : 0) + cloudyCut, 0.95, 1.05),
+      exposure: isDimVenue
+        ? 0.86
+        : THREE.MathUtils.clamp(lp.exposure + (isClearSunny ? 0.02 : isSoftPartly ? -0.01 : 0) + cloudyCut, 0.95, 1.05),
       bloomStrength: THREE.MathUtils.clamp(lp.bloomStrength, 0.20, 0.35),
       bloomThreshold: THREE.MathUtils.clamp(lp.bloomThreshold, 0.85, 0.95),
-      dimVignette: lp.dimVignette,
+      dimVignette: isDimVenue ? Math.max(0.36, lp.dimVignette) : lp.dimVignette,
       glareEnabled: lp.glareEnabled,
     };
   }
