@@ -517,8 +517,11 @@
             <span class="cta-sub">開始 3v3 正式比賽（15分制・14:14 Deuce）</span>
           </button>
           <div class="secondary-cta-row">
+            <button type="button" id="btn-open-upgrade-title" class="btn-anime-upgrade">
+              ⚡ 能力配點 <span id="title-upgrade-pts-badge" class="upgrade-pts-badge hidden">+0</span>
+            </button>
             <button id="btn-play-practice" class="btn-anime-sec">🏐 自由訓練場</button>
-            <button type="button" id="btn-toggle-guide" class="btn-anime-sec">📖 操作指南</button>
+            <button type="button" id="btn-toggle-guide" class="btn-anime-sec">📖 指南</button>
           </div>
         </div>
 
@@ -682,6 +685,15 @@
         </div>
       </div>
 
+      <!-- Post-Stage Training Upgrade Callout Banner (Shown on Story Stage Clear / Available Points!) -->
+      <div id="result-upgrade-callout" class="result-upgrade-callout hidden">
+        <div class="res-upg-left">
+          <span class="res-upg-kicker">🔥 TRAINING UPGRADE • 能力強化</span>
+          <strong id="res-upg-msg">破關獲得 +1 點能力點數！</strong>
+        </div>
+        <button type="button" id="btn-result-open-upgrade" class="btn-res-upgrade">⚡ 立即配點</button>
+      </div>
+
       <div class="result-actions">
         <button id="btn-story-next" class="btn-anime-story small-cta hidden">▶ 進入下一小節（NEXT STAGE）</button>
         <button id="btn-rematch" class="btn-anime-start small-cta">🔥 再來一局（REMATCH）</button>
@@ -703,6 +715,9 @@
         </div>
         <div class="story-header-meta">
           <div class="story-progress-pill" id="story-progress-pill">通關進度：0 / 11</div>
+          <button type="button" id="btn-open-upgrade-story" class="story-upgrade-pill">
+            ⚡ 能力配點 <span id="story-upgrade-pts-badge" class="upgrade-pts-badge hidden">+0</span>
+          </button>
           <div class="story-title-chip hidden" id="story-select-title-chip">🏆 永遠的猴哥</div>
         </div>
       </header>
@@ -812,6 +827,39 @@
       <p id="epilogue-body" class="epilogue-body"></p>
       <div id="epilogue-unlock-badge" class="epilogue-unlock-badge">🏆 稱號解鎖：【永遠的猴哥】</div>
       <button type="button" id="epilogue-btn-continue" class="btn-anime-story small-cta">✨ 收下青春回憶並結算</button>
+    </div>
+  </div>
+
+  <!-- ==================== 8. ANIME 3D ATTRIBUTE UPGRADE MODAL (ATTACK / DEFENSE / JUMP) ==================== -->
+  <div id="upgrade-modal-overlay" class="hidden" role="dialog" aria-label="主角能力配點">
+    <div class="upgrade-modal-card">
+      <div class="upgrade-modal-header">
+        <div class="upgrade-hero-mini">
+          <canvas id="upgrade-portrait-canvas" width="120" height="120"></canvas>
+          <div>
+            <div class="upgrade-kicker">TRAINING UPGRADE • KINETIC ENERGY CURVE</div>
+            <h2 class="upgrade-title">主角三維能力配點</h2>
+          </div>
+        </div>
+        <div class="upgrade-pts-counter">
+          <span class="upg-pts-label">剩餘可用點數</span>
+          <strong id="upgrade-avail-pts">0</strong>
+        </div>
+      </div>
+
+      <div class="upgrade-curve-note">
+        <span>⚡ 物理動能成長曲線（<code>E = ½mv²</code>，<code>((Lv-1)/9)^0.55</code>）：初期每格爆發成長顯著，越逼近 Lv.10 單格邊際增幅越小！懸停 <b>＋</b> 按鈕可即時預覽下一格數值。</span>
+      </div>
+
+      <div id="upgrade-stats-list" class="upgrade-stats-list"></div>
+
+      <div class="upgrade-modal-footer">
+        <button type="button" id="btn-upgrade-reset" class="btn-upgrade-reset">↺ 重置配點（Reset Points）</button>
+        <div class="upgrade-footer-right">
+          <span id="upgrade-power-rating" class="upgrade-power-pill">綜合戰力：30</span>
+          <button type="button" id="btn-upgrade-close" class="btn-anime-start small-cta">✔ 完成返回</button>
+        </div>
+      </div>
     </div>
   </div>
 

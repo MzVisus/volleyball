@@ -603,6 +603,55 @@ export class AudioEngine {
     src.stop(startTime + dur + 0.02);
   }
 
+  // Crisp Anime Attribute Upgrade Chime (ascending crystal-energy arpeggio; triumphant chord on Lv.10 MAX!)
+  playUpgradeChime(newLevel = 3) {
+    this.init();
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const isMax = newLevel >= 10;
+    const basePitch = 520 + Math.min(10, Math.max(1, newLevel)) * 46;
+    const notes = isMax
+      ? [basePitch, basePitch * 1.25, basePitch * 1.5, basePitch * 2.0]
+      : [basePitch, basePitch * 1.26, basePitch * 1.5];
+
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.055;
+      const dur = isMax ? 0.34 : 0.22;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = idx === notes.length - 1 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.025, start + dur);
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(isMax ? 0.28 : 0.22, start + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+      osc.connect(g);
+      this._connectSfx(g, 0.35);
+      osc.start(start);
+      osc.stop(start + dur + 0.03);
+    });
+  }
+
+  // Subtle descending chime when resetting allocated attribute points
+  playResetChime() {
+    this.init();
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    [660, 480].forEach((freq, idx) => {
+      const start = now + idx * 0.06;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      g.gain.setValueAtTime(0.16, start);
+      g.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+      osc.connect(g);
+      this._connectSfx(g, 0.25);
+      osc.start(start);
+      osc.stop(start + 0.18);
+    });
+  }
+
   // ==================== COURT & FOOTWORK SOUNDS ====================
   // Speed-scaled Hardwood Floor Bounce / Thunderous Spike Floor-Slam ("咚啪！！！")
   playBounce(impactSpeed = 8.0, isHeavySlam = false) {

@@ -20,6 +20,7 @@ import { GameFlowManager, FLOW_STATE } from './GameFlowManager.js';
 import { drawHeroPortrait, drawAnimeCutIn, EXPRESSION_META } from './AnimePortraitRenderer.js';
 import { StoryDialogueUI } from './StoryDialogueUI.js';
 import { StoryProgressStore, getStageById, getNextStageId, STORY_TITLES } from './StoryData.js';
+import { HeroStatsManager } from './HeroStatsManager.js';
 
 export class VolleyballGame {
   constructor(container) {
@@ -161,6 +162,13 @@ export class VolleyballGame {
     this.mineTimer = 0;
     this.phaseTimer = 0;
     this.elapsed = 0;
+
+    // Protagonist 3D Attribute Allocation System (Attack / Defense / Jump — Nonlinear Kinetic-Energy Curve!)
+    this.heroStats = new HeroStatsManager();
+    this.player.applyHeroStats(this.heroStats.getEffectiveStats());
+    this.heroStats.onChange((snap) => {
+      this.player.applyHeroStats(snap.effective);
+    });
 
     // Charged Serve Toss State
     this.isChargingToss = false;
@@ -918,8 +926,9 @@ export class VolleyballGame {
     this.court.triggerCrowdCheer(1.6);
     this._enterMvpCamera(true);
 
-    // Persist permanent cut_spin_mastery skill & unlock 1.7!
+    // Persist permanent cut_spin_mastery skill, award Story Training Points, & unlock 1.7!
     this.storyProgress.markStageCleared(this.storyStage.id);
+    const earnedStatPoints = this.heroStats.awardStageClear(this.storyStage.id);
     if (this.onStoryProgressChange) this.onStoryProgressChange();
 
     await new Promise((r) => setTimeout(r, 650));
@@ -946,6 +955,8 @@ export class VolleyballGame {
     summary.storyCleared = true;
     summary.skillUnlocked = '切球旋轉弧度 +15%・球速永久 +15%';
     summary.nextStageId = getNextStageId(this.storyStage.id);
+    summary.earnedStatPoints = earnedStatPoints;
+    summary.availableStatPoints = this.heroStats.getAvailablePoints();
     if (this.onMatchOver) this.onMatchOver(summary);
   }
 
@@ -979,8 +990,9 @@ export class VolleyballGame {
     this.audio.playEndMatchWhistle();
     this._enterMvpCamera(false);
 
-    // Scripted progression battles ALWAYS clear & unlock the next stage (zero softlock!)
+    // Scripted progression battles ALWAYS clear, award Training Points, & unlock the next stage (zero softlock!)
     this.storyProgress.markStageCleared(stage.id);
+    const earnedStatPoints = this.heroStats.awardStageClear(stage.id);
     if (this.onStoryProgressChange) this.onStoryProgressChange();
 
     await new Promise((r) => setTimeout(r, 800));
@@ -1003,6 +1015,8 @@ export class VolleyballGame {
     summary.storyCleared = true;
     summary.scriptedProgression = true;
     summary.nextStageId = getNextStageId(stage.id);
+    summary.earnedStatPoints = earnedStatPoints;
+    summary.availableStatPoints = this.heroStats.getAvailablePoints();
     if (this.onMatchOver) this.onMatchOver(summary);
   }
 
@@ -1119,6 +1133,7 @@ export class VolleyballGame {
 
     // Phase 6: Sunset Ward Epilogue Narration & Memory Montage + Unlock 「永遠的猴哥」!
     this.storyProgress.markStageCleared(stageId);
+    const earnedStatPoints = this.heroStats.awardStageClear(stageId);
     this._renderHeroPortrait();
     if (this.onStoryProgressChange) this.onStoryProgressChange();
 
@@ -1161,6 +1176,8 @@ export class VolleyballGame {
     summary.storyCleared = true;
     summary.nextStageId = null;
     summary.unlockedTitle = titleName;
+    summary.earnedStatPoints = earnedStatPoints;
+    summary.availableStatPoints = this.heroStats.getAvailablePoints();
     if (this.onMatchOver) this.onMatchOver(summary);
   }
 
@@ -1175,8 +1192,10 @@ export class VolleyballGame {
 
     this.storyCutsceneActive = true;
     let lines;
+    let earnedStatPoints = 0;
     if (stageCleared) {
       this.storyProgress.markStageCleared(stage.id);
+      earnedStatPoints = this.heroStats.awardStageClear(stage.id);
       if (this.onStoryProgressChange) this.onStoryProgressChange();
       lines = stage.victoryDialogue || [];
     } else if (playerWon && !metPersonalGoal) {
@@ -1207,10 +1226,28 @@ export class VolleyballGame {
     summary.personalPoints = this.storyState.personalPoints;
     summary.personalScoreGoal = personalGoal;
     summary.nextStageId = stageCleared ? getNextStageId(stage.id) : null;
+    summary.earnedStatPoints = earnedStatPoints;
+    summary.availableStatPoints = this.heroStats.getAvailablePoints();
     if (this.onMatchOver) this.onMatchOver(summary);
   }
 
   // === Public API for Menus & GameFlowManager ===
+  upgradeHeroStat(statKey) {
+    const res = this.heroStats.upgradeStat(statKey);
+    if (res.ok) {
+      this.audio.playUpgradeChime(res.newLevel);
+    }
+    return res;
+  }
+
+  resetHeroStatPoints() {
+    const ok = this.heroStats.resetPoints();
+    if (ok) {
+      this.audio.playResetChime();
+    }
+    return ok;
+  }
+
   startMatch() {
     this._resetStoryRuntime();
     if (this._savedFreeplayVenue && this.court.venueId !== this._savedFreeplayVenue) {
@@ -2055,12 +2092,14 @@ export class VolleyballGame {
     const storyPowerMult = this.mode === 'story' ? this.storyState.spikePowerMult : 1.0;
     const cutSpinMult = this.mode === 'story' ? this.storyState.cutSpinMult : 1.0;
     const fatigue = this.player.getFatigueMetrics();
+    const atkStat = this.heroStats.getEffectiveStats().attack;
 
     const rawSideSpin = spin.sideSpin + wristDir * 22;
     const rawTopSpin = spin.topSpin + (wristDown ? 22 : 0);
     const isCutShot = Math.abs(rawSideSpin) >= 10 || rawTopSpin >= 14 || wristDir !== 0 || wristDown;
     const cutSpeedBonus = isCutShot && cutSpinMult > 1.0 ? cutSpinMult : 1.0;
 
+    // Attack Stat (Lv.1=18.0m/s -> Lv.10=24.0m/s nonlinear curve) scales spike launch velocity & Magnus spin peak!
     const desiredSpeed =
       (isBackRowSpike ? 14.4 : 13.6) *
       timing.multiplier *
@@ -2068,8 +2107,9 @@ export class VolleyballGame {
       approachSpeedBoost *
       storyPowerMult *
       cutSpeedBonus *
+      atkStat.speedMult *
       fatigue.spikePowerMult;
-    const flightTime = THREE.MathUtils.clamp(horizDist / desiredSpeed, isBackRowSpike ? 0.50 : 0.43, isBackRowSpike ? 1.08 : 0.96);
+    const flightTime = THREE.MathUtils.clamp(horizDist / desiredSpeed, isBackRowSpike ? 0.44 : 0.38, isBackRowSpike ? 1.08 : 0.96);
     const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
     if (isBackRowSpike) {
       vel.y = Math.max(vel.y, 2.35);
@@ -2079,8 +2119,8 @@ export class VolleyballGame {
     const localRight = new THREE.Vector3().crossVectors(horizFwd, new THREE.Vector3(0, 1, 0)).normalize();
     const spinBoost = timing.grade === 'perfect' ? 1.38 : timing.grade === 'good' ? 1.05 : 0.6;
 
-    const totalSideSpin = rawSideSpin * cutSpinMult;
-    const totalTopSpin = rawTopSpin * cutSpinMult;
+    const totalSideSpin = rawSideSpin * cutSpinMult * atkStat.spinMult;
+    const totalTopSpin = rawTopSpin * cutSpinMult * atkStat.spinMult;
 
     // Pre-aim opposite to dramatic side-curve & lift slightly for steep late-breaking topspin drop so lasers land IN!
     vel.addScaledVector(localRight, -totalSideSpin * 0.125);
@@ -2273,20 +2313,21 @@ export class VolleyballGame {
       omega = localRight.clone().multiplyScalar(isDownRoll ? -24 : 12);
       label = isDownRoll ? '⬇ 往下搓短發球' : '⬆ 往上搓高吊發球';
     } else {
-      // Swapped pro Jump-Serve rocket speed (~115-130 km/h on charged Left-Click Jump Serve!)
+      // Swapped pro Jump-Serve rocket speed scaled by Attack Stat (18.0 -> 24.0 m/s nonlinear curve)!
+      const atkStat = this.heroStats.getEffectiveStats().attack;
       const leftTossSpeedMult = this.lastTossWasLeftClick ? 1.15 : 0.92;
       const baseServeSpeed = isJumpServe ? 14.8 : 13.0;
       const horizDist = Math.hypot(targetX - this.ball.pos.x, targetZ - this.ball.pos.z);
       const storyServeMult = this.mode === 'story' ? THREE.MathUtils.clamp(this.storyState.spikePowerMult, 0.9, 1.15) : 1.0;
       const desiredServeSpeed = THREE.MathUtils.clamp(
-        baseServeSpeed * timing.multiplier * chargeBonus * leftTossSpeedMult * moveSpeedBoost * storyServeMult,
+        baseServeSpeed * timing.multiplier * chargeBonus * leftTossSpeedMult * moveSpeedBoost * storyServeMult * atkStat.speedMult,
         11.0,
-        25.2
+        27.5
       );
-      flightTime = THREE.MathUtils.clamp(horizDist / desiredServeSpeed, 0.52, 1.38);
+      flightTime = THREE.MathUtils.clamp(horizDist / desiredServeSpeed, 0.48, 1.38);
       const horizDir = new THREE.Vector3(targetX - this.ball.pos.x, 0, targetZ - this.ball.pos.z).normalize();
       const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
-      const spinBoost = (timing.grade === 'perfect' ? 1.32 : 1.04) * chargeBonus;
+      const spinBoost = (timing.grade === 'perfect' ? 1.32 : 1.04) * chargeBonus * atkStat.spinMult;
       const baseTopSpin = Math.max(isJumpServe ? 20 : 12, spin.topSpin);
       omega = new THREE.Vector3(0, -spin.sideSpin * spinBoost, 0).addScaledVector(
         localRight,
@@ -2482,8 +2523,9 @@ export class VolleyballGame {
     ) {
       return;
     }
+    const defStat = this.heroStats.getEffectiveStats().defense;
     const horizDist = Math.hypot(this.ball.pos.x - this.player.pos.x, this.ball.pos.z - this.player.pos.z);
-    if (horizDist <= PLAYER.DIVE_REACH && this.ball.pos.y <= 1.95) {
+    if (horizDist <= PLAYER.DIVE_REACH + defStat.diveReachBonusM && this.ball.pos.y <= 1.95) {
       this.player.diveCatchActive = false;
       this._executePlayerReceive('dive');
     }
@@ -2660,12 +2702,13 @@ export class VolleyballGame {
       }
     }
 
+    const defStat = this.heroStats.getEffectiveStats().defense;
     const lockAcc = this.reticle.receiveLockAccuracy;
     const pciBonus = lockAcc * PLAYER.RECEIVE_LATERAL_REACH;
     const crouchBonus = this.player.isCrouching && kind === 'underhand' ? PLAYER.RECEIVE_CROUCH_BONUS : 0;
     const effectiveReach =
       kind === 'dive'
-        ? PLAYER.DIVE_REACH + 0.25
+        ? PLAYER.DIVE_REACH + 0.25 + defStat.diveReachBonusM
         : kind === 'overhand'
         ? PLAYER.OVERHAND_REACH + pciBonus * 0.5
         : PLAYER.RECEIVE_BASE_REACH + crouchBonus + pciBonus;
@@ -2703,11 +2746,12 @@ export class VolleyballGame {
     const row = SHANK_RATES[rateKey];
     let shankProb = incomingType === 'float' ? row.float : row[speedTier];
 
-    // Modifiers: Timing, Low Stance, Miss zone & Low-Stamina Exhaustion (+24% max shank rate!)
+    // Modifiers: Timing, Low Stance, Defense Stat shank reduction, Miss zone & Low-Stamina Exhaustion!
     if (timing.grade === 'perfect') shankProb *= 0.55;
     else if (timing.grade === 'early' || timing.grade === 'late') shankProb *= 1.55;
     if (zone === 'miss' && kind !== 'dive') shankProb += 0.2;
     if (this.player.isCrouching && kind === 'underhand') shankProb *= 0.72;
+    if (kind === 'underhand') shankProb *= defStat.shankReductionMult;
     shankProb += fatigue.shankPenalty;
     shankProb = THREE.MathUtils.clamp(shankProb, 0.01, 0.90);
 
@@ -3786,6 +3830,12 @@ export class VolleyballGame {
     );
 
     const reticleCtx = this._computeReticleContext();
+    // Apply Defense Stat receive timing-ring tolerance bonus (up to +35%!) during Receive windows!
+    const defWindowBonus =
+      reticleCtx.mode === 'receive' ? this.heroStats.getEffectiveStats().defense.receiveWindowMult : 1.0;
+    this.reticle.setTimingWindowScale(
+      this._baseTimingWindowScale * fatigue.timingWindowMult * defWindowBonus
+    );
     this.reticle.update(dt, reticleCtx);
 
     // If player is holding Left-Click Semi-Circle Receive right on target as the ball physically arrives,

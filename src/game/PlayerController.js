@@ -52,6 +52,11 @@ export class PlayerController {
 
     // Story Mode dynamic speed multiplier (e.g., 0.86x rookie debuff -> 1.15x 考古題 buff!)
     this.speedMult = 1.0;
+    // Protagonist 3D Attribute Multipliers (from HeroStatsManager: Defense & Jump!)
+    this.statMoveMult = 1.0;
+    this.statDiveSpeedMult = 1.0;
+    this.statJumpVelMult = 1.0;
+    this.statJumpStaminaMult = 1.0;
     // Outdoor wet-court surface slipperiness (0 = dry crisp grip, 1 = subtle wet stopping slide!)
     this.wetSlipFactor = 0.0;
 
@@ -404,6 +409,14 @@ export class PlayerController {
     }
   }
 
+  applyHeroStats(effectiveStats) {
+    if (!effectiveStats) return;
+    this.statMoveMult = effectiveStats.defense?.moveSpeedMult ?? 1.0;
+    this.statDiveSpeedMult = effectiveStats.defense?.diveSpeedMult ?? 1.0;
+    this.statJumpVelMult = effectiveStats.jump?.jumpVelMult ?? 1.0;
+    this.statJumpStaminaMult = effectiveStats.jump?.jumpStaminaMult ?? 1.0;
+  }
+
   consumeStamina(amount) {
     if (!amount || amount <= 0) return;
     this.stamina = Math.max(0, this.stamina - amount);
@@ -456,10 +469,12 @@ export class PlayerController {
     const approachRatio = THREE.MathUtils.clamp(horizSpeed / PLAYER.SPRINT_SPEED, 0, 1);
     this.jumpApproachRatio = approachRatio;
 
-    // Deduct Jump Stamina (-10) & apply low-stamina jump height penalty (down to 65% height!)
-    this.consumeStamina(PLAYER.JUMP_STAMINA_COST);
+    // Deduct Jump Stamina (-10, reduced by Jump stat!) & apply Jump stat + low-stamina fatigue multipliers!
+    this.consumeStamina(PLAYER.JUMP_STAMINA_COST * this.statJumpStaminaMult);
     this.vel.y =
-      (PLAYER.JUMP_VEL_BASE + approachRatio * PLAYER.JUMP_VEL_APPROACH_BONUS) * fatigue.jumpVelMult;
+      (PLAYER.JUMP_VEL_BASE + approachRatio * PLAYER.JUMP_VEL_APPROACH_BONUS) *
+      this.statJumpVelMult *
+      fatigue.jumpVelMult;
     this.isGrounded = false;
     this.jumpPeakY = 0;
     this.isBlocking = false;
@@ -487,9 +502,9 @@ export class PlayerController {
 
     if (this.isGrounded) {
       const fatigue = this.getFatigueMetrics();
-      this.consumeStamina(PLAYER.JUMP_STAMINA_COST);
-      this.vel.y = PLAYER.BLOCK_JUMP_VEL * fatigue.jumpVelMult;
-      if (this.pos.z > 1.15) this.vel.z = -3.0 * fatigue.speedMult;
+      this.consumeStamina(PLAYER.JUMP_STAMINA_COST * this.statJumpStaminaMult);
+      this.vel.y = PLAYER.BLOCK_JUMP_VEL * this.statJumpVelMult * fatigue.jumpVelMult;
+      if (this.pos.z > 1.15) this.vel.z = -3.0 * fatigue.speedMult * this.statMoveMult;
       this.isGrounded = false;
       this.jumpPeakY = 0;
       this.isHoldingReceive = false;
@@ -621,14 +636,14 @@ export class PlayerController {
     }
 
     const fatigue = this.getFatigueMetrics();
-    const totalSpeedMult = this.speedMult * fatigue.speedMult;
+    const totalSpeedMult = this.speedMult * this.statMoveMult * fatigue.speedMult;
 
     if (this.isDiving) {
       this.diveTimer -= dt;
       this.runMomentum = 0;
       this.isSprinting = false;
       const frac = Math.max(0, this.diveTimer / PLAYER.DIVE_DURATION);
-      const speed = PLAYER.DIVE_SPEED * (0.35 + 0.65 * frac) * fatigue.speedMult;
+      const speed = PLAYER.DIVE_SPEED * (0.35 + 0.65 * frac) * this.statDiveSpeedMult * fatigue.speedMult;
       this.vel.x = this.diveDir.x * speed;
       this.vel.z = this.diveDir.z * speed;
       if (this.diveTimer <= 0) {

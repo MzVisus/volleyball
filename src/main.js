@@ -3,6 +3,7 @@ import { VENUE_CATEGORIES, VENUE_REGISTRY } from './game/CourtBuilder.js';
 import { FLOW_STATE } from './game/GameFlowManager.js';
 import { drawHeroPortrait } from './game/AnimePortraitRenderer.js';
 import { CHAPTER_1_STAGES, CHAPTER_1_ACTS, MAX_DIFFICULTY_STARS } from './game/StoryData.js';
+import { MAX_STAT_LEVEL } from './game/HeroStatsManager.js';
 import {
   ANIME_EYE_COLORS,
   ANIME_HAIR_COLORS,
@@ -34,7 +35,23 @@ const btnStoryUnlockAll = document.getElementById('btn-story-unlock-all');
 const btnStoryResetProgress = document.getElementById('btn-story-reset-progress');
 const btnStoryNext = document.getElementById('btn-story-next');
 const btnResultStoryMenu = document.getElementById('btn-result-story-menu');
+const btnOpenUpgradeTitle = document.getElementById('btn-open-upgrade-title');
+const titleUpgradePtsBadge = document.getElementById('title-upgrade-pts-badge');
+const btnOpenUpgradeStory = document.getElementById('btn-open-upgrade-story');
+const storyUpgradePtsBadge = document.getElementById('story-upgrade-pts-badge');
+const resultUpgradeCallout = document.getElementById('result-upgrade-callout');
+const resUpgMsg = document.getElementById('res-upg-msg');
+const btnResultOpenUpgrade = document.getElementById('btn-result-open-upgrade');
+const upgradeModalOverlay = document.getElementById('upgrade-modal-overlay');
+const upgradePortraitCanvas = document.getElementById('upgrade-portrait-canvas');
+const upgradeAvailPtsEl = document.getElementById('upgrade-avail-pts');
+const upgradeStatsListEl = document.getElementById('upgrade-stats-list');
+const upgradePowerRatingEl = document.getElementById('upgrade-power-rating');
+const btnUpgradeReset = document.getElementById('btn-upgrade-reset');
+const btnUpgradeClose = document.getElementById('btn-upgrade-close');
 let lastMatchSummary = null;
+let lastUpgradedStatKey = null;
+let hoveredUpgradeStatKey = null;
 
 // === Title & Hero Customizer Controls ===
 const heroMaleBtn = document.getElementById('hero-male');
@@ -417,6 +434,19 @@ function renderMatchResult(summary) {
     btnRematch.textContent = isStory ? '↻ 重新挑戰本小節（RETRY STAGE）' : '🔥 再來一局（REMATCH）';
   }
 
+  // Post-Stage TRAINING UPGRADE Notification Banner
+  if (resultUpgradeCallout && resUpgMsg) {
+    const earned = summary.earnedStatPoints || 0;
+    const avail = game.heroStats.getAvailablePoints();
+    const showUpgradeCallout = earned > 0 || (isStory && won && avail > 0);
+    resultUpgradeCallout.classList.toggle('hidden', !showUpgradeCallout);
+    if (earned > 0) {
+      resUpgMsg.textContent = `破關獎勵獲得 +${earned} 點能力點數！（目前剩餘 ${avail} 點可強化）`;
+    } else if (avail > 0) {
+      resUpgMsg.textContent = `尚有 ${avail} 點能力點數尚未分配，立即強化主角三維！`;
+    }
+  }
+
   resRank.textContent = summary.rank || 'A';
 
   resScorePlayer.textContent = String(summary.playerScore ?? 0);
@@ -714,8 +744,226 @@ btnStoryUnlockAll?.addEventListener('click', () => {
 
 btnStoryResetProgress?.addEventListener('click', () => {
   game.storyProgress.resetProgress();
+  game.heroStats.resetAllProgress();
   renderStorySelectUI();
+  renderHeroUpgradeUI();
 });
+
+// ==================== 3.5. PROTAGONIST 3D ATTRIBUTE UPGRADE MODAL UI ====================
+const UPGRADE_STAT_META = [
+  {
+    key: 'attack',
+    icon: '🔥',
+    title: '攻擊',
+    en: 'ATTACK',
+    desc: '提升扣球／發球初速（18.0→24.0 m/s）與切球馬格努斯旋轉極限',
+  },
+  {
+    key: 'defense',
+    icon: '🛡️',
+    title: '防守',
+    en: 'DEFENSE',
+    desc: '提升地面移速（最高 +20%）、魚躍救球距離與低手接球光圈容錯（最高 +35%）',
+  },
+  {
+    key: 'jump',
+    icon: '🚀',
+    title: '跳躍',
+    en: 'JUMP',
+    desc: '提升起跳垂直初速與最高打點高度（1.95m→2.55m），並微幅節省起跳體力',
+  },
+];
+
+function formatCurrentStatReadout(key, eff) {
+  if (key === 'attack') {
+    const s = eff.attack;
+    return `基礎初速 <b>${s.baseSpeedMs.toFixed(1)} m/s</b> ｜ 切球旋轉極限 <b>${(s.spinMult * 100).toFixed(0)}%</b>`;
+  }
+  if (key === 'defense') {
+    const s = eff.defense;
+    return `移速 <b>+${s.moveBonusPct.toFixed(1)}%</b> ｜ 接球容錯 <b>+${s.receiveWindowBonusPct.toFixed(1)}%</b> ｜ 魚躍距離 <b>+${(s.diveReachBonusM * 100).toFixed(0)}cm</b>`;
+  }
+  const s = eff.jump;
+  return `最高打點 <b>${s.maxReachHeightM.toFixed(2)} m</b> ｜ 起跳體力減免 <b>-${s.jumpStaminaSavePct.toFixed(1)}%</b>`;
+}
+
+function syncUpgradeBadges() {
+  const avail = game.heroStats.getAvailablePoints();
+  [titleUpgradePtsBadge, storyUpgradePtsBadge].forEach((badge) => {
+    if (!badge) return;
+    badge.textContent = `+${avail}`;
+    badge.classList.toggle('hidden', avail <= 0);
+  });
+}
+
+function renderHeroUpgradeUI() {
+  syncUpgradeBadges();
+  const snap = game.heroStats.getSnapshot();
+
+  if (upgradePortraitCanvas) {
+    drawHeroPortrait(upgradePortraitCanvas, game.heroProfile, game.heroProfile.faceStyle || 'confident');
+  }
+  if (upgradeAvailPtsEl) {
+    upgradeAvailPtsEl.textContent = String(snap.availablePoints);
+  }
+  if (upgradePowerRatingEl) {
+    upgradePowerRatingEl.textContent = `綜合戰力：${snap.powerRating}`;
+  }
+  if (btnUpgradeReset) {
+    btnUpgradeReset.disabled = snap.spentPoints <= 0;
+  }
+  if (!upgradeStatsListEl) return;
+
+  upgradeStatsListEl.innerHTML = '';
+
+  UPGRADE_STAT_META.forEach((meta) => {
+    const lv = snap.levels[meta.key];
+    const isMax = lv >= MAX_STAT_LEVEL;
+    const canUpgrade = snap.availablePoints > 0 && !isMax;
+    const preview = game.heroStats.getNextLevelPreview(meta.key);
+    const isHovering = hoveredUpgradeStatKey === meta.key && !isMax;
+
+    const row = document.createElement('div');
+    row.className = `upgrade-stat-row${isHovering ? ' is-hovering' : ''}`;
+    row.dataset.statKey = meta.key;
+
+    let blocksHtml = '';
+    for (let i = 1; i <= MAX_STAT_LEVEL; i++) {
+      const lit = i <= lv;
+      const isPreviewBlock = isHovering && i === lv + 1;
+      const isJustUpgraded = lastUpgradedStatKey === meta.key && i === lv;
+      const cls = [
+        'energy-block',
+        lit ? 'is-lit' : '',
+        isPreviewBlock ? 'is-preview' : '',
+        isJustUpgraded ? 'just-upgraded' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      blocksHtml += `<div class="${cls}" title="Lv.${i}"></div>`;
+    }
+
+    const metricsHtml = `<span>${formatCurrentStatReadout(meta.key, snap.effective)}</span><span class="upg-marginal-tag">${isMax ? 'MAX 極限達成' : `下一格邊際 +${preview.curveDeltaPct.toFixed(1)}%`}</span>`;
+
+    row.innerHTML = `
+      <div class="upg-row-top">
+        <div class="upg-row-title">
+          <span>${meta.icon} ${meta.title}</span>
+          <span class="upg-row-sub">${meta.en}</span>
+        </div>
+        <span class="upg-lv-badge${isMax ? ' is-max' : ''}">${isMax ? 'Lv.10 MAX' : `Lv.${lv} / ${MAX_STAT_LEVEL}`}</span>
+      </div>
+      <div class="upg-bar-and-btn">
+        <div class="energy-blocks-track">${blocksHtml}</div>
+        <span class="upgrade-plus-wrap" title="${isMax ? '已達上限 Lv.10' : canUpgrade ? '消耗 1 點強化' : '可用點數不足（通關劇情關卡獲得）'}">
+          <button type="button" class="upgrade-plus-btn" data-stat="${meta.key}" ${canUpgrade ? '' : 'disabled'}>＋</button>
+        </span>
+      </div>
+      <div class="upg-row-metrics">${metricsHtml}</div>
+    `;
+
+    const plusWrap = row.querySelector('.upgrade-plus-wrap');
+    const plusBtn = row.querySelector('.upgrade-plus-btn');
+    const metricsEl = row.querySelector('.upg-row-metrics');
+    const blocks = row.querySelectorAll('.energy-block');
+
+    if (plusWrap && !isMax) {
+      const setPreviewVisual = (active) => {
+        row.classList.toggle('is-hovering', active);
+        const nextBlock = blocks[lv]; // 0-indexed -> block for lv+1
+        if (nextBlock) nextBlock.classList.toggle('is-preview', active);
+        if (metricsEl) {
+          metricsEl.classList.toggle('is-preview-mode', active);
+          metricsEl.innerHTML = active
+            ? `<span>✨ ${preview.headline}</span><span class="upg-marginal-tag is-diminishing">曲線邊際 +${preview.curveDeltaPct.toFixed(1)}%</span>`
+            : metricsHtml;
+        }
+      };
+
+      // Trigger hover preview on wrapper span so it works smoothly even when availablePoints === 0 (zero DOM rebuild flicker!)
+      plusWrap.addEventListener('mouseenter', () => {
+        hoveredUpgradeStatKey = meta.key;
+        setPreviewVisual(true);
+      });
+      plusWrap.addEventListener('mouseleave', () => {
+        if (hoveredUpgradeStatKey === meta.key) hoveredUpgradeStatKey = null;
+        setPreviewVisual(false);
+      });
+    }
+
+    if (plusBtn && !isMax) {
+      plusBtn.addEventListener('click', () => {
+        const res = game.upgradeHeroStat(meta.key);
+        if (res.ok) {
+          lastUpgradedStatKey = meta.key;
+          hoveredUpgradeStatKey = res.newLevel >= MAX_STAT_LEVEL ? null : meta.key;
+          renderHeroUpgradeUI();
+        }
+      });
+    }
+
+    // Preserve active hover preview right after clicking '+' continuously!
+    if (hoveredUpgradeStatKey === meta.key && !isMax) {
+      row.classList.add('is-hovering');
+      if (blocks[lv]) blocks[lv].classList.add('is-preview');
+      if (metricsEl) {
+        metricsEl.classList.add('is-preview-mode');
+        metricsEl.innerHTML = `<span>✨ ${preview.headline}</span><span class="upg-marginal-tag is-diminishing">曲線邊際 +${preview.curveDeltaPct.toFixed(1)}%</span>`;
+      }
+    }
+
+    upgradeStatsListEl.appendChild(row);
+  });
+}
+
+function openUpgradeModal() {
+  hoveredUpgradeStatKey = null;
+  lastUpgradedStatKey = null;
+  renderHeroUpgradeUI();
+  upgradeModalOverlay?.classList.remove('hidden');
+}
+
+function closeUpgradeModal() {
+  hoveredUpgradeStatKey = null;
+  lastUpgradedStatKey = null;
+  upgradeModalOverlay?.classList.add('hidden');
+}
+
+btnOpenUpgradeTitle?.addEventListener('click', () => {
+  blurActive();
+  openUpgradeModal();
+});
+btnOpenUpgradeStory?.addEventListener('click', () => {
+  blurActive();
+  openUpgradeModal();
+});
+btnResultOpenUpgrade?.addEventListener('click', () => {
+  blurActive();
+  openUpgradeModal();
+});
+btnUpgradeClose?.addEventListener('click', () => {
+  blurActive();
+  closeUpgradeModal();
+});
+btnUpgradeReset?.addEventListener('click', () => {
+  blurActive();
+  if (game.resetHeroStatPoints()) {
+    lastUpgradedStatKey = null;
+    hoveredUpgradeStatKey = null;
+    renderHeroUpgradeUI();
+  }
+});
+upgradeModalOverlay?.addEventListener('click', (e) => {
+  if (e.target === upgradeModalOverlay) closeUpgradeModal();
+});
+
+game.heroStats.onChange(() => {
+  syncUpgradeBadges();
+  if (upgradeModalOverlay && !upgradeModalOverlay.classList.contains('hidden')) {
+    renderHeroUpgradeUI();
+  }
+});
+syncUpgradeBadges();
 
 btnPlayMatch?.addEventListener('click', () => {
   blurActive();
