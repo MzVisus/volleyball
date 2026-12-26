@@ -9,6 +9,7 @@ import { AnimeColorGradeShader, createCelMaterial, addInvertedHullOutline } from
 import { audioManager } from './AudioEngine.js';
 import { BallPhysics } from './BallPhysics.js';
 import { CourtBuilder } from './CourtBuilder.js';
+import { EnvironmentSystem } from './EnvironmentSystem.js';
 import { FirstPersonRig } from './FirstPersonRig.js';
 import { ReticleSystem } from './ReticleSystem.js';
 import { PlayerController } from './PlayerController.js';
@@ -17,37 +18,43 @@ import { CharacterMesh } from './CharacterMesh.js';
 import { HERO_JERSEY_PRESETS } from './CharacterModelLibrary.js';
 import { GameFlowManager, FLOW_STATE } from './GameFlowManager.js';
 import { drawHeroPortrait, drawAnimeCutIn, EXPRESSION_META } from './AnimePortraitRenderer.js';
+import { StoryDialogueUI } from './StoryDialogueUI.js';
+import { StoryProgressStore, getStageById, getNextStageId, STORY_TITLES } from './StoryData.js';
 
 export class VolleyballGame {
   constructor(container) {
     this.container = container;
 
-    // Renderer
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // Renderer (logarithmicDepthBuffer: true eliminates distant mountain Z-fighting completely!)
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      logarithmicDepthBuffer: true,
+    });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.0;
     container.appendChild(this.renderer.domElement);
 
-    // Scene & Wide-Angle First-Person Camera (90° default FOV, ultra-close near plane 0.01 for FPS Arms!)
+    // Scene & Wide-Angle First-Person Camera (90° default FOV, near = 0.06 / far = 230 with logarithmicDepthBuffer!)
     this.scene = new THREE.Scene();
     this.baseFov = 90;
     this.fovPunch = 0;
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.01, 180);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.06, 230);
     this.camera.updateProjectionMatrix();
     this.scene.add(this.camera);
 
-    // Anime Post-Processing Pipeline: Render -> Subtle Sunlit Bloom -> High-Contrast Anime Color Grade -> Output
+    // Anime Post-Processing Pipeline: Render -> Restrained Highlight Bloom (only true lights/sun) -> Color Grade -> Output
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.28, // Subtle crisp anime highlight bloom
-      0.42, // Soft warm glow radius
-      0.86  // Only sunlit highlights, white court lines, high windows, trails & sparks bloom!
+      0.22, // Restrained bloom strength (0.20..0.35) so white balls/lines/snow/clouds never blow out!
+      0.36, // Compact halo radius
+      0.93  // High threshold (0.85..0.95) so only true bright lamps & sun bloom!
     );
     this.composer.addPass(this.bloomPass);
     this.colorGradePass = new ShaderPass(AnimeColorGradeShader);
@@ -57,11 +64,13 @@ export class VolleyballGame {
     // Subsystems (Global Singleton AudioManager!)
     this.audio = audioManager;
     this.court = new CourtBuilder(this.scene);
+    this.env = new EnvironmentSystem(this.scene);
     this.ball = new BallPhysics(this.scene, this.audio);
     this.reticle = new ReticleSystem();
     this.rig = new FirstPersonRig(this.camera);
     this.player = new PlayerController(this.camera, this.renderer.domElement, this.audio, this.reticle);
     this.ai = new AIController(this.scene, this.ball, this.audio);
+    this._syncVenueEnvironment(true);
 
     this.aimBeacon = this._createAimBeacon();
 
@@ -72,6 +81,15 @@ export class VolleyballGame {
 
     // Game Flow State Machine & Hero Customization Profile
     this.flow = new GameFlowManager();
+    this.storyProgress = new StoryProgressStore();
+    this.storyUI = new StoryDialogueUI(this.audio);
+    this.storyStage = null;
+    this.storyCutsceneActive = false;
+    this.timeScale = 1.0;
+    this.storyState = this._createEmptyStoryState();
+    this.onStoryProgressChange = null;
+    this._savedFreeplayVenue = 'anime_gym';
+
     this.mode = 'menu';
     this.practiceDrill = 'spike';
     this.phase = 'IDLE';
@@ -202,7 +220,19 @@ export class VolleyballGame {
       cutinKicker: document.getElementById('cutin-kicker'),
       cutinShout: document.getElementById('cutin-shout'),
       cutinSub: document.getElementById('cutin-sub'),
+      portraitTitleBadge: document.getElementById('portrait-title-badge'),
+      storyObjectiveBar: document.getElementById('story-objective-bar'),
+      storyObjectiveText: document.getElementById('story-objective-text'),
+      storyBuffBadge: document.getElementById('story-buff-badge'),
+      kneeStatusWrap: document.getElementById('knee-status-wrap'),
+      kneeFill: document.getElementById('knee-status-fill'),
+      kneePct: document.getElementById('knee-status-pct'),
+      kneePainVignette: document.getElementById('knee-pain-vignette'),
+      envStatusPill: document.getElementById('env-status-pill'),
+      lightingGlare: document.getElementById('lighting-glare-overlay'),
+      lightingDim: document.getElementById('lighting-dim-vignette'),
     };
+    this._updateEnvHud();
     this._renderHeroPortrait();
 
     this.toastTimer = 0;
@@ -425,6 +455,22 @@ export class VolleyballGame {
       this.rig.triggerExertion(0.65 + ratio * 0.35);
       this._showGrade('助跑起跳', `球速 +${bonusPct}%`, '#facc15');
     };
+    this.player.onJumpTriggered = (isBlock) => {
+      if (this.mode === 'story' && this.storyStage?.kneeMechanics?.enabled && !this.storyCutsceneActive) {
+        this._consumeKneeDurability(this.storyStage.kneeMechanics.jumpCost || 6, isBlock ? '起跳攔網' : '起跳');
+      }
+    };
+    this.player.onDiveTriggered = () => {
+      if (this.mode === 'story' && this.storyStage?.kneeMechanics?.enabled && !this.storyCutsceneActive) {
+        this._consumeKneeDurability(this.storyStage.kneeMechanics.diveCost || 9, '魚躍救球');
+      }
+    };
+    this.player.onHardStopTriggered = () => {
+      const stopCost = this.storyStage?.kneeMechanics?.stopCost || 0;
+      if (this.mode === 'story' && this.storyStage?.kneeMechanics?.enabled && stopCost > 0 && !this.storyCutsceneActive) {
+        this._consumeKneeDurability(stopCost, '急停變向');
+      }
+    };
     this.player.onKnockdown = (dur) => {
       this.audio.playCrowdGasp();
       this.triggerPortraitMood('sweat', 2.4);
@@ -441,7 +487,8 @@ export class VolleyballGame {
     };
     this.player.onHeroSwitchKey = (gender) => this.setHeroGender(gender);
     this.player.onLockChange = (locked) => {
-      if (!locked && this.flow.state === FLOW_STATE.PLAYING && this.phase !== 'MATCH_OVER') {
+      if (this.storyCutsceneActive) return;
+      if (!locked && this.flow.state === FLOW_STATE.PLAYING && this.phase !== 'MATCH_OVER' && this.phase !== 'STORY_CLIMAX') {
         this.paused = true;
         this.player.isGameActive = false;
         this.flow.toPaused();
@@ -456,11 +503,13 @@ export class VolleyballGame {
       }
     };
     this.player.onLockError = () => {
+      if (this.storyCutsceneActive) return;
       if (this.flow.state === FLOW_STATE.PLAYING && !this.paused && this.phase !== 'MATCH_OVER') {
         this._showToast('請再點一下畫面以鎖定滑鼠視角（按鍵已可直接操作）', '#38bdf8');
       }
     };
     this.player.onPauseEscape = () => {
+      if (this.storyCutsceneActive) return;
       if (this.flow.state === FLOW_STATE.PLAYING && !this.paused && this.phase !== 'MATCH_OVER') {
         this.paused = true;
         this.player.isGameActive = false;
@@ -524,8 +573,611 @@ export class VolleyballGame {
     };
   }
 
+  _createEmptyStoryState() {
+    return {
+      spikePowerMult: 1.0,
+      cutSpinMult: 1.0,
+      midEventTriggered: false,
+      personalPoints: 0,
+      personalGoalNotified: false,
+      spinPerfectCount: 0,
+      kneeDurability: 100,
+      kneeMax: 100,
+      kneeWarned: false,
+      kneeBreathTimer: 0,
+      climaxTriggered: false,
+      climaxState: null,
+      buffLabel: '',
+      isDebuff: false,
+    };
+  }
+
+  _resetStoryRuntime() {
+    this.storyStage = null;
+    this.storyCutsceneActive = false;
+    this.timeScale = 1.0;
+    this.storyState = this._createEmptyStoryState();
+    this.storyUI?.hideAll();
+    this.court?.clearOfficialsOverlay();
+    if (this._savedStoryTimeOfDay !== undefined && this._savedStoryTimeOfDay !== null) {
+      this.env?.setTimeOfDay(this._savedStoryTimeOfDay);
+      this._savedStoryTimeOfDay = null;
+    }
+    this.player.speedMult = 1.0;
+    this.reticle.setTimingWindowScale(1.0);
+    this.ai.setCustomDifficulty(null);
+    this.flow.targetScore = 15;
+    this.flow.winByTwo = true;
+    this.targetScore = 15;
+    if (this.colorGradePass?.uniforms) {
+      this.colorGradePass.uniforms.uSunsetBoost.value = 0.0;
+      this.colorGradePass.uniforms.uDesaturate.value = 0.0;
+    }
+    if (this.hud.storyObjectiveBar) this.hud.storyObjectiveBar.classList.add('hidden');
+    if (this.hud.storyBuffBadge) this.hud.storyBuffBadge.classList.add('hidden');
+    if (this.hud.kneeStatusWrap) this.hud.kneeStatusWrap.classList.add('hidden');
+    if (this.hud.kneePainVignette) {
+      this.hud.kneePainVignette.classList.add('hidden');
+      this.hud.kneePainVignette.style.opacity = '0';
+    }
+  }
+
+  openStorySelect() {
+    this._resetStoryRuntime();
+    this.paused = false;
+    this.mode = 'menu';
+    this.phase = 'IDLE';
+    this.player.isGameActive = false;
+    this.player.unlockPointer();
+    this.mvpCameraState.active = false;
+    this.hud.root.classList.add('hidden');
+    this.rig.root.visible = false;
+    this.ball.mesh.visible = false;
+    this.ball.shadowMesh.visible = false;
+    this.heroShowcase.root.visible = true;
+    this.showcaseBall.visible = true;
+    this.flow.toStorySelect();
+  }
+
+  async startStoryStage(stageId) {
+    const stage = getStageById(stageId);
+    if (!stage) return;
+
+    this._resetStoryRuntime();
+    this.audio.init();
+    this.audio.startAmbience();
+    this.audio.startBGM();
+    this.audio.setMatchPoint(false);
+    this.flow.resetStats();
+
+    this.storyStage = stage;
+    this.mode = 'story';
+    this.paused = false;
+    this.mvpCameraState.active = false;
+    this.heroShowcase.root.visible = false;
+    this.showcaseBall.visible = false;
+    this.ball.mesh.visible = true;
+    this.ball.shadowMesh.visible = true;
+    this.rig.root.visible = true;
+
+    // Configure Venue, Story Time-of-Day, Match Officials (預賽主副審 / 準決賽與決賽主副審＋司線員＋三席裁判) & Sunset Mood
+    if (stage.venue && this.court.venueId !== stage.venue) {
+      this.court.setVenue(stage.venue);
+    }
+    this.court.setOfficialsOverlay(stage.officials || null);
+    this._syncVenueEnvironment(true);
+    if (stage.timeOfDay) {
+      this._savedStoryTimeOfDay = this.env.timeOfDay;
+      this.env.setTimeOfDay(stage.timeOfDay);
+    }
+    this._rollMatchEnvironment(true);
+    if (this.colorGradePass?.uniforms) {
+      this.colorGradePass.uniforms.uSunsetBoost.value = stage.sunsetBoost || 0.0;
+      this.colorGradePass.uniforms.uDesaturate.value = 0.0;
+    }
+
+    // Configure Stage Rules & Custom AI
+    this.targetScore = stage.targetScore || 15;
+    this.flow.targetScore = this.targetScore;
+    this.flow.winByTwo = stage.winByTwo !== false;
+    this.playerScore = stage.startScore?.player ?? 0;
+    this.oppScore = stage.startScore?.opp ?? 0;
+    this.servingTeam = stage.servingTeam || 'player';
+    this.lastHumanHitRole = null;
+
+    this.ai.regenerateTeamRoster(this.teamMode);
+    this.ai.setAllVisible();
+    this.ai.setCustomDifficulty(stage.aiConfig);
+
+    // Apply Initial Buffs / Debuffs & Permanent 1.6 Cut-Spin Mastery Bonus (for stages 1.7+)
+    if (stage.initialBuffs) {
+      const mergedBuff = { ...stage.initialBuffs };
+      if (this.storyProgress.hasSkill('cut_spin_mastery') && stage.actId >= 3) {
+        mergedBuff.cutSpinMult = Math.max(mergedBuff.cutSpinMult || 1.0, 1.15);
+      }
+      this._applyStoryBuffs(mergedBuff);
+    }
+    if (stage.kneeMechanics?.enabled) {
+      this.storyState.kneeMax = stage.kneeMechanics.maxDurability || 100;
+      this.storyState.kneeDurability = stage.kneeMechanics.initialDurability ?? this.storyState.kneeMax;
+    }
+
+    // Prepare HUD
+    this.hud.root.classList.remove('hidden');
+    this.hud.practiceBar.classList.add('hidden');
+    this.hud.modeBadge.textContent = stage.spinDrillGoal
+      ? `劇情 ${stage.code} • 切球特訓`
+      : stage.isChapterFinale
+      ? `劇情 ${stage.code} • 最終決賽`
+      : `劇情 ${stage.code} • ${stage.targetScore}分制`;
+    this._updateScoreUI();
+    this._updateStoryHUD();
+    this._setupNextRally();
+    this.flow.toPlaying('story');
+
+    // Run Pre-Match Story Cutscene Dialogue!
+    this.storyCutsceneActive = true;
+    this.player.isGameActive = false;
+    this.player.unlockPointer();
+    await this.storyUI.playScript(stage.introDialogue, this.heroProfile, {
+      finishLabel: '進入賽場',
+      heroCallname: stage.heroCallname,
+      kneeTape: Boolean(stage.kneeMechanics?.enabled),
+    });
+
+    // Guard in case user navigated away during cutscene
+    if (this.mode !== 'story' || this.storyStage?.id !== stage.id) return;
+
+    // Stage 1.2 Pre-Match Awakening: Senior hands over 《系隊祖傳考古題》 right before the match!
+    if (stage.preMatchUpgradeBuffs) {
+      this._applyStoryBuffs(stage.preMatchUpgradeBuffs);
+      this.storyState.midEventTriggered = true;
+      this._spawnSparks(this.player.pos.clone().add(new THREE.Vector3(0, 1.5, -1.2)), 0xfacc15, 28);
+      this.triggerPortraitMood('fierce', 3.0);
+    }
+
+    if (stage.introEventBanner) {
+      await this.storyUI.showEventBanner(stage.introEventBanner, 2600);
+      if (this.mode !== 'story' || this.storyStage?.id !== stage.id) return;
+    }
+
+    this.storyCutsceneActive = false;
+    this.player.isGameActive = true;
+    if (stage.spinDrillGoal) {
+      this._setupNextRally();
+    }
+    this.player.lockPointer();
+  }
+
+  _applyStoryBuffs(buff) {
+    if (!buff) return;
+    this.player.speedMult = buff.speedMult ?? 1.0;
+    this.storyState.spikePowerMult = buff.spikePowerMult ?? 1.0;
+    this.storyState.cutSpinMult = buff.cutSpinMult ?? 1.0;
+    this.reticle.setTimingWindowScale(buff.perfectWindowMult ?? 1.0);
+    this.storyState.buffLabel = buff.label || '';
+    this.storyState.isDebuff = Boolean(buff.isDebuff);
+    this._updateStoryHUD();
+  }
+
+  _updateStoryHUD() {
+    const isStory = this.mode === 'story' && this.storyStage;
+    if (!isStory) {
+      if (this.hud.storyObjectiveBar) this.hud.storyObjectiveBar.classList.add('hidden');
+      if (this.hud.storyBuffBadge) this.hud.storyBuffBadge.classList.add('hidden');
+      if (this.hud.kneeStatusWrap) this.hud.kneeStatusWrap.classList.add('hidden');
+      return;
+    }
+
+    const stage = this.storyStage;
+
+    // 1. Buff / Status Badge
+    if (this.hud.storyBuffBadge) {
+      if (this.storyState.buffLabel) {
+        this.hud.storyBuffBadge.classList.remove('hidden');
+        this.hud.storyBuffBadge.textContent = this.storyState.buffLabel;
+        this.hud.storyBuffBadge.classList.toggle('is-debuff', this.storyState.isDebuff);
+        this.hud.storyBuffBadge.classList.toggle(
+          'is-awakened',
+          !this.storyState.isDebuff && (stage.id === '1-2' || this.storyState.cutSpinMult > 1.05)
+        );
+      } else {
+        this.hud.storyBuffBadge.classList.add('hidden');
+      }
+    }
+
+    // 2. Mission Objective Bar across all special stages
+    if (this.hud.storyObjectiveBar && this.hud.storyObjectiveText) {
+      if (stage.spinDrillGoal) {
+        const done = this.storyState.spinPerfectCount >= stage.spinDrillGoal;
+        this.hud.storyObjectiveBar.classList.remove('hidden');
+        this.hud.storyObjectiveBar.classList.toggle('goal-complete', done);
+        this.hud.storyObjectiveText.textContent = `🌀 特訓目標：側旋／上旋 Perfect 切球 ${this.storyState.spinPerfectCount} / ${stage.spinDrillGoal}（失敗無懲罰・無限次嘗試）`;
+      } else if (stage.personalScoreGoal) {
+        const done = this.storyState.personalPoints >= stage.personalScoreGoal;
+        this.hud.storyObjectiveBar.classList.remove('hidden');
+        this.hud.storyObjectiveBar.classList.toggle('goal-complete', done);
+        this.hud.storyObjectiveText.textContent = done
+          ? `✅ 個人得分 ${this.storyState.personalPoints} / ${stage.personalScoreGoal} 達成！帶領球隊拿下 ${stage.targetScore} 分！`
+          : `🎯 任務目標：個人直接得分 ${this.storyState.personalPoints} / ${stage.personalScoreGoal} ｜ 帶領球隊贏得 ${stage.targetScore} 分`;
+      } else if (stage.id === '1-1') {
+        this.hud.storyObjectiveBar.classList.remove('hidden');
+        this.hud.storyObjectiveBar.classList.remove('goal-complete');
+        this.hud.storyObjectiveText.textContent = `🌅 高中野場入門：先打滿 ${stage.targetScore} 分即過關（AI 極慢速・不會攔網）`;
+      } else if (stage.id === '1-2') {
+        this.hud.storyObjectiveBar.classList.remove('hidden');
+        this.hud.storyObjectiveBar.classList.toggle('goal-complete', true);
+        this.hud.storyObjectiveText.textContent = `📘 考古題覺醒中！擊敗學長拿滿 ${stage.targetScore} 分獲勝！`;
+      } else if (stage.scriptedLossMode === 'prelim_elimination') {
+        this.hud.storyObjectiveBar.classList.remove('hidden');
+        this.hud.storyObjectiveBar.classList.remove('goal-complete');
+        this.hud.storyObjectiveText.textContent = `⚔️ 大二首度正式系際盃預賽（劇情推進戰・盡情體驗高強度對決）`;
+      } else if (stage.scriptedLossMode === 'rival_wall') {
+        this.hud.storyObjectiveBar.classList.remove('hidden');
+        this.hud.storyObjectiveBar.classList.remove('goal-complete');
+        this.hud.storyObjectiveText.textContent = `⚔️ 大三總決賽：宿敵黑川初登場！（劇情激戰至決勝分）`;
+      } else if (stage.id === '1-10') {
+        this.hud.storyObjectiveBar.classList.remove('hidden');
+        this.hud.storyObjectiveBar.classList.remove('goal-complete');
+        this.hud.storyObjectiveText.textContent = `🔥 宿敵復仇戰：善用切球變線避開黑川攔網，15 分制擊敗宿敵！`;
+      } else if (stage.missionLabel) {
+        this.hud.storyObjectiveBar.classList.remove('hidden');
+        this.hud.storyObjectiveBar.classList.remove('goal-complete');
+        this.hud.storyObjectiveText.textContent = `🎯 關卡任務：${stage.missionLabel}`;
+      } else {
+        this.hud.storyObjectiveBar.classList.add('hidden');
+      }
+    }
+
+    // 3. Act 4 (1.9 / 1.10 / 1.11) Right Knee Durability Status Bar
+    if (this.hud.kneeStatusWrap) {
+      const showKnee = Boolean(stage.kneeMechanics?.enabled);
+      this.hud.kneeStatusWrap.classList.toggle('hidden', !showKnee);
+      if (showKnee) {
+        const pct = Math.max(0, Math.min(100, Math.round((this.storyState.kneeDurability / this.storyState.kneeMax) * 100)));
+        if (this.hud.kneeFill) this.hud.kneeFill.style.width = `${pct}%`;
+        if (this.hud.kneePct) this.hud.kneePct.textContent = `${pct}%`;
+        this.hud.kneeStatusWrap.classList.toggle('knee-warn', pct <= 50 && pct > 25);
+        this.hud.kneeStatusWrap.classList.toggle('knee-critical', pct <= 25);
+      }
+    }
+  }
+
+  _consumeKneeDurability(cost, actionLabel = '') {
+    if (this.mode !== 'story' || !this.storyStage?.kneeMechanics?.enabled || this.storyState.climaxTriggered) return;
+    const km = this.storyStage.kneeMechanics;
+    const floorMin = km.canBreak ? 0 : 18; // Non-fatal stages (1.9 / 1.10) never break the knee!
+    this.storyState.kneeDurability = Math.max(floorMin, this.storyState.kneeDurability - cost);
+    this._updateStoryHUD();
+
+    const pct = (this.storyState.kneeDurability / this.storyState.kneeMax) * 100;
+    if (km.canBreak && pct <= (km.warnThreshold || 45) && !this.storyState.kneeWarned) {
+      this.storyState.kneeWarned = true;
+      this.triggerPortraitMood('pain', 2.8);
+      this.audio.playBreathingGasp(0.85);
+      this._showToast('⚠️ 右膝舊傷傳來劇烈抽痛！耐久度已跌破警戒線…', '#ef4444');
+    } else if (km.canBreak && pct <= 25) {
+      this.triggerPortraitMood('pain', 1.8);
+      this.audio.playBreathingGasp(1.0);
+    }
+
+    // Trigger Mid-Match Collapse & Hospital Climax in 1.11 as soon as knee durability hits 0!
+    if (km.canBreak && this.storyState.kneeDurability <= 0 && actionLabel) {
+      this._triggerChapterFinaleClimax();
+    }
+  }
+
+  async _handleStage16DrillCleared() {
+    if (this.storyState.climaxTriggered || !this.storyStage) return;
+    this.storyState.climaxTriggered = true;
+    this.storyCutsceneActive = true;
+    this.phase = 'MATCH_OVER';
+    this.player.isGameActive = false;
+    this.player.unlockPointer();
+    this.audio.playEndMatchWhistle();
+    this.court.triggerCrowdCheer(1.6);
+    this._enterMvpCamera(true);
+
+    // Persist permanent cut_spin_mastery skill & unlock 1.7!
+    this.storyProgress.markStageCleared(this.storyStage.id);
+    if (this.onStoryProgressChange) this.onStoryProgressChange();
+
+    await new Promise((r) => setTimeout(r, 650));
+    if (this.mode !== 'story' || this.storyStage?.id !== '1-6') return;
+
+    if (this.storyStage.victoryDialogue) {
+      await this.storyUI.playScript(this.storyStage.victoryDialogue, this.heroProfile, {
+        heroCallname: this.storyStage.heroCallname,
+      });
+    }
+    if (this.mode !== 'story' || this.storyStage?.id !== '1-6') return;
+
+    if (this.storyStage.victoryEventBanner) {
+      await this.storyUI.showEventBanner(this.storyStage.victoryEventBanner, 2800);
+    }
+    if (this.mode !== 'story' || this.storyStage?.id !== '1-6') return;
+
+    this.storyCutsceneActive = false;
+    const summary = this.flow.toMatchResult(true, this.storyState.spinPerfectCount, 0);
+    summary.isStory = true;
+    summary.stageId = this.storyStage.id;
+    summary.stageCode = this.storyStage.code;
+    summary.stageTitle = this.storyStage.title;
+    summary.storyCleared = true;
+    summary.skillUnlocked = '切球旋轉弧度 +15%・球速永久 +15%';
+    summary.nextStageId = getNextStageId(this.storyStage.id);
+    if (this.onMatchOver) this.onMatchOver(summary);
+  }
+
+  async _handleScriptedLossStage() {
+    if (this.storyState.climaxTriggered || !this.storyStage) return;
+    const stage = this.storyStage;
+    this.storyState.climaxTriggered = true;
+    this.storyCutsceneActive = true;
+    this.phase = 'MATCH_OVER';
+    this.player.isGameActive = false;
+    this.player.unlockPointer();
+
+    // Ensure canonical dramatic final scoreline on scoreboard for scripted story beats!
+    if (stage.scriptedLossMode === 'rival_wall') {
+      this.playerScore = Math.min(13, Math.max(this.playerScore, 13));
+      this.oppScore = 15;
+      this.triggerAnimeCutIn(
+        { gender: 'male', hairColor: '#181c2a', eyeColor: '#ef4444', skinHex: '#fde0c8', jerseyPreset: 'navy_cyan' },
+        'fierce',
+        '宿敵王牌・黑川 #4',
+        'SHUT DOWN!!',
+        '這道高牆，你今年還過不去！✋',
+        '#ef4444'
+      );
+    } else if (stage.scriptedLossMode === 'prelim_elimination') {
+      if (this.oppScore < 15) this.oppScore = 15;
+      if (this.playerScore > 12) this.playerScore = 8;
+    }
+    this._updateScoreUI();
+
+    this.audio.playEndMatchWhistle();
+    this._enterMvpCamera(false);
+
+    // Scripted progression battles ALWAYS clear & unlock the next stage (zero softlock!)
+    this.storyProgress.markStageCleared(stage.id);
+    if (this.onStoryProgressChange) this.onStoryProgressChange();
+
+    await new Promise((r) => setTimeout(r, 800));
+    if (this.mode !== 'story' || this.storyStage?.id !== stage.id) return;
+
+    if (stage.scriptedOutcomeDialogue) {
+      await this.storyUI.playScript(stage.scriptedOutcomeDialogue, this.heroProfile, {
+        heroCallname: stage.heroCallname,
+        kneeTape: Boolean(stage.kneeMechanics?.enabled),
+      });
+    }
+    if (this.mode !== 'story' || this.storyStage?.id !== stage.id) return;
+
+    this.storyCutsceneActive = false;
+    const summary = this.flow.toMatchResult(false, this.playerScore, this.oppScore);
+    summary.isStory = true;
+    summary.stageId = stage.id;
+    summary.stageCode = stage.code;
+    summary.stageTitle = stage.title;
+    summary.storyCleared = true;
+    summary.scriptedProgression = true;
+    summary.nextStageId = getNextStageId(stage.id);
+    if (this.onMatchOver) this.onMatchOver(summary);
+  }
+
+  /**
+   * Story 1.11 Mid-Match Collapse & White Hospital Ward Finale:
+   * Slow-mo airborne spike -> Crisp Knee Snap SFX -> Instant B&W Freeze + Kneeling Collapse ->
+   * Darkhorse scores & Referee stops play -> Medics/Teammates rush in ->
+   * Fade-to-Black + Ambulance Siren & ECG Monitor Beeps -> White Hospital Ward (Right-Leg Cast + Sunset Window) ->
+   * Juniors & Manager Wake-Up Dialogue -> Memory Montage & Epilogue -> Unlock 「永遠的猴哥」!
+   */
+  async _triggerChapterFinaleClimax() {
+    if (this.storyState.climaxTriggered || !this.storyStage) return;
+    const stage = this.storyStage;
+    const stageId = stage.id;
+    this.storyState.climaxTriggered = true;
+    this.storyCutsceneActive = true;
+    this.phase = 'STORY_CLIMAX';
+    this.player.isGameActive = false;
+    this.player.unlockPointer();
+    this.wristPending = null;
+    this.storyState.kneeDurability = 0;
+    this._updateStoryHUD();
+    this.hud.root.classList.add('hidden');
+    if (this.hud.kneePainVignette) {
+      this.hud.kneePainVignette.classList.add('hidden');
+      this.hud.kneePainVignette.style.opacity = '0';
+    }
+
+    // Dark-horse opponent capitalizes on the injury collapse!
+    this.oppScore = Math.max(this.oppScore + 1, this.playerScore + 1);
+    this._updateScoreUI();
+
+    const hx = THREE.MathUtils.clamp(this.player.pos.x, -2.8, 2.8);
+    const hz = THREE.MathUtils.clamp(this.player.pos.z, 1.8, 5.2);
+    const heroPos = new THREE.Vector3(hx, 0, hz);
+
+    // Phase 1: Dramatic Slow-Motion Mid-Air Snap (0.85s)
+    this.timeScale = 0.12;
+    this._triggerMangaSpeedLines();
+    this.audio.duckBGM(3.5, 0.08);
+    this.storyState.climaxState = {
+      phase: 'slowmo',
+      t: 0,
+      heroPos,
+      startCamPos: this.camera.position.clone(),
+      startLook: this.camera.position.clone().add(this.player.getForwardDirection().multiplyScalar(4.0)),
+    };
+
+    await new Promise((r) => setTimeout(r, 850));
+    if (this.mode !== 'story' || this.storyStage?.id !== stageId) return;
+
+    // Phase 2: Crisp Knee Rupture Snap + Instant Black-and-White Freeze Frame + Single-Knee Collapse!
+    this.timeScale = 0.0;
+    this.audio.playKneeSnap();
+    if (this.colorGradePass?.uniforms) {
+      this.colorGradePass.uniforms.uDesaturate.value = 1.0;
+    }
+
+    this.rig.root.visible = false;
+    this.aimBeacon.visible = false;
+    this.ball.updateStrikePointIndicator(false);
+    this.heroShowcase.root.visible = true;
+    this.heroShowcase.root.position.copy(heroPos);
+    this.heroShowcase.setExpression('sweat');
+    this.heroShowcase.pose = 'kneel_injury';
+    this.heroShowcase.poseTimer = 999;
+
+    this.storyState.climaxState = {
+      phase: 'freeze',
+      t: 0,
+      heroPos,
+      startCamPos: this.camera.position.clone(),
+      startLook: heroPos.clone().add(new THREE.Vector3(0, 0.9, 0)),
+    };
+
+    await new Promise((r) => setTimeout(r, 1500));
+    if (this.mode !== 'story' || this.storyStage?.id !== stageId) return;
+
+    // Phase 3: Referee Stops Play & Teammates/Medics Rush Onto Court!
+    this.storyState.climaxState.phase = 'rush';
+    this.timeScale = 1.0;
+    this.audio.playWhistle(true);
+
+    await this.storyUI.playScript(stage.collapseDialogue, this.heroProfile, {
+      allowSkip: false,
+      heroCallname: stage.heroCallname,
+      kneeTape: true,
+    });
+    if (this.mode !== 'story' || this.storyStage?.id !== stageId) return;
+
+    // Phase 4: Fade to Black + Ambulance Siren & Hospital Monitor Beeps!
+    this.audio.setMatchPoint(false);
+    this.audio.setBgmPhase('intro');
+    this.audio.stopBGM();
+    this.storyUI.showHospitalBlackout('……救護車鳴笛聲漸遠……醫院心電監測儀滴答作響……');
+    this.audio.playAmbulanceAndHospitalBeep();
+
+    await new Promise((r) => setTimeout(r, 2700));
+    if (this.mode !== 'story' || this.storyStage?.id !== stageId) return;
+
+    // Phase 5: Brighten into White Hospital Ward (Left: Hero in bed w/ right-leg cast; Right: Juniors + Manager + Senior side-by-side)
+    this.storyUI.showHospitalWard(true, true);
+    await new Promise((r) => setTimeout(r, 700));
+    if (this.mode !== 'story' || this.storyStage?.id !== stageId) return;
+
+    await this.storyUI.playScript(stage.hospitalDialogue, this.heroProfile, {
+      allowSkip: false,
+      heroCallname: stage.heroCallname,
+      hospitalMode: true,
+      rightCast: ['junior', 'manager', 'senior'],
+      finishLabel: '迎向終章',
+    });
+    if (this.mode !== 'story' || this.storyStage?.id !== stageId) return;
+
+    // Phase 6: Sunset Ward Epilogue Narration & Memory Montage + Unlock 「永遠的猴哥」!
+    this.storyProgress.markStageCleared(stageId);
+    this._renderHeroPortrait();
+    if (this.onStoryProgressChange) this.onStoryProgressChange();
+
+    const ep = stage.epilogue;
+    const titleName = STORY_TITLES.eternal_monkey_bro.name;
+    await this.storyUI.showEpilogue({
+      chapterTag: ep.chapterTag,
+      title: ep.title,
+      narration: ep.narration,
+      memories: ep.memories || [],
+      badgeText: `🏆 稱號解鎖：【${titleName}】`,
+    });
+    if (this.mode !== 'story' || this.storyStage?.id !== stageId) return;
+
+    await this.storyUI.showEventBanner(
+      {
+        kicker: 'TITLE UNLOCKED • 第一章全破紀念',
+        title: `🏆 解鎖稱號【${titleName}】`,
+        subtitle: '比賽雖因傷遺憾落敗，但任務【完成比賽】圓滿達成！',
+        stats: ['✅ 第一章：排球猴的一生 完', '🔒 第二章（4.0★~6.0★）敬請期待'],
+      },
+      2900
+    );
+    if (this.mode !== 'story' || this.storyStage?.id !== stageId) return;
+
+    // Show Story Match Result: Match Defeat (injury), Mission 【完成比賽】 Cleared!
+    this.storyUI.hideHospitalScene();
+    this.phase = 'MATCH_OVER';
+    this.storyCutsceneActive = false;
+    this.storyState.climaxState = null;
+    if (this.colorGradePass?.uniforms) {
+      this.colorGradePass.uniforms.uDesaturate.value = 0.0;
+      this.colorGradePass.uniforms.uSunsetBoost.value = 0.95;
+    }
+    const summary = this.flow.toMatchResult(false, this.playerScore, this.oppScore);
+    summary.isStory = true;
+    summary.stageId = stage.id;
+    summary.stageCode = stage.code;
+    summary.stageTitle = stage.title;
+    summary.storyCleared = true;
+    summary.nextStageId = null;
+    summary.unlockedTitle = titleName;
+    if (this.onMatchOver) this.onMatchOver(summary);
+  }
+
+  async _handleStoryMatchFinished(playerWon, _scoreEval) {
+    const stage = this.storyStage;
+    if (!stage) return;
+
+    // Stage 1.3 special win condition: must win 15 pts AND score >= 3 personal direct points!
+    const personalGoal = stage.personalScoreGoal || 0;
+    const metPersonalGoal = !personalGoal || this.storyState.personalPoints >= personalGoal;
+    const stageCleared = playerWon && metPersonalGoal;
+
+    this.storyCutsceneActive = true;
+    let lines;
+    if (stageCleared) {
+      this.storyProgress.markStageCleared(stage.id);
+      if (this.onStoryProgressChange) this.onStoryProgressChange();
+      lines = stage.victoryDialogue || [];
+    } else if (playerWon && !metPersonalGoal) {
+      lines = stage.defeatGoalMissedDialogue || stage.defeatDialogue || [];
+    } else {
+      lines = stage.defeatDialogue || [];
+    }
+
+    await new Promise((r) => setTimeout(r, 700));
+    if (this.phase !== 'MATCH_OVER' || this.mode !== 'story') return;
+
+    if (lines.length > 0) {
+      await this.storyUI.playScript(lines, this.heroProfile, {
+        heroCallname: stage.heroCallname,
+        kneeTape: Boolean(stage.kneeMechanics?.enabled),
+      });
+    }
+    if (this.phase !== 'MATCH_OVER' || this.mode !== 'story') return;
+
+    this.storyCutsceneActive = false;
+    const summary = this.flow.toMatchResult(stageCleared, this.playerScore, this.oppScore);
+    summary.isStory = true;
+    summary.stageId = stage.id;
+    summary.stageCode = stage.code;
+    summary.stageTitle = stage.title;
+    summary.storyCleared = stageCleared;
+    summary.goalMissed = playerWon && !metPersonalGoal;
+    summary.personalPoints = this.storyState.personalPoints;
+    summary.personalScoreGoal = personalGoal;
+    summary.nextStageId = stageCleared ? getNextStageId(stage.id) : null;
+    if (this.onMatchOver) this.onMatchOver(summary);
+  }
+
   // === Public API for Menus & GameFlowManager ===
   startMatch() {
+    this._resetStoryRuntime();
+    if (this._savedFreeplayVenue && this.court.venueId !== this._savedFreeplayVenue) {
+      this.court.setVenue(this._savedFreeplayVenue);
+      this._syncVenueEnvironment(false);
+    }
+    const envSummary = this._rollMatchEnvironment(false);
     this.audio.init();
     this.audio.startAmbience();
     this.audio.startBGM();
@@ -551,11 +1203,18 @@ export class VolleyballGame {
     this.hud.modeBadge.textContent = '15分制';
     this._updateScoreUI();
     this._setupNextRally();
+    if (envSummary?.lightingId === 'bright_glare') {
+      this._showToast('✨ 本場燈光：過亮眩光模式！抬頭看高球請小心刺眼反光！', '#fef08a');
+    } else if (envSummary?.lightingId === 'dim_old') {
+      this._showToast('🕯️ 本場燈光：昏暗老舊模式！注意陰影中的來球輪廓！', '#94a3b8');
+    }
     this.flow.toPlaying('match');
     this.player.lockPointer();
   }
 
   startPractice(drill = 'spike') {
+    this._resetStoryRuntime();
+    this._rollMatchEnvironment(false);
     this.audio.init();
     this.audio.startAmbience();
     this.audio.startBGM();
@@ -581,6 +1240,11 @@ export class VolleyballGame {
   }
 
   returnToTitle() {
+    this._resetStoryRuntime();
+    if (this._savedFreeplayVenue && this.court.venueId !== this._savedFreeplayVenue) {
+      this.court.setVenue(this._savedFreeplayVenue);
+    }
+    this._syncVenueEnvironment(true);
     this.paused = false;
     this.mode = 'menu';
     this.phase = 'IDLE';
@@ -725,6 +1389,10 @@ export class VolleyballGame {
     if (this.hud?.portraitName) {
       this.hud.portraitName.textContent = this.heroProfile.gender === 'female' ? 'ACE 女主角' : 'ACE 男主角';
     }
+    if (this.hud?.portraitTitleBadge) {
+      const hasTitle = this.storyProgress?.hasTitle('eternal_monkey_bro');
+      this.hud.portraitTitleBadge.classList.toggle('hidden', !hasTitle);
+    }
     if (this.hud?.portraitMood) {
       this.hud.portraitMood.textContent = `${meta.icon} ${meta.label}`;
       this.hud.portraitMood.style.color = meta.accent;
@@ -786,10 +1454,94 @@ export class VolleyballGame {
   }
 
   setVenue(venueId = 'anime_gym') {
+    this._savedFreeplayVenue = venueId;
     this.court.setVenue(venueId);
+    this._syncVenueEnvironment(true);
     this._updateScoreUI();
     if (this.mode !== 'menu' && this.court.venue?.displayName) {
       this._showToast(`🏟️ 已切換比賽場地：${this.court.venue.displayName}`, '#38bdf8');
+    }
+  }
+
+  setWeather(weatherId = 'sunny') {
+    this.env.setWeather(weatherId);
+    this._applyPhysicsEnvironment();
+    this._updateEnvHud();
+  }
+
+  setWindLevel(windId = 'none') {
+    this.env.setWindLevel(windId);
+    this._applyPhysicsEnvironment();
+    this._updateEnvHud();
+  }
+
+  setTimeOfDay(todId = 'auto') {
+    this.env.setTimeOfDay(todId);
+    this._applyPhysicsEnvironment();
+    this._updateEnvHud();
+  }
+
+  getVenueMeta() {
+    return this.court.venueMeta;
+  }
+
+  _syncVenueEnvironment(resetNormalLighting = false) {
+    if (!this.env || !this.court.venue) return;
+    this.env.bindVenue(this.court.venue, this.court.venueMeta);
+    if (resetNormalLighting) {
+      this.env.rollMatchConditions(true);
+    }
+    this._applyPhysicsEnvironment();
+    this._updateEnvHud();
+  }
+
+  _rollMatchEnvironment(forceNormalLighting = false) {
+    if (!this.env) return null;
+    const summary = this.env.rollMatchConditions(forceNormalLighting);
+    this._applyPhysicsEnvironment();
+    this._updateEnvHud();
+    return summary;
+  }
+
+  _applyPhysicsEnvironment() {
+    if (!this.env) return;
+    const phys = this.env.getPhysicsEnv();
+    this.ball.setEnvironmentPhysics(phys);
+    this.player.wetSlipFactor = phys.isWet ? 1.0 : 0.0;
+    const post = this.env.getPostProcessingSettings();
+    this.renderer.toneMappingExposure = post.exposure;
+    this.bloomPass.strength = post.bloomStrength;
+    this.bloomPass.threshold = post.bloomThreshold;
+  }
+
+  _updateEnvHud() {
+    if (!this.hud || !this.env) return;
+    const summary = this.env.getStatusSummary();
+    if (this.hud.envStatusPill) {
+      this.hud.envStatusPill.textContent = summary.text;
+      this.hud.envStatusPill.classList.toggle('is-glare', summary.lightingId === 'bright_glare');
+      this.hud.envStatusPill.classList.toggle('is-dim', summary.lightingId === 'dim_old');
+    }
+  }
+
+  _updateLightingOverlays() {
+    if (!this.hud || !this.env) return;
+    const post = this.env.getPostProcessingSettings();
+    if (this.hud.lightingDim) {
+      const showDim = this.mode !== 'menu' && post.dimVignette > 0.01;
+      this.hud.lightingDim.classList.toggle('hidden', !showDim);
+      this.hud.lightingDim.style.opacity = showDim ? String(post.dimVignette) : '0';
+    }
+    if (this.hud.lightingGlare) {
+      const g = this.mode !== 'menu' ? this.env.glareStrength : 0;
+      const showGlare = g > 0.03;
+      this.hud.lightingGlare.classList.toggle('hidden', !showGlare);
+      if (showGlare) {
+        const px = Math.round(this.env.glareScreenPos.x * 100);
+        const py = Math.round(this.env.glareScreenPos.y * 100);
+        this.hud.lightingGlare.style.opacity = Math.min(0.92, g * 0.92).toFixed(3);
+        this.hud.lightingGlare.style.background = `radial-gradient(circle at ${px}% ${py}%, rgba(255,255,245,0.96) 0%, rgba(255,245,200,0.68) 18%, rgba(254,240,138,0.24) 44%, rgba(255,255,255,0) 72%)`;
+      }
     }
   }
 
@@ -812,6 +1564,24 @@ export class VolleyballGame {
     this._updateTouchDots();
     this.audio.setRallyCount(0);
     this.audio.setBgmPhase('intro');
+
+    // Stage 1.6 Spin-Cut Training Drill: feed direct clean high sets for effortless, zero-penalty practice!
+    if (this.mode === 'story' && this.storyStage?.spinDrillGoal) {
+      const startX = this.tactic === TACTICS.BACK_ROW ? -0.5 : -4.05;
+      const startZ = this.tactic === TACTICS.BACK_ROW ? 5.6 : 4.2;
+      this.player.setPose(startX, startZ, -0.06, 0.14);
+      this.phase = 'RALLY';
+      this.activeTeamSide = 'player';
+      this.teamTouches = 1;
+      this.ball.resetTo(1.2, 2.2, 1.35, 'ally');
+      this._setStatus('切球特訓：起跳偏移準心／甩鼠，抓金色 Perfect 切出側旋或上旋！');
+      setTimeout(() => {
+        if (this.mode === 'story' && this.storyStage?.spinDrillGoal && this.phase === 'RALLY' && !this.storyCutsceneActive) {
+          this.ai.feedPracticeSet(this.tactic, this.player.pos);
+        }
+      }, 680);
+      return;
+    }
 
     if (this.servingTeam === 'player') {
       this.phase = 'PLAYER_SERVE_HOLD';
@@ -967,7 +1737,7 @@ export class VolleyballGame {
 
       if (!this.player.isGrounded && !this.player.isBlocking) {
         if (dist > PLAYER.SPIKE_REACH) {
-          this.rig.triggerSpike(0);
+          this.rig.triggerSpike(0, this.reticle.stickX, this.reticle.stickY, 'spike');
           this._showGrade('MISS', '距離打點太遠，參考右側「打點高度條」與 3D 光環！', '#94a3b8');
           return;
         }
@@ -1185,7 +1955,20 @@ export class VolleyballGame {
     }
 
     const isPerfectSpike = timing.grade === 'perfect';
-    this.rig.triggerSpike(wristDir, isPerfectSpike);
+    // Upper-half cut (stickY > 0) or downward wrist snap adds +15° extra downward wrist flexion!
+    const spikeHitOffsetY = wristDown
+      ? 1.0
+      : Math.max(this.reticle.stickY, spin.topSpin > 24 ? (spin.topSpin - 24) / 20 : 0);
+    // Floater Trigger: flat-palm center hit (hitOffset.magnitude < 0.15) with NO intentional wrist-flick spin!
+    const hitOffsetMag = Math.hypot(this.reticle.stickX, this.reticle.stickY);
+    const isZeroSpinCenterFloater =
+      spin.type === 'float' ||
+      (wristDir === 0 && !wristDown && hitOffsetMag < 0.15);
+    if (isZeroSpinCenterFloater) {
+      this.rig.triggerFloater();
+    } else {
+      this.rig.triggerSpike(wristDir, this.reticle.stickX, spikeHitOffsetY, 'spike');
+    }
     if (wristLabel) {
       this.reticle.flashWrist(wristLabel);
     }
@@ -1213,7 +1996,21 @@ export class VolleyballGame {
     // Swapped realistic Spike speed (~90-108 km/h peak, below top Jump Serve's 120-130 km/h!)
     const isBackRowSpike = this.ball.pos.z > 2.6;
     const approachSpeedBoost = 1.0 + this.player.jumpApproachRatio * 0.22;
-    const desiredSpeed = (isBackRowSpike ? 14.4 : 13.6) * timing.multiplier * spin.speedBonus * approachSpeedBoost;
+    const storyPowerMult = this.mode === 'story' ? this.storyState.spikePowerMult : 1.0;
+    const cutSpinMult = this.mode === 'story' ? this.storyState.cutSpinMult : 1.0;
+
+    const rawSideSpin = spin.sideSpin + wristDir * 22;
+    const rawTopSpin = spin.topSpin + (wristDown ? 22 : 0);
+    const isCutShot = Math.abs(rawSideSpin) >= 10 || rawTopSpin >= 14 || wristDir !== 0 || wristDown;
+    const cutSpeedBonus = isCutShot && cutSpinMult > 1.0 ? cutSpinMult : 1.0;
+
+    const desiredSpeed =
+      (isBackRowSpike ? 14.4 : 13.6) *
+      timing.multiplier *
+      spin.speedBonus *
+      approachSpeedBoost *
+      storyPowerMult *
+      cutSpeedBonus;
     const flightTime = THREE.MathUtils.clamp(horizDist / desiredSpeed, isBackRowSpike ? 0.50 : 0.43, isBackRowSpike ? 1.08 : 0.96);
     const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
     if (isBackRowSpike) {
@@ -1224,19 +2021,29 @@ export class VolleyballGame {
     const localRight = new THREE.Vector3().crossVectors(horizFwd, new THREE.Vector3(0, 1, 0)).normalize();
     const spinBoost = timing.grade === 'perfect' ? 1.38 : timing.grade === 'good' ? 1.05 : 0.6;
 
-    const totalSideSpin = spin.sideSpin + wristDir * 22;
-    const totalTopSpin = spin.topSpin + (wristDown ? 22 : 0);
+    const totalSideSpin = rawSideSpin * cutSpinMult;
+    const totalTopSpin = rawTopSpin * cutSpinMult;
 
     // Pre-aim opposite to dramatic side-curve & lift slightly for steep late-breaking topspin drop so lasers land IN!
     vel.addScaledVector(localRight, -totalSideSpin * 0.125);
     vel.y += Math.max(0, totalTopSpin * 0.068);
 
-    const omega = new THREE.Vector3(0, -totalSideSpin * spinBoost, 0).addScaledVector(
-      localRight,
-      -totalTopSpin * spinBoost
-    );
+    const omega = isZeroSpinCenterFloater
+      ? new THREE.Vector3(0, 0, 0)
+      : new THREE.Vector3(0, -totalSideSpin * spinBoost, 0).addScaledVector(
+          localRight,
+          -totalTopSpin * spinBoost
+        );
 
-    const trailColor = isPerfectSpike
+    if (isZeroSpinCenterFloater) {
+      // Keep zero-spin center-hit floater fast, flat & net-clearing so it stalls sharply across the net!
+      this._ensureServeNetClearance(this.ball.pos, vel, omega, COURT.NET_HEIGHT + 0.22, -8.35, false);
+      this._clampFloatVelocity(vel, 11.8, 15.6);
+    }
+
+    const trailColor = isZeroSpinCenterFloater
+      ? 0xbae6fd
+      : isPerfectSpike
       ? 0xff5200
       : wristDir !== 0
       ? 0xfacc15
@@ -1246,11 +2053,48 @@ export class VolleyballGame {
 
     this.playerTouchCooldown = 0.45;
     this.lastHumanHitRole = 'spike';
-    if (this.mode === 'match') this.flow.recordSpikeAttempt();
+    if (this.mode === 'match' || this.mode === 'story') this.flow.recordSpikeAttempt();
     this.ball.lastTouchTeam = 'player';
     this.ball.lastTouchRole = 'spike';
     this._registerTouch('player', 'spike');
-    this.ball.launch(vel, omega, trailColor, 'spike', isPerfectSpike);
+    this.ball.launch(
+      vel,
+      omega,
+      trailColor,
+      isZeroSpinCenterFloater ? 'float' : 'spike',
+      isZeroSpinCenterFloater ? false : isPerfectSpike
+    );
+
+    // Stage 1.6 Spin-Cut Technique Drill Tracker (3 Perfect side-spin or topspin cuts!)
+    if (this.mode === 'story' && this.storyStage?.spinDrillGoal && !this.storyState.climaxTriggered) {
+      if (isPerfectSpike && isCutShot) {
+        this.storyState.spinPerfectCount++;
+        this._updateStoryHUD();
+        this._spawnSparks(this.ball.pos, 0xc084fc, 22);
+        this._showToast(
+          `🌀 完美切球成功！（${this.storyState.spinPerfectCount} / ${this.storyStage.spinDrillGoal}）`,
+          '#facc15'
+        );
+        if (this.storyState.spinPerfectCount >= this.storyStage.spinDrillGoal) {
+          this._handleStage16DrillCleared();
+          return;
+        }
+      } else {
+        this._showToast('差一點！請等光圈變金色 Perfect 時切向球體側邊／下緣或甩鼠轉腕！', '#38bdf8');
+      }
+    }
+
+    // Act 4 Right Knee Wear on Spike & Chapter Finale (1.11) Mid-Match Collapse Trigger!
+    if (this.mode === 'story' && this.storyStage?.kneeMechanics?.enabled && !this.storyState.climaxTriggered) {
+      const km = this.storyStage.kneeMechanics;
+      const inMidMatchCollapseZone =
+        this.playerScore >= (km.midMatchTriggerPlayer || 7) || this.oppScore >= (km.midMatchTriggerOpp || 8);
+      this._consumeKneeDurability(km.spikeCost || 5, '扣殺');
+      if (km.canBreak && inMidMatchCollapseZone && !this.storyState.climaxTriggered) {
+        this._triggerChapterFinaleClimax();
+        return;
+      }
+    }
 
     // 0.04s Anime Impact Hitstop + 0.25s Manga Speed Lines + Perfect Metallic Chime + BGM Audio Ducking + Crowd Cheer!
     if (isPerfectSpike) {
@@ -1259,26 +2103,32 @@ export class VolleyballGame {
       this.audio.duckBGM(0.30, 0.20);
       this.court.triggerCrowdCheer(1.1);
       this._triggerMangaSpeedLines();
-      this._spawnSparks(this.ball.pos, 0xff5200, 18);
+      this._spawnSparks(this.ball.pos, isZeroSpinCenterFloater ? 0xbae6fd : 0xff5200, 18);
       this._spawnSparks(this.ball.pos, 0xffffff, 10);
       this.triggerPortraitMood('fierce', 2.4);
       this.triggerAnimeCutIn(
         this.heroProfile,
         'fierce',
         `ACE #${this.heroProfile.number}`,
-        'PERFECT SPIKE!!',
-        wristLabel || '全力一擊釘地板！！🔥',
-        '#f97316'
+        isZeroSpinCenterFloater ? 'KNUCKLE FLOATER!!' : 'PERFECT SPIKE!!',
+        isZeroSpinCenterFloater ? '無旋轉卡門渦流飄球！！🌀' : wristLabel || '全力一擊釘地板！！🔥',
+        isZeroSpinCenterFloater ? '#38bdf8' : '#f97316'
       );
     }
 
     const approachTag = this.player.jumpApproachRatio > 0.45 ? ' +助跑' : '';
     const finalSpinInfo = {
       ...spin,
-      label: `${wristLabel || spin.label}${approachTag}`,
+      label: isZeroSpinCenterFloater
+        ? `🌀 無旋轉飄球${approachTag}`
+        : `${wristLabel || spin.label}${approachTag}`,
       colorHex: trailColor,
     };
-    const spikeSfxType = spin.armZone === 'sweet' || wristDir !== 0 ? 'spike_sweet' : 'spike';
+    const spikeSfxType = isZeroSpinCenterFloater
+      ? 'float'
+      : spin.armZone === 'sweet' || wristDir !== 0
+      ? 'spike_sweet'
+      : 'spike';
     this._feedbackHit(spikeSfxType, timing.grade, finalSpinInfo, vel.length(), vel);
 
     if (this.mode === 'practice' && this.practiceDrill === 'spike') {
@@ -1296,7 +2146,18 @@ export class VolleyballGame {
       return;
     }
 
-    this.rig.triggerSpike(0);
+    // Auto-switch to Floater flat-paddle punch when executing Float Serve OR center zero-spin hit (hitOffset < 0.15)!
+    const isCenterZeroSpinFloat =
+      shotKind === 'power' &&
+      !this.lastTossWasLeftClick &&
+      Math.hypot(this.reticle.stickX, this.reticle.stickY) < 0.15;
+    const effectiveShotKind = isCenterZeroSpinFloat ? 'float' : shotKind;
+
+    if (effectiveShotKind === 'float') {
+      this.rig.triggerFloater();
+    } else {
+      this.rig.triggerSpike(0, this.reticle.stickX, Math.max(this.reticle.stickY, 0.35), 'spike');
+    }
     const timing = this.reticle.evaluateTiming(false);
     const spin = this.reticle.getSpinProfile('serve');
     const isJumpServe = !this.player.isGrounded;
@@ -1325,7 +2186,7 @@ export class VolleyballGame {
     let ballShotType = 'spike';
     let label = spin.label;
 
-    if (shotKind === 'float') {
+    if (effectiveShotKind === 'float') {
       // Tight, realistic 60–80 km/h Float Serve range (small variance, strictly capped at 80 km/h!)
       const floatTimingMult = timing.grade === 'perfect' ? 1.06 : timing.grade === 'good' ? 1.0 : 0.93;
       const floatMoveBoost = 1.0 + moveRatio * 0.11;
@@ -1340,8 +2201,8 @@ export class VolleyballGame {
       trailHex = 0xc084fc;
       ballShotType = 'float';
       label = `🌀 飄球發球${moveTag}`;
-    } else if (shotKind === 'tip' || shotKind === 'tip_up' || shotKind === 'tip_down') {
-      const isDownRoll = shotKind === 'tip_down';
+    } else if (effectiveShotKind === 'tip' || effectiveShotKind === 'tip_up' || effectiveShotKind === 'tip_down') {
+      const isDownRoll = effectiveShotKind === 'tip_down';
       targetZ = isDownRoll
         ? THREE.MathUtils.clamp(-2.25 - this.reticle.stickY * 0.9, -4.2, -1.55)
         : THREE.MathUtils.clamp(-4.6 - this.reticle.stickY * 1.4, -7.8, -2.5);
@@ -1358,8 +2219,9 @@ export class VolleyballGame {
       const leftTossSpeedMult = this.lastTossWasLeftClick ? 1.15 : 0.92;
       const baseServeSpeed = isJumpServe ? 14.8 : 13.0;
       const horizDist = Math.hypot(targetX - this.ball.pos.x, targetZ - this.ball.pos.z);
+      const storyServeMult = this.mode === 'story' ? THREE.MathUtils.clamp(this.storyState.spikePowerMult, 0.9, 1.15) : 1.0;
       const desiredServeSpeed = THREE.MathUtils.clamp(
-        baseServeSpeed * timing.multiplier * chargeBonus * leftTossSpeedMult * moveSpeedBoost,
+        baseServeSpeed * timing.multiplier * chargeBonus * leftTossSpeedMult * moveSpeedBoost * storyServeMult,
         11.0,
         25.2
       );
@@ -1383,7 +2245,7 @@ export class VolleyballGame {
     const scatterX = timing.grade === 'perfect' ? 0 : (Math.random() - 0.5) * (timing.grade === 'good' ? 0.55 : 1.65);
     const targetPt = new THREE.Vector3(targetX + scatterX, 0.25, targetZ);
     const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
-    if (shotKind === 'power') {
+    if (effectiveShotKind === 'power') {
       const horizDir = new THREE.Vector3(vel.x, 0, vel.z).normalize();
       const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
       vel.addScaledVector(localRight, -spin.sideSpin * 0.12);
@@ -1391,16 +2253,16 @@ export class VolleyballGame {
       if (timing.grade === 'perfect' || timing.grade === 'good') {
         this._ensureServeNetClearance(this.ball.pos, vel, omega, COURT.NET_HEIGHT + 0.20, -8.55, true);
       }
-    } else if (shotKind === 'tip' || shotKind === 'tip_up' || shotKind === 'tip_down') {
+    } else if (effectiveShotKind === 'tip' || effectiveShotKind === 'tip_up' || effectiveShotKind === 'tip_down') {
       this._ensureServeNetClearance(
         this.ball.pos,
         vel,
         omega,
-        COURT.NET_HEIGHT + (shotKind === 'tip_down' ? 0.16 : 0.45),
+        COURT.NET_HEIGHT + (effectiveShotKind === 'tip_down' ? 0.16 : 0.45),
         -8.3,
-        shotKind === 'tip_down'
+        effectiveShotKind === 'tip_down'
       );
-    } else if (shotKind === 'float') {
+    } else if (effectiveShotKind === 'float') {
       // Exact net-clearance solver for Float Serves + strict 60–80 km/h (11.5–15.32 m/s) speed band!
       const desiredNetY =
         timing.grade === 'perfect'
@@ -1412,7 +2274,7 @@ export class VolleyballGame {
       this._clampFloatVelocity(vel, 11.5, 15.32);
     }
 
-    const isPerfectPowerServe = shotKind === 'power' && timing.grade === 'perfect' && isJumpServe;
+    const isPerfectPowerServe = effectiveShotKind === 'power' && timing.grade === 'perfect' && isJumpServe;
     this.phase = 'RALLY';
     this.activeTeamSide = 'player';
     this.teamTouches = 3;
@@ -1431,7 +2293,7 @@ export class VolleyballGame {
       this.audio.duckBGM(0.30, 0.20);
       this._triggerMangaSpeedLines();
     }
-    if (shotKind === 'float') {
+    if (effectiveShotKind === 'float') {
       const traitTag =
         this.ball.floatTrait === 'rise'
           ? ' ⬆上飄'
@@ -1442,9 +2304,9 @@ export class VolleyballGame {
     }
 
     const serveSfx =
-      shotKind === 'float'
+      effectiveShotKind === 'float'
         ? 'float'
-        : shotKind === 'tip' || shotKind === 'tip_up' || shotKind === 'tip_down'
+        : effectiveShotKind === 'tip' || effectiveShotKind === 'tip_up' || effectiveShotKind === 'tip_down'
         ? 'tip'
         : this.lastTossWasLeftClick && isJumpServe
         ? 'spike_sweet'
@@ -1480,7 +2342,7 @@ export class VolleyballGame {
         return;
       }
 
-      this.rig.triggerSpike(0);
+      this.rig.triggerFloater();
       const timing = this.reticle.evaluateTiming(false);
       const moveRatio = this._getCurrentMoveSpeedRatio();
       const moveSpeedBoost = 1.0 + moveRatio * 0.22;
@@ -1500,7 +2362,7 @@ export class VolleyballGame {
 
       this.playerTouchCooldown = 0.45;
       this.lastHumanHitRole = 'spike';
-      if (this.mode === 'match') this.flow.recordSpikeAttempt();
+      if (this.mode === 'match' || this.mode === 'story') this.flow.recordSpikeAttempt();
       this.ball.lastTouchTeam = 'player';
       this.ball.lastTouchRole = 'spike';
       this._registerTouch('player', 'spike');
@@ -1594,7 +2456,7 @@ export class VolleyballGame {
 
     if (isDownRoll) {
       // 往下搓球：快速壓腕下搓，貼網急墜進前排三米線空檔（帶強烈正旋下墜！）
-      this.rig.triggerSpike(0);
+      this.rig.triggerSpike(0, this.reticle.stickX, 0.75, 'spike');
       aimZ = THREE.MathUtils.clamp(-2.05 - this.reticle.stickY * 1.15, -4.2, -1.25);
       flightTime = 0.86;
       trailHex = 0xf59e0b;
@@ -1631,7 +2493,7 @@ export class VolleyballGame {
 
     this.playerTouchCooldown = 0.45;
     this.lastHumanHitRole = 'tip';
-    if (this.mode === 'match') this.flow.recordSpikeAttempt();
+    if (this.mode === 'match' || this.mode === 'story') this.flow.recordSpikeAttempt();
     this.ball.lastTouchTeam = 'player';
     this.ball.lastTouchRole = 'tip';
     this._registerTouch('player', 'tip');
@@ -2047,7 +2909,7 @@ export class VolleyballGame {
     }
 
     if (grade === 'perfect') {
-      if (this.mode === 'match') this.flow.recordPerfectHit();
+      if (this.mode === 'match' || this.mode === 'story') this.flow.recordPerfectHit();
       this._spawnSparks(this.ball.pos, spin.colorHex || 0xfacc15, 20);
       this.player.triggerShake(
         0.065 + hitSpeedFactor * 0.045,
@@ -2093,7 +2955,7 @@ export class VolleyballGame {
       // Possession crossed the net -> increment Rally Exchange Count!
       this.rallyCount++;
       this.audio.setRallyCount(this.rallyCount);
-      if (this.rallyCount >= 3 && !this.climaxNotified && this.mode === 'match') {
+      if (this.rallyCount >= 3 && !this.climaxNotified && (this.mode === 'match' || this.mode === 'story')) {
         this.climaxNotified = true;
         this._showToast(`🔥 激烈拉鋸 ${this.rallyCount} 回合！熱血副歌全開！`, '#facc15');
       }
@@ -2102,7 +2964,7 @@ export class VolleyballGame {
     }
     this._updateTouchDots();
 
-    if (this.mode === 'match' && this.teamTouches > 3 && role !== 'block') {
+    if ((this.mode === 'match' || this.mode === 'story') && this.teamTouches > 3 && role !== 'block') {
       const winner = team === 'player' ? 'opp' : 'player';
       this._awardPoint(winner, team === 'player' ? '四次擊球犯規' : '對手四次擊球犯規！');
     }
@@ -2220,10 +3082,31 @@ export class VolleyballGame {
         }
       }
 
+      // Story 1.3 Personal Direct Score Objective Tracker (spike / tip / ace / block / forced opp dig error!)
+      if (this.mode === 'story' && this.storyStage?.personalScoreGoal) {
+        const playerForcedScore =
+          wasPlayerHumanScorer ||
+          (this.lastHumanHitRole !== null && (touchRole === 'dig_error' || pointKind === 'block_out'));
+        if (playerForcedScore) {
+          this.storyState.personalPoints++;
+          this._updateStoryHUD();
+          if (
+            this.storyState.personalPoints >= this.storyStage.personalScoreGoal &&
+            !this.storyState.personalGoalNotified
+          ) {
+            this.storyState.personalGoalNotified = true;
+            if (this.storyStage.goalReachedBanner) {
+              this.storyUI.showEventBanner(this.storyStage.goalReachedBanner, 2500);
+            }
+          }
+        }
+      }
+
       const big = pointKind === 'block' || pointKind === 'ace' || this.playerScore >= this.targetScore - 1;
+      const triggerWave = pointKind === 'block' || pointKind === 'ace';
       this.audio.playWhistle(false);
       this.audio.playCheer(true, big);
-      this.court.triggerCrowdCheer(big ? 1.45 : 1.05);
+      this.court.triggerCrowdCheer(big ? 1.55 : 1.05, triggerWave);
 
       if (pointKind === 'serve_out') {
         this._showBanner('發球出界', reason, '#f97316', '橘黑隊得分');
@@ -2274,16 +3157,56 @@ export class VolleyballGame {
       }
     }
 
+    // Stage 1.6 Spin-Cut Drill: Zero penalty on misses or floor hits — immediately prepare next set!
+    if (this.mode === 'story' && this.storyStage?.spinDrillGoal) {
+      this.phase = 'POINT_PAUSE';
+      this.phaseTimer = 1.1;
+      return;
+    }
+
     const scoreEval = this.flow.evaluateMatchScore(this.playerScore, this.oppScore);
-    this.audio.setMatchPoint(this.mode === 'match' && (scoreEval.isMatchPoint || scoreEval.isDeuce));
+    const isCompetitive = this.mode === 'match' || this.mode === 'story';
+    this.audio.setMatchPoint(isCompetitive && (scoreEval.isMatchPoint || scoreEval.isDeuce));
 
     if (scoreEval.playerWon) this.playerSets++;
     if (scoreEval.oppWon) this.oppSets++;
     this._updateScoreUI(scoreEval);
 
+    // Stage 1.5 Scripted Prelim Elimination: triggers as soon as opponent reaches match point (14) or match ends!
+    if (this.mode === 'story' && this.storyStage?.scriptedLossMode === 'prelim_elimination') {
+      if (this.oppScore >= 14 || scoreEval.winner) {
+        this._handleScriptedLossStage();
+        return;
+      }
+    }
+
+    // Stage 1.8 Scripted Rival Wall Defeat: triggers on 13:15 rival win OR if player pushes to 14 (Rival net stuff-block climax)!
+    if (this.mode === 'story' && this.storyStage?.scriptedLossMode === 'rival_wall') {
+      if (this.oppScore >= 15 || this.playerScore >= 14 || scoreEval.winner) {
+        this._handleScriptedLossStage();
+        return;
+      }
+    }
+
+    // Stage 1.11 Mid-Match Guarantee: if score reaches mid-match threshold (e.g. 7:8 or either side hits 8) before spike collapse, trigger collapse!
+    if (this.mode === 'story' && this.storyStage?.isChapterFinale && !this.storyState.climaxTriggered) {
+      const km = this.storyStage.kneeMechanics || {};
+      if (
+        (this.playerScore >= (km.midMatchTriggerPlayer || 7) && this.oppScore >= (km.midMatchTriggerOpp || 8)) ||
+        this.playerScore >= 8 ||
+        this.oppScore >= 9
+      ) {
+        this._triggerChapterFinaleClimax();
+        return;
+      }
+    }
+
     if (scoreEval.isDeuce && !scoreEval.winner) {
+      this.audio.playCheer(true, true);
+      this.court.triggerCrowdCheer(1.5, true);
       this._showToast('🔥 DEUCE 延長賽！必須領先 2 分才能拿下勝利！', '#facc15');
     } else if (scoreEval.isMatchPoint && !scoreEval.winner) {
+      this.court.triggerCrowdCheer(1.35, true);
       this._showToast(
         scoreEval.matchPointTeam === 'player'
           ? '⚡ MATCH POINT！再拿 1 分就贏得比賽！'
@@ -2293,17 +3216,28 @@ export class VolleyballGame {
     }
 
     if (scoreEval.winner) {
+      // Story 1.11 Guarantee: if match would conclude before the fated knee climax fired, trigger it right now!
+      if (this.mode === 'story' && this.storyStage?.isChapterFinale && !this.storyState.climaxTriggered) {
+        this._triggerChapterFinaleClimax();
+        return;
+      }
+
       this.phase = 'MATCH_OVER';
       this.player.isGameActive = false;
       this.player.unlockPointer();
       this.audio.playEndMatchWhistle();
-      this.court.triggerCrowdCheer(scoreEval.playerWon ? 1.9 : 1.0);
+      this.court.triggerCrowdCheer(scoreEval.playerWon ? 1.9 : 1.0, scoreEval.playerWon);
       this._enterMvpCamera(scoreEval.playerWon);
-      setTimeout(() => {
-        if (this.phase !== 'MATCH_OVER') return;
-        const summary = this.flow.toMatchResult(scoreEval.playerWon, this.playerScore, this.oppScore);
-        if (this.onMatchOver) this.onMatchOver(summary);
-      }, 850);
+
+      if (this.mode === 'story') {
+        this._handleStoryMatchFinished(scoreEval.playerWon, scoreEval);
+      } else {
+        setTimeout(() => {
+          if (this.phase !== 'MATCH_OVER') return;
+          const summary = this.flow.toMatchResult(scoreEval.playerWon, this.playerScore, this.oppScore);
+          if (this.onMatchOver) this.onMatchOver(summary);
+        }, 850);
+      }
     } else {
       this.phase = 'POINT_PAUSE';
       this.phaseTimer = 2.05;
@@ -2427,20 +3361,78 @@ export class VolleyballGame {
 
   _loop(now) {
     requestAnimationFrame(this._loop);
-    const dt = Math.min(0.05, (now - this._lastTime) / 1000);
+    const rawDt = Math.min(0.05, (now - this._lastTime) / 1000);
     this._lastTime = now;
 
     if (!this.paused) {
-      // Guarantee First-Person VRM Arms stay visible in all Playing states (and hidden only in Title / MVP 3rd-person camera!)
-      this.rig.root.visible = this.mode !== 'menu' && !this.mvpCameraState.active;
-      this.elapsed += dt;
-      this._update(dt);
+      // Guarantee First-Person VRM Arms stay visible in all Playing states (and hidden in Title / MVP / Climax!)
+      const inClimax3p = Boolean(this.storyState?.climaxState && this.storyState.climaxState.phase !== 'slowmo');
+      this.rig.root.visible = this.mode !== 'menu' && !this.mvpCameraState.active && !inClimax3p;
+      const dt = rawDt * this.timeScale;
+      this.elapsed += rawDt;
+      this._update(dt, rawDt);
     }
 
     this.composer.render();
   }
 
-  _update(dt) {
+  _update(dt, rawDt = dt) {
+    // === STORY 1.4 FATED CLIMAX CAMERA & SUNSET MEMORY ORCHESTRATION ===
+    if (this.storyState?.climaxState) {
+      const cs = this.storyState.climaxState;
+      cs.t += rawDt;
+
+      if (cs.phase === 'slowmo') {
+        // Dramatic slow-motion ball & player trajectory right on the final all-out spike!
+        this.ball.step(dt);
+        this.player._syncCamera(rawDt);
+        this.court.update(dt);
+        this._updateSparks(dt);
+        return;
+      }
+
+      if (cs.phase === 'freeze' || cs.phase === 'rush' || cs.phase === 'sunset') {
+        const ease = 1 - Math.pow(1 - Math.min(1, cs.t / 1.1), 3);
+        const orbitA = cs.phase === 'sunset' ? Math.sin(cs.t * 0.28) * 0.32 : 0.22;
+        const dist = cs.phase === 'sunset' ? 3.55 : 2.55;
+        const targetCam = new THREE.Vector3(
+          cs.heroPos.x + Math.sin(orbitA) * dist,
+          cs.phase === 'sunset' ? 1.55 : 1.05,
+          cs.heroPos.z + Math.cos(orbitA) * dist
+        );
+        const targetLook = new THREE.Vector3(cs.heroPos.x, cs.phase === 'sunset' ? 1.02 : 0.72, cs.heroPos.z);
+
+        this.camera.position.lerp(targetCam, Math.min(1, rawDt * (cs.phase === 'freeze' ? 4.5 : 2.2) + ease * 0.04));
+        this.camera.lookAt(targetLook);
+
+        const faceYaw = Math.atan2(targetCam.x - cs.heroPos.x, targetCam.z - cs.heroPos.z);
+        this.heroShowcase.pose = 'kneel_injury';
+        this.heroShowcase.poseTimer = 999;
+        this.heroShowcase.update(cs.phase === 'freeze' ? rawDt * 0.15 : rawDt, cs.heroPos, faceYaw, 0, false, this.elapsed);
+
+        if (cs.phase === 'rush' || cs.phase === 'sunset') {
+          this.ai.rushAlliesToHero(cs.heroPos, rawDt, this.elapsed);
+        }
+
+        if (cs.phase === 'sunset' && this.colorGradePass?.uniforms) {
+          this.colorGradePass.uniforms.uDesaturate.value = THREE.MathUtils.lerp(
+            this.colorGradePass.uniforms.uDesaturate.value,
+            0.08,
+            Math.min(1, rawDt * 1.4)
+          );
+          this.colorGradePass.uniforms.uSunsetBoost.value = THREE.MathUtils.lerp(
+            this.colorGradePass.uniforms.uSunsetBoost.value,
+            1.15,
+            Math.min(1, rawDt * 1.3)
+          );
+        }
+
+        this.court.update(cs.phase === 'freeze' ? 0 : rawDt * 0.5);
+        this._updateSparks(rawDt);
+        return;
+      }
+    }
+
     if (this.playerTouchCooldown > 0) this.playerTouchCooldown = Math.max(0, this.playerTouchCooldown - dt);
     if (this.blockTouchCooldown > 0) this.blockTouchCooldown = Math.max(0, this.blockTouchCooldown - dt);
     if (this.mineTimer > 0) {
@@ -2512,7 +3504,9 @@ export class VolleyballGame {
         }
       }
 
-      this.court.update(dt);
+      this.env.update(dt, this.camera);
+      this._updateLightingOverlays();
+      this.court.update(dt, this.env.getPhysicsEnv());
       this._updateSparks(dt);
       return;
     }
@@ -2542,7 +3536,9 @@ export class VolleyballGame {
       this.heroShowcase.getBallCradleWorldPos(this.showcaseBall.position, heroFaceYaw);
       this.showcaseBall.rotation.y += dt * 0.45;
 
-      this.court.update(dt);
+      this.env.update(dt, this.camera);
+      this._updateLightingOverlays();
+      this.court.update(dt, this.env.getPhysicsEnv());
       this.ai.update(dt, {
         rallyActive: false,
         playerPos: this.player.pos,
@@ -2555,12 +3551,40 @@ export class VolleyballGame {
       return;
     }
 
+    // During Story Cutscene Dialogues (pre-match / mid-match), keep court ambient visuals gently alive without advancing rally!
+    if (this.storyCutsceneActive && !this.mvpCameraState.active) {
+      this.env.update(rawDt, this.camera);
+      this.court.update(rawDt, this.env.getPhysicsEnv());
+      this._updateSparks(rawDt);
+      return;
+    }
+
     this.player.canBlock =
       this.phase === 'RALLY' &&
       (this.activeTeamSide === 'opp' || (this.mode === 'practice' && this.practiceDrill === 'block'));
 
     const showBlockPrompt = this.player.canBlock && this.player.pos.z <= 3.2 && !this.player.isBlocking;
     this.hud.blockPrompt.classList.toggle('hidden', !showBlockPrompt);
+
+    // Story 1.11 Right Knee Pain Vignette & Tense Breathing (ONLY when canBreak is true!)
+    if (this.mode === 'story' && this.storyStage?.kneeMechanics?.canBreak && this.hud.kneePainVignette) {
+      const kneePct = this.storyState.kneeDurability / Math.max(1, this.storyState.kneeMax);
+      const nearEnd = Math.max(this.playerScore, this.oppScore) >= 13;
+      const painFactor = Math.max(kneePct < 0.55 ? (0.55 - kneePct) / 0.55 : 0, nearEnd ? 0.42 : 0);
+      if (painFactor > 0.04) {
+        const pulse = 0.55 + 0.45 * Math.sin(this.elapsed * (3.2 + painFactor * 3.8));
+        this.hud.kneePainVignette.classList.remove('hidden');
+        this.hud.kneePainVignette.style.opacity = (painFactor * pulse * 0.82).toFixed(3);
+        this.storyState.kneeBreathTimer -= rawDt;
+        if (this.storyState.kneeBreathTimer <= 0) {
+          this.storyState.kneeBreathTimer = Math.max(2.6, 5.4 - painFactor * 2.4);
+          this.audio.playBreathingGasp(0.45 + painFactor * 0.65);
+        }
+      } else {
+        this.hud.kneePainVignette.classList.add('hidden');
+        this.hud.kneePainVignette.style.opacity = '0';
+      }
+    }
 
     if (this.phase === 'OPP_SERVE_WAIT') {
       this.phaseTimer -= dt;
@@ -2743,7 +3767,13 @@ export class VolleyballGame {
       this.ball.shadowMesh.position.set(this.ball.pos.x, 0.012, this.ball.pos.z);
     }
 
-    this.court.update(dt);
+    this.env.update(dt, this.camera);
+    this._updateLightingOverlays();
+    this.court.update(dt, this.env.getPhysicsEnv(), {
+      pos: this.ball.pos,
+      vel: this.ball.vel,
+      active: this.ball.active && !this.ball.heldBy,
+    });
     this._updateSparks(dt);
     this._updateHUD(dt);
 
@@ -2877,8 +3907,9 @@ export class VolleyballGame {
     if (this.hud.setsPlayer) this.hud.setsPlayer.textContent = String(this.playerSets);
     if (this.hud.setsOpp) this.hud.setsOpp.textContent = String(this.oppSets);
     if (this.hud.deuceBadge) {
-      const showDeuce = this.mode === 'match' && evalRes.isDeuce;
-      const showMP = this.mode === 'match' && !evalRes.isDeuce && evalRes.isMatchPoint;
+      const isComp = this.mode === 'match' || this.mode === 'story';
+      const showDeuce = isComp && evalRes.isDeuce;
+      const showMP = isComp && !evalRes.isDeuce && evalRes.isMatchPoint;
       this.hud.deuceBadge.classList.toggle('hidden', !showDeuce && !showMP);
       if (showDeuce) {
         this.hud.deuceBadge.textContent = '🔥 DEUCE 延長賽';
@@ -2892,6 +3923,8 @@ export class VolleyballGame {
     const boardLabel =
       this.mode === 'practice'
         ? 'PRACTICE DRILL'
+        : this.mode === 'story' && this.storyStage
+        ? `STORY ${this.storyStage.code}`
         : evalRes.isDeuce
         ? '🔥 DEUCE OVERTIME'
         : evalRes.isMatchPoint

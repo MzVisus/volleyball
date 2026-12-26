@@ -119,6 +119,54 @@ function createFloorCrackTexture() {
   return tex;
 }
 
+// Procedural Translucent Air-Ripple / Kármán Vortex Distortion Ring Texture (飄球專屬扭曲氣流波紋!)
+function createAirRippleTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+  const cx = 128;
+  const cy = 128;
+
+  // Soft outer turbulent haze halo
+  const grad = ctx.createRadialGradient(cx, cy, 48, cx, cy, 122);
+  grad.addColorStop(0, 'rgba(224, 242, 254, 0)');
+  grad.addColorStop(0.45, 'rgba(186, 230, 253, 0.24)');
+  grad.addColorStop(0.72, 'rgba(255, 255, 255, 0.42)');
+  grad.addColorStop(0.88, 'rgba(196, 181, 253, 0.20)');
+  grad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 122, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Two irregular wavy refraction rings simulating unstable Kármán air ripples
+  const drawWavyRing = (baseR, amp, freq, phase, strokeStyle, lineW) => {
+    ctx.beginPath();
+    const steps = 64;
+    for (let i = 0; i <= steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const r = baseR + Math.sin(a * freq + phase) * amp + Math.cos(a * (freq + 2) - phase * 1.4) * (amp * 0.55);
+      const x = cx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = lineW;
+    ctx.stroke();
+  };
+
+  drawWavyRing(92, 6.5, 5, 0.4, 'rgba(240, 249, 255, 0.68)', 4.5);
+  drawWavyRing(68, 4.5, 7, 1.9, 'rgba(165, 243, 252, 0.45)', 3.0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class BallPhysics {
   constructor(scene, audio) {
     this.scene = scene;
@@ -132,13 +180,26 @@ export class BallPhysics {
     this.lastTouchTeam = null;
     this.lastTouchRole = null;
     this.shotType = 'normal'; // 'normal' | 'float' | 'spike' | 'tip'
+    this.isFloater = false;
     this.isFloat = false;
     this.floatPhase = 0;
+    this.floatPhaseA = 0;
+    this.floatPhaseB = 0;
+    this.floatPhaseV = 0;
     this.floatElapsed = 0;
     this.flightElapsed = 0; // Tracks elapsed flight time for late-breaking Topspin drop!
     this.floatVertBias = 0; // Random upward rise (+) or sudden post-net drop (-)
     this.floatTrait = 'sway'; // 'rise' | 'drop' | 'sway'
     this.floatLaunchZ = 0;
+    this.floatLaunchSpeed = 0;
+    this.floatStallSpeed = 0;
+    this.floatCrossedNet = false;
+    this.floatPostNetElapsed = 0;
+    this.floatStallDelay = 0.16;
+    this.floatStallTriggered = false;
+    this.floatStallTimer = 0;
+    this.floatRippleSpawnTimer = 0;
+    this.floatRippleCursor = 0;
     this.netTouchedThisFlight = false;
     this.floorBounced = false;
     this.trailColor = new THREE.Color(0xffffff);
@@ -293,6 +354,33 @@ export class BallPhysics {
     scene.add(this.shockRing);
     this.shockTimer = 0;
 
+    // === 3a. Floater-Exclusive Translucent Air Ripple Distortion Trail Pool (飄球扭曲空氣波紋!) ===
+    this.floatRipples = [];
+    const rippleTex = createAirRippleTexture();
+    const rippleGeo = new THREE.PlaneGeometry(0.46, 0.46);
+    for (let i = 0; i < 14; i++) {
+      const rMat = new THREE.MeshBasicMaterial({
+        map: rippleTex,
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const rMesh = new THREE.Mesh(rippleGeo, rMat);
+      rMesh.visible = false;
+      rMesh.frustumCulled = false;
+      scene.add(rMesh);
+      this.floatRipples.push({
+        mesh: rMesh,
+        life: 0,
+        maxLife: 0.42,
+        baseScale: 0.85,
+        baseOpacity: 0.34,
+        spinDir: i % 2 === 0 ? 1 : -1,
+      });
+    }
+
     // === 3b. Horizontal Floor-Slam Shockwave Rings + Anime Floor Crack Decal (釘地板衝擊波＋裂紋!) ===
     this.floorShockGroup = new THREE.Group();
     const fOuterMat = new THREE.MeshBasicMaterial({
@@ -394,6 +482,46 @@ export class BallPhysics {
     this.onFloorHit = null;
     this.onFloorBounce = null;
     this.onNetHit = null;
+
+    // Live Environment Physics State (coupled from EnvironmentSystem!)
+    this.envPhysics = {
+      windVec: new THREE.Vector3(0, 0, 0),
+      windSpeed: 0,
+      isWet: false,
+      surfaceBounceMult: 1.0,
+      surfaceType: 'taraflex',
+    };
+  }
+
+  setEnvironmentPhysics(env) {
+    if (!env) return;
+    if (env.windVec) this.envPhysics.windVec.copy(env.windVec);
+    this.envPhysics.windSpeed = env.windSpeed ?? this.envPhysics.windVec.length();
+    this.envPhysics.isWet = Boolean(env.isWet);
+    this.envPhysics.surfaceBounceMult = env.surfaceBounceMult ?? 1.0;
+    this.envPhysics.surfaceType = env.surfaceType || 'taraflex';
+  }
+
+  /**
+   * Wind Physics Coupling:
+   * - Applies lateral & longitudinal airflow thrust to the ball.
+   * - Slower balls (high sets, lobs, floaters, tips) drift MUCH more visibly than fast spikes!
+   * - Crosswind gently increases aerodynamic spin decay.
+   */
+  static applyWindAerodynamics(vel, omega, windVec, shotType, dt) {
+    if (!windVec) return;
+    const windSpd = windVec.length();
+    if (windSpd <= 0.05) return;
+    const ballSpd = vel.length();
+    const slowWeight = THREE.MathUtils.clamp(10.8 / Math.max(3.4, ballSpd), 0.35, 2.25);
+    const shotMult = shotType === 'float' || shotType === 'tip' ? 1.28 : 1.0;
+    const pushCoeff = 0.54 * slowWeight * shotMult;
+    vel.x += windVec.x * pushCoeff * dt;
+    vel.z += windVec.z * pushCoeff * dt;
+    if (omega && omega.lengthSq() > 0.001) {
+      const windSpinDecay = Math.pow(Math.max(0.96, 1 - windSpd * 0.0045), dt * 60);
+      omega.multiplyScalar(windSpinDecay);
+    }
   }
 
   _createRibbonMesh(blending = THREE.AdditiveBlending, opacity = 0.92) {
@@ -455,6 +583,32 @@ export class BallPhysics {
     }
   }
 
+  _spawnFloatRipple(baseScale = 0.82, baseOpacity = 0.34) {
+    if (!this.floatRipples || this.floatRipples.length === 0) return;
+    const r = this.floatRipples[this.floatRippleCursor % this.floatRipples.length];
+    this.floatRippleCursor++;
+    r.life = r.maxLife;
+    r.baseScale = baseScale;
+    r.baseOpacity = baseOpacity;
+    r.mesh.position.copy(this.pos);
+    if (this.vel.lengthSq() > 0.04) {
+      r.mesh.lookAt(this.pos.x + this.vel.x, this.pos.y + this.vel.y, this.pos.z + this.vel.z);
+    }
+    r.mesh.rotation.z += Math.random() * Math.PI * 2;
+    r.mesh.scale.setScalar(baseScale);
+    r.mesh.material.opacity = baseOpacity;
+    r.mesh.visible = true;
+  }
+
+  _clearFloatRipples() {
+    if (!this.floatRipples) return;
+    for (const r of this.floatRipples) {
+      r.life = 0;
+      r.mesh.visible = false;
+      r.mesh.material.opacity = 0;
+    }
+  }
+
   resetTo(x, y, z, heldBy = null) {
     this.pos.set(x, y, z);
     this.vel.set(0, 0, 0);
@@ -463,15 +617,22 @@ export class BallPhysics {
     this.heldBy = heldBy;
     this.floorBounced = false;
     this.netTouchedThisFlight = false;
+    this.isFloater = false;
     this.isFloat = false;
     this.floatElapsed = 0;
     this.flightElapsed = 0;
     this.floatVertBias = 0;
     this.floatTrait = 'sway';
+    this.floatCrossedNet = false;
+    this.floatPostNetElapsed = 0;
+    this.floatStallTriggered = false;
+    this.floatStallTimer = 0;
+    this.floatRippleSpawnTimer = 0;
     this.shotType = 'normal';
     this.trailStyle = 'pass';
     this.trailColor.setHex(0xffffff);
     this.trailHistory = [];
+    this._clearFloatRipples();
     this.floorShockGroup.visible = false;
     this.floorShockTimer = 0;
     this.floorCrackTimer = 0;
@@ -534,32 +695,47 @@ export class BallPhysics {
     this.active = true;
     this.vel.copy(vel);
     this.shotType = shotType;
-    this.isFloat = shotType === 'float';
+    this.isFloater = shotType === 'float';
+    this.isFloat = this.isFloater;
     this.floatPhase = Math.random() * Math.PI * 2;
+    this.floatPhaseA = Math.random() * Math.PI * 2;
+    this.floatPhaseB = Math.random() * Math.PI * 2;
+    this.floatPhaseV = Math.random() * Math.PI * 2;
     this.floatElapsed = 0;
     this.flightElapsed = 0;
     this.floatLaunchZ = this.pos.z;
-    if (this.isFloat) {
-      // Randomize float vertical trajectory: 36% sudden Drop, 34% upward Rise/Lift, 30% pure Knuckle Sway!
+    this.floatLaunchSpeed = this.vel.length();
+    this.floatCrossedNet = false;
+    this.floatPostNetElapsed = 0;
+    this.floatStallTriggered = false;
+    this.floatStallTimer = 0;
+    this.floatRippleSpawnTimer = 0;
+    if (this.isFloater) {
+      // Lock angular velocity strictly to ~0 for authentic non-spinning knuckleball floater!
+      this.omega.set(0, 0, 0);
+      // Critical stall velocity threshold (~86–92% of launch speed) & randomized post-net stall timing
+      this.floatStallSpeed = this.floatLaunchSpeed * (0.86 + Math.random() * 0.06);
+      this.floatStallDelay = 0.09 + Math.random() * 0.17;
+      // Label trait cleanly for HUD callouts (55% Post-Net Stall Drop, 25% Deep Lift + Stall, 20% Heavy S-Sway)
       const roll = Math.random();
-      if (roll < 0.36) {
+      if (roll < 0.55) {
         this.floatTrait = 'drop';
-        this.floatVertBias = -(1.55 + Math.random() * 1.15);
-      } else if (roll < 0.70) {
+        this.floatVertBias = -1.0;
+      } else if (roll < 0.80) {
         this.floatTrait = 'rise';
-        this.floatVertBias = 1.3 + Math.random() * 1.05;
+        this.floatVertBias = 1.0;
       } else {
         this.floatTrait = 'sway';
-        this.floatVertBias = (Math.random() - 0.5) * 0.55;
+        this.floatVertBias = 0;
       }
     } else {
       this.floatTrait = 'sway';
       this.floatVertBias = 0;
-    }
-    if (omega) {
-      this.omega.copy(omega);
-    } else {
-      this.omega.set(0, 0, 0);
+      if (omega) {
+        this.omega.copy(omega);
+      } else {
+        this.omega.set(0, 0, 0);
+      }
     }
     this.netTouchedThisFlight = false;
 
@@ -568,15 +744,18 @@ export class BallPhysics {
     const launchSpd = this.vel.length();
     this.trailPower = THREE.MathUtils.clamp((launchSpd - 6.0) / 14.0, 0.35, 1.65);
 
-    if (isPerfectPower || (shotType === 'spike' && launchSpd >= 19.8)) {
+    if (this.isFloater) {
+      // FLOATER: NO fire or heavy speed streak! Uses subtle translucent Air Ripple Distortion Rings + micro-flutter!
+      this.trailStyle = 'float';
+      this.trailColor.setHex(0xbae6fd);
+      this.trailSpinHex = 0xe0f2fe;
+      this.trailHistory = [];
+      this._spawnFloatRipple(0.95, 0.36);
+    } else if (isPerfectPower || (shotType === 'spike' && launchSpd >= 19.8)) {
       // PERFECT POWER SPIKE: Blazing orange-red flame + interwoven black manga speed lines!
       this.trailStyle = 'perfect_fire';
       this.trailColor.setHex(0xff5200);
       this.trailSpinHex = 0xfacc15;
-    } else if (shotType === 'float') {
-      this.trailStyle = 'float';
-      this.trailColor.setHex(0xc084fc);
-      this.trailSpinHex = 0xe9d5ff;
     } else if (spinMag >= 7.5 || shotType === 'spike') {
       // SPIN / CUT SHOT: Electric Blue (side-spin) or Golden-Yellow (topspin/wrist cut) spiral airflow!
       this.trailStyle = 'spin';
@@ -783,6 +962,27 @@ export class BallPhysics {
       }
     }
 
+    // Animate expanding translucent Air Ripple Distortion Rings for floaters!
+    for (const r of this.floatRipples) {
+      if (r.life > 0) {
+        r.life = Math.max(0, r.life - dt);
+        if (r.life <= 0) {
+          r.mesh.visible = false;
+        } else {
+          const p = 1 - r.life / r.maxLife;
+          const easeOut = 1 - Math.pow(1 - p, 2.2);
+          const scale = r.baseScale * (0.85 + easeOut * 2.15);
+          r.mesh.scale.set(
+            scale * (1 + Math.sin(p * 14.0) * 0.09),
+            scale * (1 + Math.cos(p * 12.0) * 0.09),
+            1
+          );
+          r.mesh.rotation.z += r.spinDir * dt * 2.6;
+          r.mesh.material.opacity = r.baseOpacity * (1 - p) * (1 - p * 0.35);
+        }
+      }
+    }
+
     if (!this.active || this.heldBy) {
       this.syncVisuals();
       return;
@@ -808,30 +1008,83 @@ export class BallPhysics {
         this.omega.multiplyScalar(Math.pow(PHYSICS.SPIN_DECAY, subDt * 60));
       }
 
-      // Speed-Scaled Knuckleball Flutter + Random Rise/Drop Trajectory for Float balls (60–80 km/h 越快飄越大力 + 隨機上升/下墜!)
-      if (this.isFloat && !this.floorBounced && speed > 4.5) {
+      // Environmental Wind Airflow (semi-indoor & outdoor venues; slower balls drift more!)
+      if (!this.floorBounced && this.envPhysics.windSpeed > 0.05) {
+        BallPhysics.applyWindAerodynamics(this.vel, this.omega, this.envPhysics.windVec, this.shotType, subDt);
+      }
+
+      // === KÁRMÁN VORTEX FLOATER / KNUCKLEBALL AERODYNAMICS ===
+      // 1. Angular velocity strictly locked to ~0 (zero spin!)
+      // 2. Non-integer multi-frequency sine superposition along horizontal Right Vector -> 30–60 cm S-sway / sudden break
+      // 3. First half of flight (pre-net): buoyant aerodynamic lift + irregular vertical flutter (flies flatter/deeper!)
+      // 4. Post-net Mid-Flight Stall Drop: once across net & speed decays to critical stall threshold -> lift cuts to 0
+      //    and a sudden downward stall drop impulse pulls the ball sharply toward the floor!
+      if (this.isFloater && !this.floorBounced && speed > 3.2) {
+        this.omega.set(0, 0, 0);
         this.floatElapsed += subDt;
-        const speedScale = THREE.MathUtils.clamp((speed - 7.5) / 5.2, 0.65, 1.55);
-        this.floatPhase += subDt * (12.2 + speedScale * 4.0);
-        const baseAmp = PHYSICS.FLOAT_FLUTTER_ACCEL * speedScale;
-        const swayBoost = this.floatTrait === 'sway' ? 1.2 : 1.0;
+        const t = this.floatElapsed;
+        const speedScale = THREE.MathUtils.clamp((speed - 6.5) / 5.8, 0.65, 1.55);
 
-        const flutterX =
-          (Math.sin(this.floatPhase) + 0.45 * Math.sin(this.floatPhase * 2.13 + 1.15)) *
-          baseAmp *
-          swayBoost;
-        const flutterYOsc = Math.cos(this.floatPhase * 1.48) * (baseAmp * 0.68);
+        // Flight-relative horizontal Right Vector (perpendicular to horizontal flight direction!)
+        const horizSpd = Math.hypot(this.vel.x, this.vel.z);
+        const rx = horizSpd > 0.05 ? -this.vel.z / horizSpd : 1;
+        const rz = horizSpd > 0.05 ? this.vel.x / horizSpd : 0;
 
-        // Smoothly ramp in random vertical rise or drop after launch;
-        // For 'drop' floats, hold back before net so it clears the tape cleanly then drops sharply on the other side!
-        let biasEnv = THREE.MathUtils.clamp((this.floatElapsed - 0.2) / 0.24, 0, 1);
-        if (this.floatVertBias < 0 && Math.sign(this.pos.z) === Math.sign(this.floatLaunchZ)) {
-          biasEnv *= 0.18;
+        // Non-integer incommensurate frequencies (1 : φ : e) -> unpredictable Perlin-like Kármán vortex shedding!
+        const swayMult = this.floatTrait === 'sway' ? 1.24 : 1.0;
+        const vortexLat =
+          Math.sin(t * 5.7 + this.floatPhaseA) * 0.64 +
+          Math.sin(t * 9.22 + this.floatPhaseB) * 0.56 +
+          Math.sin(t * 15.49 + this.floatPhaseA * 1.618) * 0.26;
+        const lateralAccel = vortexLat * (6.2 + speedScale * 4.2) * swayMult;
+        this.vel.x += rx * lateralAccel * subDt;
+        this.vel.z += rz * lateralAccel * subDt;
+
+        // Check if floater has crossed the net into the receiving court
+        if (
+          !this.floatCrossedNet &&
+          Math.sign(this.pos.z) !== 0 &&
+          Math.sign(this.pos.z) !== Math.sign(this.floatLaunchZ)
+        ) {
+          this.floatCrossedNet = true;
         }
-        const verticalBias = this.floatVertBias * biasEnv * (0.72 + speedScale * 0.45);
 
-        this.vel.x += flutterX * subDt;
-        this.vel.y += (flutterYOsc + verticalBias) * subDt;
+        if (!this.floatCrossedNet) {
+          // PRE-NET: Subtle upward buoyant lift + vertical flutter (ball floats further & flatter than expected!)
+          const vertFlutter =
+            (Math.sin(t * 6.9 + this.floatPhaseV) * 0.65 +
+              Math.sin(t * 11.17 + this.floatPhaseB) * 0.35) *
+            1.25;
+          const liftBonus = this.floatTrait === 'rise' ? 2.75 : 2.15;
+          this.vel.y += (liftBonus + vertFlutter) * subDt;
+        } else {
+          // POST-NET: Monitor speed decay / elapsed time -> trigger sudden MID-FLIGHT STALL DROP!
+          this.floatPostNetElapsed += subDt;
+          if (
+            !this.floatStallTriggered &&
+            (speed <= this.floatStallSpeed || this.floatPostNetElapsed >= this.floatStallDelay)
+          ) {
+            this.floatStallTriggered = true;
+            this.floatStallTimer = this.floatTrait === 'rise' ? 0.18 : 0.27;
+            this._spawnFloatRipple(1.45, 0.44);
+          }
+
+          if (this.floatStallTriggered) {
+            if (this.floatStallTimer > 0) {
+              this.floatStallTimer = Math.max(0, this.floatStallTimer - subDt);
+              // Upward lift OFF + sudden sharp downward stall drop impulse!
+              const stallDropAccel = this.floatTrait === 'drop' ? 9.4 : 7.2;
+              this.vel.y -= stallDropAccel * subDt;
+            } else {
+              // Residual post-stall sink
+              this.vel.y -= 2.2 * subDt;
+            }
+          } else {
+            // Brief deceptive float right over the tape before stall collapse!
+            const overNetFlutter = Math.sin(t * 8.4 + this.floatPhaseV) * 1.15 + 0.7;
+            this.vel.y += overNetFlutter * subDt;
+          }
+        }
       }
 
       this.pos.addScaledVector(this.vel, subDt);
@@ -892,28 +1145,32 @@ export class BallPhysics {
             this.lastTouchRole === 'block' ||
             preSpeed >= 12.5);
 
+        const surfaceBounce = this.envPhysics.surfaceBounceMult || 1.0;
+        const wetBounceHeightMult = this.envPhysics.isWet ? 0.88 : 1.0;
+        const wetSkidSpeedMult = this.envPhysics.isWet ? 1.18 : 1.0;
+
         if (isSpikeSlam) {
-          // Exaggerated Haikyuu-style explosive hardwood spike bounce!
-          // Close-range / steep bounces (near net or inside 3m line) launch EVEN HIGHER into the gym rafters!
+          // Exaggerated Haikyuu-style explosive spike bounce scaled by turf softness & court wetness!
           const slamScale = THREE.MathUtils.clamp((preSpeed - 9.0) / 10.5, 0.25, 1.5);
           const netProximity = THREE.MathUtils.clamp(1 - Math.abs(impactPos.z) / 6.5, 0, 1);
           const steepness = THREE.MathUtils.clamp(preVy / Math.max(1.0, preSpeed), 0, 1);
           const closeHighBoost = 1.0 + netProximity * 0.48 + steepness * 0.28;
 
           const baseBounceVy = Math.max(preVy * (1.06 + slamScale * 0.24), 5.8 + slamScale * 4.8);
-          this.vel.y = Math.min(14.2, baseBounceVy * closeHighBoost);
-          const carryBoost = 1.08 + slamScale * 0.16;
+          this.vel.y = Math.min(14.2, baseBounceVy * closeHighBoost) * surfaceBounce * wetBounceHeightMult;
+          const carryBoost = (1.08 + slamScale * 0.16) * wetSkidSpeedMult;
           this.vel.x *= carryBoost;
           this.vel.z *= carryBoost;
           this.omega.multiplyScalar(0.8);
-          this.triggerImpactWave(this.trailColor.getHex(), new THREE.Vector3(0, 1, 0));
+          this.triggerImpactWave(this.envPhysics.isWet ? 0xbae6fd : this.trailColor.getHex(), new THREE.Vector3(0, 1, 0));
           this.triggerFloorSlamVFX(impactPos, preSpeed, true);
         } else {
-          // Lively rebound on normal balls & subsequent bounces
+          // Lively rebound on normal balls & subsequent bounces (soft grass -15%, wet skid hydroplane!)
           const speedRest = THREE.MathUtils.clamp(PHYSICS.FLOOR_RESTITUTION + preSpeed * 0.012, 0.72, 0.94);
-          this.vel.y = preVy * speedRest;
-          this.vel.x *= 0.90;
-          this.vel.z *= 0.90;
+          this.vel.y = preVy * speedRest * surfaceBounce * wetBounceHeightMult;
+          const horizCarry = Math.min(1.12, 0.90 * wetSkidSpeedMult);
+          this.vel.x *= horizCarry;
+          this.vel.z *= horizCarry;
           this.omega.multiplyScalar(0.7);
           if (wasFirstBounce && preSpeed > 5.5) {
             this.triggerFloorSlamVFX(impactPos, preSpeed, false);
@@ -933,15 +1190,28 @@ export class BallPhysics {
       }
     }
 
-    // Rotate 3D ball visually
-    const spinAxis = this.omega.clone();
-    const spinSpeed = spinAxis.length();
-    if (spinSpeed > 0.05) {
-      spinAxis.normalize();
-      this.mesh.rotateOnWorldAxis(spinAxis, spinSpeed * dt);
-    } else if (this.vel.lengthSq() > 0.2) {
-      this.mesh.rotation.x += this.vel.z * dt * 0.6;
-      this.mesh.rotation.z -= this.vel.x * dt * 0.6;
+    // Rotate 3D ball visually:
+    // For Floaters (isFloater && airborne): LOCK spin near zero so panels visibly DO NOT rotate (only tiny eerie tremor!)
+    if (this.isFloater && !this.floorBounced) {
+      this.mesh.rotation.x += Math.sin(this.trailAnimTime * 48.0) * dt * 0.14;
+      this.mesh.rotation.y += Math.cos(this.trailAnimTime * 57.0) * dt * 0.12;
+      if (this.vel.length() > 4.0) {
+        this.floatRippleSpawnTimer -= dt;
+        if (this.floatRippleSpawnTimer <= 0) {
+          this.floatRippleSpawnTimer = 0.046;
+          this._spawnFloatRipple(0.76, 0.30);
+        }
+      }
+    } else {
+      const spinAxis = this.omega.clone();
+      const spinSpeed = spinAxis.length();
+      if (spinSpeed > 0.05) {
+        spinAxis.normalize();
+        this.mesh.rotateOnWorldAxis(spinAxis, spinSpeed * dt);
+      } else if (this.vel.lengthSq() > 0.2) {
+        this.mesh.rotation.x += this.vel.z * dt * 0.6;
+        this.mesh.rotation.z -= this.vel.x * dt * 0.6;
+      }
     }
 
     // Record trail point
@@ -982,6 +1252,9 @@ export class BallPhysics {
         BallPhysics.applySpinAerodynamics(v, w, this.flightElapsed + t, stepDt, mag);
         w.multiplyScalar(Math.pow(PHYSICS.SPIN_DECAY, stepDt * 60));
       }
+      if (this.envPhysics.windSpeed > 0.05) {
+        BallPhysics.applyWindAerodynamics(v, w, this.envPhysics.windVec, this.shotType, stepDt);
+      }
       p.addScaledVector(v, stepDt);
       t += stepDt;
       samplePoints.push(p.clone());
@@ -1003,15 +1276,40 @@ export class BallPhysics {
       ringHex = 0x38bdf8;
     }
 
+    let ringX = p.x;
+    let ringZ = p.z;
+    let ringPulse = 1 + Math.sin(performance.now() * 0.011) * 0.1;
+
+    // FLOATER LANDING RING INTERFERENCE: dynamically wobbles & drifts with live Kármán turbulence
+    // so receivers CANNOT camp on a static point and must track the ball & micro-adjust stance/reticle!
+    if (this.isFloater && !this.floorBounced) {
+      const wt = this.trailAnimTime;
+      const timeRemaining = THREE.MathUtils.clamp(t, 0.05, 1.35);
+      const wobbleAmp = THREE.MathUtils.clamp(timeRemaining * 0.44, 0.04, 0.56);
+      const wobbleX =
+        (Math.sin(wt * 6.4 + this.floatPhaseA) * 0.62 +
+          Math.sin(wt * 10.35 + this.floatPhaseB) * 0.38) *
+        wobbleAmp;
+      const wobbleZ =
+        (Math.cos(wt * 5.8 + this.floatPhaseV) * 0.58 +
+          Math.sin(wt * 9.41 + this.floatPhaseA) * 0.42) *
+        wobbleAmp *
+        (this.floatStallTriggered ? 0.55 : 0.92);
+      ringX += wobbleX;
+      ringZ += wobbleZ;
+      ringPulse = 1.06 + Math.sin(wt * 17.5) * 0.16;
+      ringHex = !this.predictedLanding.inBounds ? 0xf59e0b : 0xa5f3fc;
+    }
+
     this.landingRing.visible = true;
     this.landingDot.visible = true;
-    this.landingRing.position.set(p.x, 0.018, p.z);
-    this.landingDot.position.set(p.x, 0.02, p.z);
+    this.landingRing.position.set(ringX, 0.018, ringZ);
+    this.landingDot.position.set(ringX, 0.02, ringZ);
     this.landingRing.material.color.setHex(ringHex);
-    const pulse = 1 + Math.sin(performance.now() * 0.011) * 0.1;
-    this.landingRing.scale.setScalar(pulse);
+    this.landingRing.material.opacity = this.isFloater ? 0.62 + Math.sin(this.trailAnimTime * 19) * 0.2 : 0.85;
+    this.landingRing.scale.setScalar(ringPulse);
 
-    // Distribute 3D trajectory preview beads along the predicted curved arc!
+    // Distribute 3D trajectory preview beads along the predicted curved arc (subtly rippled & faded for floaters!)
     const total = samplePoints.length;
     for (let i = 0; i < this.arcBeadCount; i++) {
       const bead = this.arcBeads[i];
@@ -1022,12 +1320,25 @@ export class BallPhysics {
       const frac = (i + 1) / (this.arcBeadCount + 1);
       const idx = Math.min(total - 1, Math.floor(frac * total));
       const pt = samplePoints[idx];
-      bead.position.copy(pt);
-      bead.visible = true;
-      bead.material.color.copy(this.trailColor);
-      const fade = 1 - frac * 0.42;
-      bead.material.opacity = 0.88 * fade;
-      bead.scale.setScalar(0.82 + (1 - frac) * 0.65);
+      if (this.isFloater) {
+        const jAmp = frac * 0.22;
+        bead.position.set(
+          pt.x + Math.sin(this.trailAnimTime * 8.5 + i * 1.15 + this.floatPhaseA) * jAmp,
+          pt.y + Math.cos(this.trailAnimTime * 7.2 + i * 0.9 + this.floatPhaseV) * jAmp * 0.65,
+          pt.z
+        );
+        bead.visible = true;
+        bead.material.color.setHex(0xbae6fd);
+        bead.material.opacity = 0.34 * (1 - frac * 0.55);
+        bead.scale.setScalar(0.65 + (1 - frac) * 0.35);
+      } else {
+        bead.position.copy(pt);
+        bead.visible = true;
+        bead.material.color.copy(this.trailColor);
+        const fade = 1 - frac * 0.42;
+        bead.material.opacity = 0.88 * fade;
+        bead.scale.setScalar(0.82 + (1 - frac) * 0.65);
+      }
     }
   }
 
@@ -1049,6 +1360,9 @@ export class BallPhysics {
       if (w.lengthSq() > 0.001) {
         BallPhysics.applySpinAerodynamics(v, w, this.flightElapsed + t, stepDt, mag);
       }
+      if (this.envPhysics.windSpeed > 0.05) {
+        BallPhysics.applyWindAerodynamics(v, w, this.envPhysics.windVec, this.shotType, stepDt);
+      }
       p.addScaledVector(v, stepDt);
 
       const descendingOk = !requireDescending || v.y <= 0.45;
@@ -1065,7 +1379,8 @@ export class BallPhysics {
   _updateRibbon(ribbon, widthAxis) {
     const hist = this.trailHistory;
     const spd = this.vel.length();
-    const show = this.active && hist.length > 2 && spd > 2.0;
+    // Floaters cancel fiery/solid speed ribbons in favor of translucent Air Ripple Distortion Rings!
+    const show = this.active && hist.length > 2 && spd > 2.0 && this.trailStyle !== 'float';
     ribbon.mesh.visible = show;
     if (!show) return;
 
@@ -1157,7 +1472,7 @@ export class BallPhysics {
       this.active &&
       hist.length > 3 &&
       this.vel.length() > 3.5 &&
-      (style === 'spin' || style === 'perfect_fire' || style === 'float');
+      (style === 'spin' || style === 'perfect_fire');
     this.helixRibbon.mesh.visible = show;
     if (!show) return;
 
@@ -1262,17 +1577,34 @@ export class BallPhysics {
     if (this.pos.y < floorMinY) {
       this.pos.y = floorMinY;
     }
-    this.mesh.position.copy(this.pos);
+
+    // Floater High-Frequency Visual Micro-Flutter (極高頻率、極小幅度微震!)
+    if (this.isFloater && this.active && !this.heldBy && !this.floorBounced && this.vel.length() > 3.5) {
+      const ft = this.trailAnimTime;
+      const amp = THREE.MathUtils.clamp(this.vel.length() / 13.0, 0.45, 1.15) * 0.015;
+      this.mesh.position.set(
+        this.pos.x + (Math.sin(ft * 53.0 + this.floatPhaseA) * 0.65 + Math.cos(ft * 89.0) * 0.35) * amp,
+        this.pos.y + (Math.cos(ft * 61.0 + this.floatPhaseB) * 0.60 + Math.sin(ft * 97.0) * 0.40) * amp * 0.85,
+        this.pos.z + Math.sin(ft * 71.0 + this.floatPhaseV) * amp * 0.45
+      );
+    } else {
+      this.mesh.position.copy(this.pos);
+    }
+
     this.shadowMesh.position.set(this.pos.x, 0.012, this.pos.z);
     const heightScale = THREE.MathUtils.clamp(1.2 - this.pos.y * 0.09, 0.4, 1.2);
     this.shadowMesh.scale.setScalar(heightScale);
     this.shadowMesh.material.opacity = THREE.MathUtils.clamp(0.46 - this.pos.y * 0.05, 0.1, 0.46);
 
-    // Aura intensity pulses with spin/speed (blazes hotter on Perfect Power Spikes!)
+    // Aura intensity pulses with spin/speed (floaters get subtle shimmering pale air-haze aura!)
     const spinMag = this.omega.length();
     this.auraMesh.visible = this.active && !this.heldBy;
-    const baseAura = this.trailStyle === 'perfect_fire' ? 0.42 : this.trailStyle === 'pass' ? 0.12 : 0.22;
-    this.auraMesh.material.opacity = THREE.MathUtils.clamp(baseAura + spinMag * 0.012, 0.12, 0.56);
+    if (this.isFloater && !this.floorBounced) {
+      this.auraMesh.material.opacity = 0.13 + Math.sin(this.trailAnimTime * 42.0) * 0.04;
+    } else {
+      const baseAura = this.trailStyle === 'perfect_fire' ? 0.42 : this.trailStyle === 'pass' ? 0.12 : 0.22;
+      this.auraMesh.material.opacity = THREE.MathUtils.clamp(baseAura + spinMag * 0.012, 0.12, 0.56);
+    }
 
     // Crossed volumetric ribbons + 3D Spin Helix + Interwoven Black Manga Ink Speed Lines!
     const dir = this.vel.lengthSq() > 0.05 ? this.vel.clone().normalize() : new THREE.Vector3(0, 0, -1);
