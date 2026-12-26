@@ -27,13 +27,21 @@ const ARM_POSES = {
   setPopR: [1.23, -0.73, -0.92, 0, -0.5, -0.09, -0.62, 0.07, -0.6],
   // Airborne Extreme Clavicle-Coupled Bow-and-Arrow:
   // - Left arm: leftLowerArm=(0,0,0), leftHand=(0,0,0) STRICTLY straight, elevated 115° diagonally forward-up!
-  // - Right arm: clavicle retracted deep back + elbow 11cm below shoulder & 37cm behind torso, forearm folded 100°!
+  // - Right arm: clavicle retracted deep back + rightHand extended back 40° (-0.70 rad) with 5 fingers spread!
   bowL: [0.1, -0.59, -0.1, 0, 0, 0, 0, 0, 0],
-  bowR: [-1.59, -0.07, -0.09, -0.05, 1.75, -0.02, -0.32, -0.6, 0.25],
-  // 2-stage Whip Spike Arc: deep back bowR -> 130° forward-up straight whipApexR (lowerArm=0, 40° wrist snap!) -> swingR!
-  whipApexR: [-0.37, 0.87, -0.72, 0, 0, 0, 0.06, 0.17, -0.42],
-  swingR: [0.03, 1.17, -0.06, -1.19, -0.07, -0.15, -0.44, -0.29, -0.5],
-  swingPullL: [0.15, -0.65, -0.88, -0.12, -1.31, -0.15, -0.83, -0.5, -0.5],
+  bowR: [-1.59, -0.07, -0.09, -0.05, 1.75, -0.02, 0, 0, -0.7],
+  // === 1. TOPSPIN / CURVE SPIKE (3-Stage Whip-Wrap, FK-Verified!) ===
+  // - impactR: rightUpperArm ~157° overhead near ear, rightLowerArm=[0,0,0] STRICTLY straight,
+  //            rightHand snaps +68° (+1.18 rad) toward palm (wrapping ball top; +15° extra on hitOffset.y > 0)!
+  // - followCenterR / followCutLeftR / followCutRightR: 3 follow-through paths keeping downward wrist flexion inertia!
+  impactR: [0.32, 1.42, -1.46, 0, 0, 0, 0, 0, 1.18],
+  followCenterR: [0.12, 1.55, 0.96, 0, 0.25, 0, 0, 0.12, 0.88],
+  followCutLeftR: [-0.12, 0.1, 1.12, 0, 0.18, 0, -0.35, -0.08, 0.85],
+  followCutRightR: [0.22, 2.05, 0.88, 0, 0.38, 0, 0.35, 0.18, 0.92],
+  pullExitL: [0.32, -0.22, -1.26, 0, -0.92, 0, 0, 0, 0],
+  // === 2. FLOATER SERVE / FLOATER HIT (Locked -18° Extension Flat Paddle + 31cm Horizontal Punch-Stop!) ===
+  floatStartR: [-0.6, 0.5, -0.15, -0.4, 1.75, 0, 0, 0, -0.31],
+  floatPunchR: [0.15, 1.75, -0.65, 0.4, 0, 0, 0, 0, -0.31],
   // 165° Straight Overhead Net Block (elbow bend 0°, palms facing opponent +Z & wrists pressed forward!)
   blockL: [-0.2, -1.56, 1.15, 0, 0, 0, 0.01, -0.6, 0.04],
   blockR: [-0.11, 1.58, -1.25, 0, 0, 0, 0.02, 0.6, -0.01],
@@ -431,6 +439,24 @@ export class CharacterMesh {
       rUpperLeg: h?.getNormalizedBoneNode('rightUpperLeg'),
       rLowerLeg: h?.getNormalizedBoneNode('rightLowerLeg'),
       rFoot: h?.getNormalizedBoneNode('rightFoot'),
+      // Right-hand 5 finger normalized bones for Backswing Spread / Topspin Cupped Wrap / Floater Stiff Paddle!
+      rFingers: {
+        thumbMeta: h?.getNormalizedBoneNode('rightThumbMetacarpal'),
+        thumbProx: h?.getNormalizedBoneNode('rightThumbProximal'),
+        thumbDist: h?.getNormalizedBoneNode('rightThumbDistal'),
+        indexProx: h?.getNormalizedBoneNode('rightIndexProximal'),
+        indexInter: h?.getNormalizedBoneNode('rightIndexIntermediate'),
+        indexDist: h?.getNormalizedBoneNode('rightIndexDistal'),
+        middleProx: h?.getNormalizedBoneNode('rightMiddleProximal'),
+        middleInter: h?.getNormalizedBoneNode('rightMiddleIntermediate'),
+        middleDist: h?.getNormalizedBoneNode('rightMiddleDistal'),
+        ringProx: h?.getNormalizedBoneNode('rightRingProximal'),
+        ringInter: h?.getNormalizedBoneNode('rightRingIntermediate'),
+        ringDist: h?.getNormalizedBoneNode('rightRingDistal'),
+        littleProx: h?.getNormalizedBoneNode('rightLittleProximal'),
+        littleInter: h?.getNormalizedBoneNode('rightLittleIntermediate'),
+        littleDist: h?.getNormalizedBoneNode('rightLittleDistal'),
+      },
     };
 
     // Bind VRM LookAt eye tracker to our dynamic target object (tracks volleyball in match!)
@@ -581,10 +607,89 @@ export class CharacterMesh {
     return Math.acos(c) - thighX;
   }
 
-  triggerPose(pose, duration = 0.45) {
+  _driveRightFingers(mode = 'idle', lerp = 0.35) {
+    const f = this.bones?.rFingers;
+    if (!f) return;
+    const setF = (bn, x, y, z) => {
+      if (!bn) return;
+      bn.rotation.x = THREE.MathUtils.lerp(bn.rotation.x, x, lerp);
+      bn.rotation.y = THREE.MathUtils.lerp(bn.rotation.y, y, lerp);
+      bn.rotation.z = THREE.MathUtils.lerp(bn.rotation.z, z, lerp);
+    };
+
+    if (mode === 'floater') {
+      setF(f.thumbMeta, 0, 0, 0);
+      setF(f.thumbProx, 0, 0, 0);
+      setF(f.thumbDist, 0, 0, 0);
+      setF(f.indexProx, 0, 0, 0);
+      setF(f.indexInter, 0, 0, 0);
+      setF(f.indexDist, 0, 0, 0);
+      setF(f.middleProx, 0, 0, 0);
+      setF(f.middleInter, 0, 0, 0);
+      setF(f.middleDist, 0, 0, 0);
+      setF(f.ringProx, 0, 0, 0);
+      setF(f.ringInter, 0, 0, 0);
+      setF(f.ringDist, 0, 0, 0);
+      setF(f.littleProx, 0, 0, 0);
+      setF(f.littleInter, 0, 0, 0);
+      setF(f.littleDist, 0, 0, 0);
+    } else if (mode === 'spread') {
+      setF(f.thumbMeta, 0, -0.18, -0.08);
+      setF(f.thumbProx, 0, -0.12, 0);
+      setF(f.thumbDist, 0, 0, 0);
+      setF(f.indexProx, 0, 0.14, 0);
+      setF(f.indexInter, 0, 0, 0);
+      setF(f.indexDist, 0, 0, 0);
+      setF(f.middleProx, 0, 0.04, 0);
+      setF(f.middleInter, 0, 0, 0);
+      setF(f.middleDist, 0, 0, 0);
+      setF(f.ringProx, 0, -0.06, 0);
+      setF(f.ringInter, 0, 0, 0);
+      setF(f.ringDist, 0, 0, 0);
+      setF(f.littleProx, 0, -0.15, 0);
+      setF(f.littleInter, 0, 0, 0);
+      setF(f.littleDist, 0, 0, 0);
+    } else if (mode === 'wrap') {
+      setF(f.thumbMeta, 0, 0.18, 0.14);
+      setF(f.thumbProx, 0, 0.34, 0.22);
+      setF(f.thumbDist, 0, 0.24, 0.18);
+      setF(f.indexProx, 0, 0.05, 0.54);
+      setF(f.indexInter, 0, 0, 0.54);
+      setF(f.indexDist, 0, 0, 0.24);
+      setF(f.middleProx, 0, 0, 0.54);
+      setF(f.middleInter, 0, 0, 0.54);
+      setF(f.middleDist, 0, 0, 0.24);
+      setF(f.ringProx, 0, -0.03, 0.54);
+      setF(f.ringInter, 0, 0, 0.54);
+      setF(f.ringDist, 0, 0, 0.24);
+      setF(f.littleProx, 0, -0.06, 0.52);
+      setF(f.littleInter, 0, 0, 0.52);
+      setF(f.littleDist, 0, 0, 0.22);
+    } else {
+      setF(f.thumbMeta, 0, 0.05, 0.05);
+      setF(f.thumbProx, 0, 0.08, 0.06);
+      setF(f.thumbDist, 0, 0.05, 0.04);
+      setF(f.indexProx, 0, 0.03, 0.14);
+      setF(f.indexInter, 0, 0, 0.1);
+      setF(f.indexDist, 0, 0, 0.05);
+      setF(f.middleProx, 0, 0, 0.14);
+      setF(f.middleInter, 0, 0, 0.1);
+      setF(f.middleDist, 0, 0, 0.05);
+      setF(f.ringProx, 0, -0.02, 0.15);
+      setF(f.ringInter, 0, 0, 0.1);
+      setF(f.ringDist, 0, 0, 0.05);
+      setF(f.littleProx, 0, -0.04, 0.16);
+      setF(f.littleInter, 0, 0, 0.1);
+      setF(f.littleDist, 0, 0, 0.05);
+    }
+  }
+
+  triggerPose(pose, duration = 0.45, hitOffsetX = 0, hitOffsetY = 0) {
     this.pose = pose;
     this.poseTimer = duration;
     this.poseDuration = duration;
+    this.poseHitOffsetX = hitOffsetX;
+    this.poseHitOffsetY = hitOffsetY;
   }
 
   update(dt, pos, facingYaw, speed, isAirborne, time, lookTargetPos = null) {
@@ -683,15 +788,39 @@ export class CharacterMesh {
     let headY = 0;
     let neckY = 0;
 
-    // Match Ground Ready Arms: Down 68-72 deg close to torso, elbows bent forward in front of abdomen, palms INWARD!
-    let lArmZ = THREE.MathUtils.lerp(isFemale ? -1.26 : -1.18, -1.28, moveFactor);
-    let rArmZ = THREE.MathUtils.lerp(isFemale ? 1.26 : 1.18, 1.28, moveFactor);
-    let lArmY = THREE.MathUtils.lerp(isFemale ? -0.26 : -0.35, -0.22 - stride * 0.65, moveFactor);
-    let rArmY = THREE.MathUtils.lerp(isFemale ? 0.26 : 0.35, 0.22 - stride * 0.65, moveFactor);
-    let lArmX = THREE.MathUtils.lerp(isFemale ? 0.22 : 0.26, 0.14, moveFactor);
-    let rArmX = THREE.MathUtils.lerp(isFemale ? 0.22 : 0.26, 0.14, moveFactor);
-    let lElbowY = THREE.MathUtils.lerp(isFemale ? -0.92 : -1.05, -0.82 - Math.max(0, stride) * 0.35, moveFactor);
-    let rElbowY = THREE.MathUtils.lerp(isFemale ? 0.92 : 1.05, 0.82 + Math.max(0, -stride) * 0.35, moveFactor);
+    // Match Ground Ready Arms -> Dynamic Athletic Vertical Arm Pump during Running!
+    // Contralateral swing: stride > 0 (Left leg back, Right leg fwd) => Left arm pumps FORWARD-UP, Right arm lifts BACK-UP!
+    // - Forward Peak (Upward Pump): upper arm swings fwd-up & forearm tightens from ~95° to ~63° -> hand rises to chest/chin height!
+    // - Backswing Peak (Elbow Lift): upper arm lifts ~48° back-up & forearm opens to ~100° -> elbow visibly drives high behind torso!
+    const armPhase = isAirborne ? 0 : THREE.MathUtils.clamp(stride / 0.68, -1, 1);
+    const lFwd = Math.max(0, armPhase);
+    const lBack = Math.max(0, -armPhase);
+    const rFwd = Math.max(0, -armPhase);
+    const rBack = Math.max(0, armPhase);
+
+    // Subtle athletic upper-body counter-twist & clavicle vertical drive during sprinting
+    spineY = -armPhase * 0.06 * moveFactor;
+    chestY = -armPhase * 0.07 * moveFactor;
+    lShZ = (lFwd * 0.07 + lBack * 0.05) * moveFactor;
+    rShZ = -(rFwd * 0.07 + rBack * 0.05) * moveFactor;
+
+    const runLArmX = 0.04 - lFwd * 0.80 + lBack * 0.62;
+    const runRArmX = 0.04 - rFwd * 0.80 + rBack * 0.62;
+    const runLArmY = -0.18 - lFwd * 0.08 + lBack * 0.22;
+    const runRArmY = 0.18 + rFwd * 0.08 - rBack * 0.22;
+    const runLArmZ = -1.28 + lFwd * 0.05 + lBack * 0.06;
+    const runRArmZ = 1.28 - rFwd * 0.05 - rBack * 0.06;
+    const runLElbowY = -1.48 - lFwd * 0.56 + lBack * 0.10;
+    const runRElbowY = 1.48 + rFwd * 0.56 - rBack * 0.10;
+
+    let lArmZ = THREE.MathUtils.lerp(isFemale ? -1.26 : -1.18, runLArmZ, moveFactor);
+    let rArmZ = THREE.MathUtils.lerp(isFemale ? 1.26 : 1.18, runRArmZ, moveFactor);
+    let lArmY = THREE.MathUtils.lerp(isFemale ? -0.26 : -0.35, runLArmY, moveFactor);
+    let rArmY = THREE.MathUtils.lerp(isFemale ? 0.26 : 0.35, runRArmY, moveFactor);
+    let lArmX = THREE.MathUtils.lerp(isFemale ? 0.22 : 0.26, runLArmX, moveFactor);
+    let rArmX = THREE.MathUtils.lerp(isFemale ? 0.22 : 0.26, runRArmX, moveFactor);
+    let lElbowY = THREE.MathUtils.lerp(isFemale ? -0.92 : -1.05, runLElbowY, moveFactor);
+    let rElbowY = THREE.MathUtils.lerp(isFemale ? 0.92 : 1.05, runRElbowY, moveFactor);
     let lElbowX = 0;
     let rElbowX = 0;
     let lElbowZ = 0;
@@ -726,6 +855,7 @@ export class CharacterMesh {
     let lHandZ = 0;
     let rHandY = 0;
     let rHandZ = 0;
+    let rightFingerMode = 'idle';
 
     // Pose helpers: write a verified 9-value arm array into the working target variables
     const setArmL = (a) => {
@@ -756,6 +886,7 @@ export class CharacterMesh {
     // - Right clavicle retracted deep backward (-26° back, slightly down) + Right elbow 10-15° below shoulder & pulled 65-75° back,
     //   forearm folded ~100° behind right ear/shoulder!
     const applyBowPose = () => {
+      rightFingerMode = 'spread';
       spineX = -0.18;
       chestX = -0.17;
       spineY = -0.34;
@@ -875,6 +1006,32 @@ export class CharacterMesh {
       rKneeX = hop * 0.22;
       bodyX = 0;
       bodyY = hop * 0.24;
+    } else if (this.pose === 'kneel_injury') {
+      // === STORY 1.4 CLIMAX: ONE-KNEE-DOWN KNEE INJURY POSE (單膝跪地・手護右膝!) ===
+      const tremor = Math.sin(time * 9.0) * 0.025;
+      spineX = 0.42 + tremor;
+      chestX = 0.26;
+      spineY = -0.14;
+      spineZ = 0.06;
+      headX = 0.44;
+      // Left arm braced downward toward court floor, right arm clutching right knee!
+      lArmZ = -1.08;
+      lArmY = -0.25;
+      lArmX = 0.48;
+      lElbowY = -0.22;
+      rArmZ = 0.92;
+      rArmY = 0.55;
+      rArmX = 0.72;
+      rElbowY = 0.95;
+      // Left leg forward bent at 90°, Right knee planted on hardwood floor!
+      lLegX = -1.18;
+      lKneeX = 1.32;
+      lLegZ = 0.14;
+      rLegX = -0.15;
+      rKneeX = 1.72;
+      rLegZ = -0.12;
+      bodyX = 0;
+      bodyY = -0.38;
     } else if (this.pose === 'defeat') {
       // === STATE 2B: MVP DEFEAT KNEEL ===
       const thump = Math.max(0, Math.sin(time * 4.2)) * 0.14;
@@ -902,30 +1059,70 @@ export class CharacterMesh {
       // pointing at the ball with open palm; RIGHT arm elbow high above shoulder & drawn behind the head,
       // forearm cocked back; knees hooked backward.
       applyBowPose();
+    } else if (this.pose === 'floater_swing') {
+      // === STATE 3C: FLOATER HORIZONTAL PUNCH-STOP (Locked -18° Wrist Extension + 0° Rigid Paddle Fingers!) ===
+      // 0.00 -> 0.28: Horizontal forward +31cm punch at constant Y height | 0.28 -> 1.00: Dead-stop brake hold!
+      rightFingerMode = 'floater';
+      const p = THREE.MathUtils.clamp(pp / 0.28, 0, 1);
+      const easeP = p * p * (3 - 2 * p);
+      const leftDrop = THREE.MathUtils.clamp(pp / 0.26, 0, 1);
+      spineX = THREE.MathUtils.lerp(-0.04, 0.08, easeP);
+      chestX = THREE.MathUtils.lerp(-0.02, 0.06, easeP);
+      spineY = THREE.MathUtils.lerp(-0.14, 0.14, easeP);
+      chestY = THREE.MathUtils.lerp(-0.06, 0.08, easeP);
+      lShY = THREE.MathUtils.lerp(-0.18, 0.14, leftDrop);
+      lShZ = THREE.MathUtils.lerp(0.16, -0.2, leftDrop);
+      rShY = THREE.MathUtils.lerp(-0.12, 0.26, easeP);
+      rShZ = 0.04;
+      headX = -0.08;
+      setArmL(blendArm(ARM_POSES.bowL, ARM_POSES.pullExitL, leftDrop));
+      setArmR(blendArm(ARM_POSES.floatStartR, ARM_POSES.floatPunchR, easeP));
+      lLegX = 0.06;
+      rLegX = -0.06;
+      lKneeX = 0.45;
+      rKneeX = 0.42;
+      lFootX = 0.2;
+      rFootX = 0.2;
+      bodyX = 0;
+      bodyY = 0;
     } else if (this.pose === 'spike_swing' || this.pose === 'spike') {
-      // === STATE 3B (HIGHEST IN-MATCH PRIORITY): EXPLOSIVE 2-STAGE WHIP SPIKE (Lerp 28x!) ===
-      // Stage 1 (pp 0->0.34): Right clavicle surges forward + right arm whips straight overhead to 130° (whipApexR, lowerArm=0°!)
-      // Stage 2 (pp 0.34->1.0): Right arm slashes violently down with 40° wrist snap as torso crunches forward & left arm pulls to ribs!
-      const sApex = THREE.MathUtils.clamp(pp / 0.34, 0, 1);
-      const sSlash = THREE.MathUtils.clamp((pp - 0.34) / 0.44, 0, 1);
+      // === STATE 3B (HIGHEST IN-MATCH PRIORITY): 3-STAGE TOPSPIN/CURVE WHIP-WRAP SPIKE + HIT-OFFSET FOLLOW-THROUGH ===
+      const hx = this.poseHitOffsetX || 0;
+      const hy = this.poseHitOffsetY || 0;
+      const extraTopFlex = hy > 0 ? 0.26 * Math.min(1, hy * 1.4 + 0.4) : 0;
+      const sideRollX = Math.abs(hx) > 0.15 ? Math.sign(hx) * 0.35 : 0;
+      const impactR = ARM_POSES.impactR.slice();
+      impactR[6] += sideRollX;
+      impactR[8] += extraTopFlex;
+      const followR = (
+        hx < -0.2 ? ARM_POSES.followCutLeftR : hx > 0.2 ? ARM_POSES.followCutRightR : ARM_POSES.followCenterR
+      ).slice();
+      followR[8] += extraTopFlex * 0.6;
+
+      const sApex = THREE.MathUtils.clamp(pp / 0.26, 0, 1);
+      const sSlash = THREE.MathUtils.clamp((pp - 0.26) / 0.46, 0, 1);
       const easeSlash = sSlash * sSlash * (3 - 2 * sSlash);
-      const torsoCrunch = THREE.MathUtils.clamp(pp / 0.6, 0, 1);
-      spineX = THREE.MathUtils.lerp(-0.12, 0.32, torsoCrunch);
-      chestX = THREE.MathUtils.lerp(-0.08, 0.22, torsoCrunch);
-      spineY = THREE.MathUtils.lerp(-0.2, 0.28, torsoCrunch);
-      chestY = THREE.MathUtils.lerp(-0.1, 0.14, torsoCrunch);
-      spineZ = THREE.MathUtils.lerp(0.02, -0.05, torsoCrunch);
-      lShY = THREE.MathUtils.lerp(-0.22, 0.14, torsoCrunch);
-      lShZ = THREE.MathUtils.lerp(0.18, -0.1, torsoCrunch);
-      rShY = THREE.MathUtils.lerp(-0.3, 0.26, sApex);
-      rShZ = THREE.MathUtils.lerp(0.1, -0.18, sApex);
+      const torsoCrunch = THREE.MathUtils.clamp(pp / 0.56, 0, 1);
+      const leftDrop = THREE.MathUtils.clamp(pp / 0.30, 0, 1);
+      const easeLeft = leftDrop * leftDrop * (3 - 2 * leftDrop);
+      rightFingerMode = pp < 0.09 ? 'spread' : 'wrap';
+
+      spineX = THREE.MathUtils.lerp(-0.14, 0.34, torsoCrunch);
+      chestX = THREE.MathUtils.lerp(-0.10, 0.24, torsoCrunch);
+      spineY = THREE.MathUtils.lerp(-0.22, hx < -0.2 ? 0.08 : hx > 0.2 ? 0.38 : 0.28, torsoCrunch);
+      chestY = THREE.MathUtils.lerp(-0.12, hx < -0.2 ? 0.04 : 0.18, torsoCrunch);
+      spineZ = THREE.MathUtils.lerp(0.02, -0.06, torsoCrunch);
+      lShY = THREE.MathUtils.lerp(-0.22, 0.18, easeLeft);
+      lShZ = THREE.MathUtils.lerp(0.18, -0.22, easeLeft);
+      rShY = THREE.MathUtils.lerp(-0.3, 0.28, sApex);
+      rShZ = THREE.MathUtils.lerp(0.12, 0.26, sApex) - easeSlash * 0.48;
       headX = -0.15;
       headY = THREE.MathUtils.lerp(0.18, -0.2, torsoCrunch);
-      setArmL(blendArm(ARM_POSES.bowL, ARM_POSES.swingPullL, torsoCrunch));
+      setArmL(blendArm(ARM_POSES.bowL, ARM_POSES.pullExitL, easeLeft));
       setArmR(
-        pp < 0.34
-          ? blendArm(ARM_POSES.bowR, ARM_POSES.whipApexR, sApex)
-          : blendArm(ARM_POSES.whipApexR, ARM_POSES.swingR, easeSlash)
+        pp < 0.26
+          ? blendArm(ARM_POSES.bowR, impactR, sApex)
+          : blendArm(impactR, followR, easeSlash)
       );
       lLegX = THREE.MathUtils.lerp(0.1, -0.3, torsoCrunch);
       rLegX = THREE.MathUtils.lerp(0.08, -0.24, torsoCrunch);
@@ -1075,8 +1272,8 @@ export class CharacterMesh {
       headX = THREE.MathUtils.clamp(targetPitch - (spineX + chestX) * 0.65, -0.58, 0.42);
     }
 
-    // Explosive high-speed lerp (28x) on spike whip swing for maximum snap contrast!
-    const lerpRate = this.pose === 'spike_swing' || this.pose === 'spike' ? 28 : 16;
+    // Explosive high-speed lerp (34x) on overhead spike & floater punch for crisp snap/brake!
+    const lerpRate = this.pose === 'spike_swing' || this.pose === 'spike' || this.pose === 'floater_swing' ? 34 : 16;
     const lerp = Math.min(1, dt * lerpRate);
     this.bodyGroup.position.x = THREE.MathUtils.lerp(this.bodyGroup.position.x, bodyX, lerp);
     this.bodyGroup.position.y = THREE.MathUtils.lerp(this.bodyGroup.position.y, bodyY, lerp);
@@ -1133,6 +1330,7 @@ export class CharacterMesh {
       b.rHand.rotation.y = THREE.MathUtils.lerp(b.rHand.rotation.y, rHandY, lerp);
       b.rHand.rotation.z = THREE.MathUtils.lerp(b.rHand.rotation.z, rHandZ, lerp);
     }
+    this._driveRightFingers(rightFingerMode, Math.min(1, dt * 28));
 
     if (b.lUpperLeg) {
       b.lUpperLeg.rotation.x = THREE.MathUtils.lerp(b.lUpperLeg.rotation.x, lLegX, lerp);

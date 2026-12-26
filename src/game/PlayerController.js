@@ -50,6 +50,11 @@ export class PlayerController {
     // Approach speed ratio captured at jump takeoff -> grants Spike Ball Speed bonus!
     this.jumpApproachRatio = 0;
 
+    // Story Mode dynamic speed multiplier (e.g., 0.86x rookie debuff -> 1.15x 考古題 buff!)
+    this.speedMult = 1.0;
+    // Outdoor wet-court surface slipperiness (0 = dry crisp grip, 1 = subtle wet stopping slide!)
+    this.wetSlipFactor = 0.0;
+
     this.currentEyeY = PLAYER.EYE_STAND;
     this.cameraRoll = 0;
     this.shakeTime = 0;
@@ -75,6 +80,10 @@ export class PlayerController {
     this.onWheelTip = null;        // Mouse Wheel
     this.onBlockTrigger = null;    // Key E
     this.onApproachJump = null;
+    this.onJumpTriggered = null;   // Fired on every jump (used by Story 1.4 Knee Status!)
+    this.onDiveTriggered = null;   // Fired on every dive (used by Story 1.4 Knee Status!)
+    this.onHardStopTriggered = null; // Fired on hard-braking stop / sharp cut (used by Story 1.11 Knee Status!)
+    this._lastHardStopAt = 0;
     this.onKnockdown = null;       // Fired when an ultra-fast ball knocks player onto the floor!
     this.onTacticKey = null;       // Keys 1-5
     this.onDrillKey = null;        // F1-F4
@@ -190,8 +199,8 @@ export class PlayerController {
         this.keys.add(code);
         if (code === 'Space') this._tryJump();
         if (code === 'KeyE') this._tryBlockAction();
-        // Dedicated Dive keys: F, V, or Shift (auto-accelerating WASD frees Shift for instant dive!)
-        if ((code === 'KeyF' || code === 'KeyV' || code === 'ShiftLeft' || code === 'ShiftRight') && this.onDiveKey) {
+        // Dedicated 1-button Dive keys: F or V (Shift is now Hold-to-Sprint, and Shift + Right-Click also dives!)
+        if ((code === 'KeyF' || code === 'KeyV') && this.onDiveKey) {
           this.onDiveKey();
         }
         if (code === 'KeyR' && this.onShortTossKey) this.onShortTossKey();
@@ -219,7 +228,11 @@ export class PlayerController {
       if (!this.isLocked) {
         const hitUI =
           e.target instanceof Element &&
-          Boolean(e.target.closest('#vrm-error-banner, #title-screen, #pause-overlay, #result-overlay, #practice-bar, button, input, select, label'));
+          Boolean(
+            e.target.closest(
+              '#vrm-error-banner, #title-screen, #pause-overlay, #result-overlay, #practice-bar, #story-select-overlay, #story-dialogue-overlay, #story-epilogue-overlay, button, input, select, label'
+            )
+          );
         if (this.isGameActive && !hitUI) {
           this.lockPointer();
         } else {
@@ -391,6 +404,42 @@ export class PlayerController {
     }
   }
 
+  consumeStamina(amount) {
+    if (!amount || amount <= 0) return;
+    this.stamina = Math.max(0, this.stamina - amount);
+  }
+
+  recoverStamina(amount) {
+    if (!amount || amount <= 0) return;
+    this.stamina = Math.min(PLAYER.MAX_STAMINA, this.stamina + amount);
+  }
+
+  /**
+   * Computes current Stamina & Fatigue multipliers:
+   * - Below 40% stamina: jump height scales down to 65% (vel scales by sqrt),
+   *   movement speed scales down to 70%, Perfect timing window shrinks to 55%,
+   *   receive shank rate rises (+24% max), and spike power softens (-18% max).
+   * - Below 15% stamina: critical red exhaustion + panting sweat expression!
+   */
+  getFatigueMetrics() {
+    const pct = THREE.MathUtils.clamp((this.stamina / PLAYER.MAX_STAMINA) * 100, 0, 100);
+    const thresh = PLAYER.FATIGUE_THRESHOLD;
+    const fatigueFactor = pct < thresh ? (thresh - pct) / thresh : 0; // 0 at >=40%, 1 at 0%
+    const jumpHeightMult = 1.0 - fatigueFactor * 0.35; // 1.00 -> 0.65
+    return {
+      staminaPct: pct,
+      fatigueFactor,
+      jumpHeightMult,
+      jumpVelMult: Math.sqrt(jumpHeightMult), // physics h = v^2 / 2g -> 1.00 -> 0.806
+      speedMult: 1.0 - fatigueFactor * 0.30, // 1.00 -> 0.70
+      timingWindowMult: 1.0 - fatigueFactor * 0.45, // 1.00 -> 0.55
+      shankPenalty: fatigueFactor * 0.24, // +0% -> +24%
+      spikePowerMult: 1.0 - fatigueFactor * 0.18, // 1.00 -> 0.82
+      isWarn: pct < PLAYER.WARN_STAMINA_THRESHOLD && pct >= PLAYER.EXHAUSTED_THRESHOLD,
+      isExhausted: pct < PLAYER.EXHAUSTED_THRESHOLD,
+    };
+  }
+
   _tryJump() {
     if (
       !this.isGrounded ||
@@ -402,18 +451,24 @@ export class PlayerController {
     ) {
       return;
     }
+    const fatigue = this.getFatigueMetrics();
     const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
     const approachRatio = THREE.MathUtils.clamp(horizSpeed / PLAYER.SPRINT_SPEED, 0, 1);
     this.jumpApproachRatio = approachRatio;
 
-    // Realistic, controllable approach jump bonus + stored for Spike Ball Speed bonus!
-    this.vel.y = PLAYER.JUMP_VEL_BASE + approachRatio * PLAYER.JUMP_VEL_APPROACH_BONUS;
+    // Deduct Jump Stamina (-10) & apply low-stamina jump height penalty (down to 65% height!)
+    this.consumeStamina(PLAYER.JUMP_STAMINA_COST);
+    this.vel.y =
+      (PLAYER.JUMP_VEL_BASE + approachRatio * PLAYER.JUMP_VEL_APPROACH_BONUS) * fatigue.jumpVelMult;
     this.isGrounded = false;
     this.jumpPeakY = 0;
     this.isBlocking = false;
     this.isHoldingReceive = false;
     this.blockShift = 0;
     this.audio.playSqueak();
+    if (this.onJumpTriggered) {
+      this.onJumpTriggered(false);
+    }
     if (approachRatio > 0.5 && this.onApproachJump) {
       this.onApproachJump(approachRatio);
     }
@@ -431,20 +486,25 @@ export class PlayerController {
     }
 
     if (this.isGrounded) {
-      this.vel.y = PLAYER.BLOCK_JUMP_VEL;
-      if (this.pos.z > 1.15) this.vel.z = -3.0;
+      const fatigue = this.getFatigueMetrics();
+      this.consumeStamina(PLAYER.JUMP_STAMINA_COST);
+      this.vel.y = PLAYER.BLOCK_JUMP_VEL * fatigue.jumpVelMult;
+      if (this.pos.z > 1.15) this.vel.z = -3.0 * fatigue.speedMult;
       this.isGrounded = false;
       this.jumpPeakY = 0;
       this.isHoldingReceive = false;
       this.jumpApproachRatio = 0;
       this.audio.playSqueak();
+      if (this.onJumpTriggered) {
+        this.onJumpTriggered(true);
+      }
     }
     this.isBlocking = true;
     this.blockShift = 0;
     if (this.onBlockTrigger) this.onBlockTrigger(true, 'ok');
   }
 
-  // Dedicated 1-button Forward Body-Direction Dive (F / V)!
+  // Dedicated Forward Body-Direction Dive (F / V or Shift + Right-Click)!
   triggerForwardDive() {
     if (
       this.isDiving ||
@@ -455,7 +515,7 @@ export class PlayerController {
     ) {
       return false;
     }
-    if (this.stamina < 30) return false;
+    if (this.stamina < 12) return false;
 
     const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -482,6 +542,9 @@ export class PlayerController {
     this.diveDir.copy(move);
 
     this.audio.playDiveSlide();
+    if (this.onDiveTriggered) {
+      this.onDiveTriggered();
+    }
     return true;
   }
 
@@ -545,6 +608,7 @@ export class PlayerController {
     const backHeld = this.keys.has('KeyS');
     const leftHeld = this.keys.has('KeyA');
     const rightHeld = this.keys.has('KeyD');
+    const shiftHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
 
     this.isCrouching =
       (this.keys.has('KeyC') || this.keys.has('ControlLeft') || this.keys.has('ControlRight')) &&
@@ -556,16 +620,15 @@ export class PlayerController {
       this.isBlocking = false;
     }
 
-    // Stamina regenerates cleanly (no longer drained by running; reserved for Dive & body hits!)
-    if (!this.isDiving && this.diveRecoveryTimer <= 0) {
-      this.stamina = Math.min(PLAYER.MAX_STAMINA, this.stamina + dt * 24);
-    }
+    const fatigue = this.getFatigueMetrics();
+    const totalSpeedMult = this.speedMult * fatigue.speedMult;
 
     if (this.isDiving) {
       this.diveTimer -= dt;
       this.runMomentum = 0;
+      this.isSprinting = false;
       const frac = Math.max(0, this.diveTimer / PLAYER.DIVE_DURATION);
-      const speed = PLAYER.DIVE_SPEED * (0.35 + 0.65 * frac);
+      const speed = PLAYER.DIVE_SPEED * (0.35 + 0.65 * frac) * fatigue.speedMult;
       this.vel.x = this.diveDir.x * speed;
       this.vel.z = this.diveDir.z * speed;
       if (this.diveTimer <= 0) {
@@ -585,6 +648,31 @@ export class PlayerController {
 
       const isMoving = move.lengthSq() > 0;
       const curHorizSpeed = Math.hypot(this.vel.x, this.vel.z);
+      const inRecovery =
+        this.diveRecoveryTimer > 0 ||
+        this.isKnockedDown ||
+        this.recoilRecoveryTimer > 0 ||
+        this.landingRecoveryTimer > 0;
+      const canShiftSprint =
+        shiftHeld &&
+        isMoving &&
+        this.isGrounded &&
+        !this.isCrouching &&
+        !this.isHoldingReceive &&
+        !inRecovery &&
+        this.stamina > 0.5;
+
+      // === Stamina Consumption & Idle Recovery ===
+      if (this.isGrounded && !this.isKnockedDown) {
+        if (canShiftSprint) {
+          this.consumeStamina(PLAYER.SPRINT_STAMINA_RATE * dt);
+        } else if (isMoving) {
+          this.consumeStamina(PLAYER.WALK_STAMINA_RATE * dt);
+        } else if (this.diveRecoveryTimer <= 0) {
+          this.recoverStamina(PLAYER.STAMINA_IDLE_REGEN * dt);
+        }
+      }
+
       if (isMoving) {
         move.normalize();
         // Realistic hardwood sneaker squeak on sharp direction cuts while moving fast!
@@ -592,40 +680,50 @@ export class PlayerController {
           const cutDot = this._prevMoveDir.dot(move);
           if (cutDot < 0.35) {
             this.audio.playSqueak(0.9);
+            const nowMs = performance.now();
+            if (this.onHardStopTriggered && nowMs - this._lastHardStopAt > 850) {
+              this._lastHardStopAt = nowMs;
+              this.onHardStopTriggered();
+            }
           }
         }
         this._prevMoveDir.copy(move);
 
-        // Auto-accelerating run speed: starts at RUN_START_SPEED and smoothly accelerates up to SPRINT_SPEED cap!
-        const inRecovery =
-          this.diveRecoveryTimer > 0 ||
-          this.isKnockedDown ||
-          this.recoilRecoveryTimer > 0 ||
-          this.landingRecoveryTimer > 0;
+        // Normal WASD accelerates up to WALK_CRUISE_SPEED; holding Shift sprints up to SPRINT_SPEED (both scaled by fatigue!)
+        const effRunStart = PLAYER.RUN_START_SPEED * totalSpeedMult;
+        const effCap = (canShiftSprint ? PLAYER.SPRINT_SPEED : PLAYER.WALK_CRUISE_SPEED) * totalSpeedMult;
+        const effAccel = (canShiftSprint ? PLAYER.RUN_ACCEL_RATE * 1.55 : PLAYER.RUN_ACCEL_RATE) * totalSpeedMult;
         if (this.isGrounded && !this.isCrouching && !this.isHoldingReceive && !inRecovery) {
-          if (this.runMomentum < PLAYER.RUN_START_SPEED) {
-            this.runMomentum = PLAYER.RUN_START_SPEED;
+          if (this.runMomentum < effRunStart) {
+            this.runMomentum = effRunStart;
+          } else if (this.runMomentum < effCap) {
+            this.runMomentum = Math.min(effCap, this.runMomentum + effAccel * dt);
           } else {
-            this.runMomentum = Math.min(PLAYER.SPRINT_SPEED, this.runMomentum + PLAYER.RUN_ACCEL_RATE * dt);
+            this.runMomentum = Math.max(effCap, this.runMomentum - 8.5 * dt);
           }
         } else {
-          this.runMomentum = Math.min(this.runMomentum, PLAYER.RUN_START_SPEED);
+          this.runMomentum = Math.min(this.runMomentum, effRunStart);
         }
       } else {
         // Hard-braking sneaker squeak when stopping suddenly from a sprint!
         if (this.isGrounded && curHorizSpeed > 6.2) {
           this.audio.playSqueak(0.75);
+          const nowMs = performance.now();
+          if (this.onHardStopTriggered && nowMs - this._lastHardStopAt > 850) {
+            this._lastHardStopAt = nowMs;
+            this.onHardStopTriggered();
+          }
         }
         this._prevMoveDir.set(0, 0, 0);
         this.runMomentum = Math.max(0, this.runMomentum - 18 * dt);
       }
 
-      let targetSpeed = this.isCrouching ? PLAYER.CROUCH_SPEED : this.runMomentum;
+      let targetSpeed = this.isCrouching ? PLAYER.CROUCH_SPEED * totalSpeedMult : this.runMomentum;
       if (this.isHoldingReceive) {
-        targetSpeed = Math.min(targetSpeed, PLAYER.RUN_START_SPEED) * PLAYER.HOLD_RECEIVE_SPEED_MULT;
+        targetSpeed = Math.min(targetSpeed, PLAYER.RUN_START_SPEED * totalSpeedMult) * PLAYER.HOLD_RECEIVE_SPEED_MULT;
       }
       if (this.diveRecoveryTimer > 0) {
-        targetSpeed = Math.min(targetSpeed, PLAYER.RUN_START_SPEED * 0.42);
+        targetSpeed = Math.min(targetSpeed, PLAYER.RUN_START_SPEED * 0.42 * totalSpeedMult);
       }
       if (this.isKnockedDown) {
         // First 55% of knockdown: flat on floor; final 45%: slowly pushing up to feet!
@@ -643,15 +741,17 @@ export class PlayerController {
       }
 
       this.isSprinting =
-        isMoving &&
-        targetSpeed > 6.6 &&
+        canShiftSprint &&
+        targetSpeed > 5.4 &&
         !this.isCrouching &&
         !this.isHoldingReceive &&
         !this.isKnockedDown &&
         this.recoilRecoveryTimer <= 0 &&
         this.landingRecoveryTimer <= 0;
 
-      const accel = this.isGrounded ? 15 : 3.2;
+      const isBrakingOrCutting = !isMoving || (this.vel.x * move.x + this.vel.z * move.z < 0.25);
+      const wetBrakeMult = this.wetSlipFactor > 0.1 && isBrakingOrCutting ? 0.56 : 1.0;
+      const accel = this.isGrounded ? 15 * wetBrakeMult : 3.2;
       this.vel.x = THREE.MathUtils.lerp(this.vel.x, move.x * targetSpeed, Math.min(1, dt * accel));
       this.vel.z = THREE.MathUtils.lerp(this.vel.z, move.z * targetSpeed, Math.min(1, dt * accel));
     }

@@ -373,6 +373,8 @@ export const AnimeColorGradeShader = {
     uContrast: { value: 1.13 },
     uSaturation: { value: 1.24 },
     uWarmth: { value: 0.045 },
+    uDesaturate: { value: 0.0 },
+    uSunsetBoost: { value: 0.0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -386,6 +388,8 @@ export const AnimeColorGradeShader = {
     uniform float uContrast;
     uniform float uSaturation;
     uniform float uWarmth;
+    uniform float uDesaturate;
+    uniform float uSunsetBoost;
     varying vec2 vUv;
 
     void main() {
@@ -403,6 +407,22 @@ export const AnimeColorGradeShader = {
       vec3 warmHigh = vec3( 1.0 + uWarmth, 1.0 + uWarmth * 0.35, 1.0 - uWarmth * 0.5 );
       vec3 coolLow = vec3( 1.0 - uWarmth * 0.35, 1.0, 1.0 + uWarmth * 0.6 );
       col *= mix( coolLow, warmHigh, smoothstep( 0.15, 0.85, luma ) );
+
+      // Optional Warm After-School Golden Sunset Tint (Story 1.1 Wild Court & 1.4 Epilogue!)
+      if ( uSunsetBoost > 0.001 ) {
+        vec3 sunsetMul = vec3( 1.16, 0.92, 0.68 );
+        vec3 sunsetGlow = vec3( 0.12, 0.045, 0.0 );
+        col = mix( col, col * sunsetMul + sunsetGlow * smoothstep( 0.12, 0.9, luma ), clamp( uSunsetBoost, 0.0, 1.25 ) );
+      }
+
+      // Optional Instant Dramatic Monochrome Freeze-Frame (Story 1.4 Knee Injury Climax!)
+      if ( uDesaturate > 0.001 ) {
+        float bw = dot( col, vec3( 0.299, 0.587, 0.114 ) );
+        bw = clamp( ( bw - 0.46 ) * 1.42 + 0.48, 0.0, 1.0 );
+        vec2 centered = vUv - 0.5;
+        float vig = 1.0 - smoothstep( 0.28, 0.78, length( centered ) ) * 0.42;
+        col = mix( col, vec3( bw * vig ), clamp( uDesaturate, 0.0, 1.0 ) );
+      }
 
       gl_FragColor = vec4( clamp( col, 0.0, 1.0 ), texel.a );
     }

@@ -1,6 +1,8 @@
 import { VolleyballGame } from './game/VolleyballGame.js';
+import { VENUE_CATEGORIES, VENUE_REGISTRY } from './game/CourtBuilder.js';
 import { FLOW_STATE } from './game/GameFlowManager.js';
 import { drawHeroPortrait } from './game/AnimePortraitRenderer.js';
+import { CHAPTER_1_STAGES, CHAPTER_1_ACTS, MAX_DIFFICULTY_STARS } from './game/StoryData.js';
 import {
   ANIME_EYE_COLORS,
   ANIME_HAIR_COLORS,
@@ -16,9 +18,23 @@ const game = new VolleyballGame(container);
 
 // === Flow Overlays ===
 const titleScreen = document.getElementById('title-screen');
+const storySelectOverlay = document.getElementById('story-select-overlay');
 const pauseOverlay = document.getElementById('pause-overlay');
 const resultOverlay = document.getElementById('result-overlay');
 const resultPanel = document.getElementById('result-panel');
+
+// === Story Mode UI Controls ===
+const titleUnlockedBadge = document.getElementById('title-unlocked-badge');
+const btnStoryMode = document.getElementById('btn-story-mode');
+const btnStoryBack = document.getElementById('btn-story-back');
+const storyStagesGrid = document.getElementById('story-stages-grid');
+const storyProgressPill = document.getElementById('story-progress-pill');
+const storySelectTitleChip = document.getElementById('story-select-title-chip');
+const btnStoryUnlockAll = document.getElementById('btn-story-unlock-all');
+const btnStoryResetProgress = document.getElementById('btn-story-reset-progress');
+const btnStoryNext = document.getElementById('btn-story-next');
+const btnResultStoryMenu = document.getElementById('btn-result-story-menu');
+let lastMatchSummary = null;
 
 // === Title & Hero Customizer Controls ===
 const heroMaleBtn = document.getElementById('hero-male');
@@ -35,7 +51,19 @@ const btnNumDown = document.getElementById('btn-num-down');
 const btnNumUp = document.getElementById('btn-num-up');
 
 const diffBtns = document.querySelectorAll('.diff-btn');
-const venuePills = document.querySelectorAll('.venue-pill');
+const venueCatTabs = document.querySelectorAll('.venue-cat-tab');
+const venueCatNote = document.getElementById('venue-cat-note');
+const venuePillsContainer = document.getElementById('venue-pills');
+const envLockBadge = document.getElementById('env-lock-badge');
+const envIndoorLockMsg = document.getElementById('env-indoor-lock-msg');
+const envSelectorsWrap = document.getElementById('env-selectors-wrap');
+const envPhysicsHint = document.getElementById('env-physics-hint');
+const weatherBtns = document.querySelectorAll('#weather-btns .env-btn');
+const windBtns = document.querySelectorAll('#wind-btns .env-btn');
+const todBtns = document.querySelectorAll('#tod-btns .env-btn');
+const optPauseTod = document.getElementById('opt-pause-tod');
+const optPauseWeather = document.getElementById('opt-pause-weather');
+const optPauseWind = document.getElementById('opt-pause-wind');
 const optTeamMode = document.getElementById('opt-team-mode');
 const btnRerollTeam = document.getElementById('btn-reroll-team');
 const optUseImported = document.getElementById('opt-use-imported');
@@ -217,11 +245,120 @@ btnNumDown?.addEventListener('click', () => setHeroNum((game.heroProfile.number 
 btnNumUp?.addEventListener('click', () => setHeroNum((game.heroProfile.number || 10) + 1));
 
 // ==================== 2. GAME FLOW STATE MACHINE UI BINDING ====================
+function buildSixStarSvgHtml(rating = 1.0, maxStars = MAX_DIFFICULTY_STARS) {
+  let html = '<span class="stage-stars-svg" aria-label="難度星級">';
+  for (let i = 1; i <= maxStars; i++) {
+    const diff = rating - (i - 1);
+    let fillType = 'empty';
+    if (diff >= 0.85) fillType = 'full';
+    else if (diff >= 0.35) fillType = 'half';
+
+    if (fillType === 'full') {
+      html += `<svg class="star-ico is-full" viewBox="0 0 24 24"><path d="M12 2.2l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.1l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z"/></svg>`;
+    } else if (fillType === 'half') {
+      html += `<svg class="star-ico is-half" viewBox="0 0 24 24"><path class="star-bg" d="M12 2.2l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.1l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z"/><path class="star-fg" d="M12 2.2l-2.9 6-6.6.9 4.8 4.6-1.2 6.5L12 17.1z"/></svg>`;
+    } else {
+      html += `<svg class="star-ico is-empty" viewBox="0 0 24 24"><path d="M12 2.2l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.1l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z"/></svg>`;
+    }
+  }
+  html += `</span><span class="stage-star-num">${rating.toFixed(1)}★ / ${maxStars.toFixed(1)}★</span>`;
+  return html;
+}
+
+function renderStorySelectUI() {
+  const store = game.storyProgress;
+  const clearedCount = store.getClearedCount();
+  const hasMonkeyTitle = store.hasTitle('eternal_monkey_bro');
+
+  if (titleUnlockedBadge) {
+    titleUnlockedBadge.classList.toggle('hidden', !hasMonkeyTitle);
+  }
+  if (storyProgressPill) {
+    storyProgressPill.textContent = `通關進度：${clearedCount} / ${CHAPTER_1_STAGES.length}`;
+  }
+  if (storySelectTitleChip) {
+    storySelectTitleChip.classList.toggle('hidden', !hasMonkeyTitle);
+  }
+  if (!storyStagesGrid) return;
+
+  const stageById = new Map(CHAPTER_1_STAGES.map((s) => [s.id, s]));
+  storyStagesGrid.innerHTML = '';
+
+  CHAPTER_1_ACTS.forEach((act) => {
+    const actSection = document.createElement('div');
+    actSection.className = 'story-act-section';
+
+    const actHeader = document.createElement('div');
+    actHeader.className = 'story-act-header';
+    actHeader.innerHTML = `
+      <span class="story-act-title">${act.title}</span>
+      <span class="story-act-range">${act.rangeLabel}</span>
+    `;
+    actSection.appendChild(actHeader);
+
+    const cardsRow = document.createElement('div');
+    cardsRow.className = `story-stages-grid cols-${act.stageIds.length}`;
+
+    act.stageIds.forEach((sid) => {
+      const stage = stageById.get(sid);
+      if (!stage) return;
+      const unlocked = store.isStageUnlocked(stage.id);
+      const cleared = store.isStageCleared(stage.id);
+
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `story-stage-card${unlocked ? '' : ' is-locked'}${cleared ? ' is-cleared' : ''}${stage.isChapterFinale ? ' is-finale' : ''}`;
+      card.disabled = !unlocked;
+      card.dataset.stageId = stage.id;
+
+      const tagsHtml = (stage.ruleTags || [])
+        .map((t) => `<span class="stage-rule-tag">${t}</span>`)
+        .join('');
+
+      card.innerHTML = `
+        <div class="stage-card-top">
+          <span class="stage-code-badge">STAGE ${stage.code}</span>
+          <span class="stage-status-pill ${cleared ? 'cleared' : unlocked ? 'open' : 'locked'}">
+            ${cleared ? '✔ 已通關' : unlocked ? '▶ 可挑戰' : '🔒 尚未解鎖'}
+          </span>
+        </div>
+        <h3 class="stage-card-title">${stage.title}</h3>
+        <div class="stage-diff-row">
+          ${buildSixStarSvgHtml(stage.difficultyStars)}
+        </div>
+        <div class="stage-diff-tag-line">${stage.difficultyLabel}</div>
+        <p class="stage-card-summary">${stage.summary}</p>
+        <div class="stage-rule-tags">${tagsHtml}</div>
+      `;
+
+      if (unlocked) {
+        card.addEventListener('click', () => {
+          blurActive();
+          game.startStoryStage(stage.id);
+        });
+      }
+      cardsRow.appendChild(card);
+    });
+
+    actSection.appendChild(cardsRow);
+    storyStagesGrid.appendChild(actSection);
+  });
+}
+
+renderStorySelectUI();
+game.onStoryProgressChange = () => renderStorySelectUI();
+
 function applyFlowUI(state, payload = {}) {
   titleScreen.classList.toggle('hidden', state !== FLOW_STATE.TITLE);
+  storySelectOverlay?.classList.toggle('hidden', state !== FLOW_STATE.STORY_SELECT);
   pauseOverlay.classList.toggle('hidden', state !== FLOW_STATE.PAUSED);
 
+  if (state === FLOW_STATE.TITLE || state === FLOW_STATE.STORY_SELECT) {
+    renderStorySelectUI();
+  }
+
   if (state === FLOW_STATE.MATCH_RESULT) {
+    lastMatchSummary = payload;
     renderMatchResult(payload);
     resultOverlay.classList.remove('hidden');
     requestAnimationFrame(() => resultPanel.classList.add('open'));
@@ -232,13 +369,54 @@ function applyFlowUI(state, payload = {}) {
 }
 
 function renderMatchResult(summary) {
-  const won = !!summary.playerWon;
+  const isStory = Boolean(summary.isStory);
+  const won = isStory ? Boolean(summary.storyCleared) : Boolean(summary.playerWon);
   resultPanel.classList.toggle('is-defeat', !won);
-  resKicker.textContent = `MATCH RESULT • ${summary.difficultyLabel || '校隊'}級 15分制`;
-  resHeadline.textContent = won ? 'VICTORY!!' : 'DEFEAT...';
-  resSubline.textContent = won
-    ? `橘黑隊以 ${summary.playerScore} : ${summary.oppScore} 漂亮拿下勝利！`
-    : `惜敗給藍白隊（${summary.playerScore} : ${summary.oppScore}）— 下一場討回來！`;
+
+  if (isStory) {
+    resKicker.textContent = `STORY MODE • STAGE ${summary.stageCode} ${summary.stageTitle}`;
+    if (summary.unlockedTitle) {
+      resHeadline.textContent = 'MISSION CLEAR!!';
+      resSubline.textContent = `比賽雖遺憾落敗（${summary.playerScore} : ${summary.oppScore}），但任務【完成比賽】達成！解鎖稱號【${summary.unlockedTitle}】`;
+    } else if (summary.skillUnlocked) {
+      resHeadline.textContent = 'SKILL MASTERED!!';
+      resSubline.textContent = `特訓完成！永久獲得【${summary.skillUnlocked}】— 下一小節已解鎖！`;
+    } else if (summary.scriptedProgression) {
+      resHeadline.textContent = 'STORY NEXT ▶';
+      resSubline.textContent = `雖敗猶榮（${summary.playerScore} : ${summary.oppScore}）— 劇情已推進，下一小節解鎖！`;
+    } else if (won) {
+      resHeadline.textContent = 'STAGE CLEAR!!';
+      resSubline.textContent = `成功通關 ${summary.stageCode}（${summary.playerScore} : ${summary.oppScore}）— 下一小節已解鎖！`;
+    } else if (summary.goalMissed) {
+      resHeadline.textContent = 'GOAL MISSED...';
+      resSubline.textContent = `球隊雖獲勝，但個人直接得分僅 ${summary.personalPoints}/${summary.personalScoreGoal} 分，請再挑戰一次！`;
+    } else {
+      resHeadline.textContent = 'TRY AGAIN...';
+      resSubline.textContent = `比分 ${summary.playerScore} : ${summary.oppScore} — 調整節奏再來挑戰本小節！`;
+    }
+  } else {
+    resKicker.textContent = `MATCH RESULT • ${summary.difficultyLabel || '校隊'}級 15分制`;
+    resHeadline.textContent = won ? 'VICTORY!!' : 'DEFEAT...';
+    resSubline.textContent = won
+      ? `橘黑隊以 ${summary.playerScore} : ${summary.oppScore} 漂亮拿下勝利！`
+      : `惜敗給藍白隊（${summary.playerScore} : ${summary.oppScore}）— 下一場討回來！`;
+  }
+
+  // Toggle Story-specific Result Buttons
+  if (btnStoryNext) {
+    const hasNext = isStory && won && Boolean(summary.nextStageId);
+    btnStoryNext.classList.toggle('hidden', !hasNext);
+    if (hasNext) {
+      btnStoryNext.textContent = `▶ 進入下一小節 ${summary.nextStageId.replace('-', '.')}`;
+    }
+  }
+  if (btnResultStoryMenu) {
+    btnResultStoryMenu.classList.toggle('hidden', !isStory);
+  }
+  if (btnRematch) {
+    btnRematch.textContent = isStory ? '↻ 重新挑戰本小節（RETRY STAGE）' : '🔥 再來一局（REMATCH）';
+  }
+
   resRank.textContent = summary.rank || 'A';
 
   resScorePlayer.textContent = String(summary.playerScore ?? 0);
@@ -267,17 +445,143 @@ diffBtns.forEach((btn) => {
   });
 });
 
-function syncVenueSelection(venueId) {
-  venuePills.forEach((p) => p.classList.toggle('active', p.dataset.venue === venueId));
-  if (optPauseVenue) optPauseVenue.value = venueId;
+let activeVenueCat = 'indoor';
+let selectedVenueId = 'anime_gym';
+let selectedWeather = 'partly_sunny';
+let selectedWind = 'none';
+let selectedTod = 'auto';
+
+function renderVenuePillsForCategory(catId) {
+  activeVenueCat = catId;
+  const cat = VENUE_CATEGORIES.find((c) => c.id === catId) || VENUE_CATEGORIES[0];
+  venueCatTabs.forEach((t) => t.classList.toggle('active', t.dataset.cat === cat.id));
+  if (venueCatNote) {
+    venueCatNote.textContent = `${cat.emoji} ${cat.label}：${cat.desc}`;
+  }
+  if (!venuePillsContainer) return;
+  venuePillsContainer.innerHTML = '';
+  cat.venueIds.forEach((vid) => {
+    const meta = VENUE_REGISTRY[vid];
+    if (!meta) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `venue-pill${vid === selectedVenueId ? ' active' : ''}`;
+    btn.dataset.venue = vid;
+    btn.innerHTML = `
+      <span class="venue-emoji">${meta.emoji}</span>
+      <span class="venue-text"><b>${meta.name}</b><small>${meta.subtitle}</small></span>
+    `;
+    btn.addEventListener('click', () => {
+      syncVenueSelection(vid);
+      game.setVenue(vid);
+    });
+    venuePillsContainer.appendChild(btn);
+  });
 }
 
-venuePills.forEach((btn) => {
+function syncEnvironmentControlsUI() {
+  const meta = VENUE_REGISTRY[selectedVenueId] || VENUE_REGISTRY.anime_gym;
+  const isIndoor = meta.category === 'indoor';
+  const isSemi = meta.category === 'semi_indoor';
+
+  if (envLockBadge) {
+    envLockBadge.textContent = isIndoor
+      ? '🏠 室內無風雨'
+      : isSemi
+      ? '⛱️ 遮雨乾地・可調風速'
+      : '🌤️ 開放天氣 & 風速';
+  }
+  envIndoorLockMsg?.classList.toggle('hidden', !isIndoor);
+  envSelectorsWrap?.classList.toggle('hidden', isIndoor);
+
+  todBtns.forEach((b) => {
+    b.classList.toggle('active', b.dataset.tod === selectedTod);
+    b.disabled = isIndoor;
+  });
+  weatherBtns.forEach((b) => {
+    b.classList.toggle('active', b.dataset.weather === selectedWeather);
+    b.disabled = isIndoor;
+  });
+  windBtns.forEach((b) => {
+    b.classList.toggle('active', b.dataset.wind === selectedWind);
+    b.disabled = isIndoor;
+  });
+
+  if (optPauseTod) {
+    optPauseTod.value = selectedTod;
+    optPauseTod.disabled = isIndoor;
+  }
+  if (optPauseWeather) {
+    optPauseWeather.value = selectedWeather;
+    optPauseWeather.disabled = isIndoor;
+  }
+  if (optPauseWind) {
+    optPauseWind.value = selectedWind;
+    optPauseWind.disabled = isIndoor;
+  }
+
+  if (envPhysicsHint && !isIndoor) {
+    if (isSemi) {
+      envPhysicsHint.textContent =
+        '⛱️ 風雨球場：天氣僅呈現背景視覺（場地保持乾燥），風速真實吹偏球路！';
+    } else if (selectedWeather === 'rain' || selectedWeather === 'snow') {
+      envPhysicsHint.textContent =
+        meta.id === 'wild_meadow'
+          ? '💧 濕滑軟草地：反彈加快＋打水漂滑行＋急停微滑步（草地彈跳 -15%）'
+          : '💧 室外濕滑場地：落地反彈加快（打水漂感）、彈跳略降＋急停微滑步！';
+    } else if (meta.id === 'wild_meadow') {
+      envPhysicsHint.textContent = '🌿 荒郊草坪：草地較軟（彈跳高度比木地板低 15%），無觀眾僅有飛鳥';
+    } else if (meta.id === 'alpine_clouds') {
+      envPhysicsHint.textContent = '⛰️ 高山雲海：高海拔開闊氣流與雲霧，無觀眾僅有飛鳥';
+    } else {
+      envPhysicsHint.textContent = '🌤️ 室外場：慢速高吊／飄球受風吹偏最明顯，場邊絲帶提示風向！';
+    }
+  }
+}
+
+function syncVenueSelection(venueId) {
+  const meta = VENUE_REGISTRY[venueId] || VENUE_REGISTRY.anime_gym;
+  selectedVenueId = meta.id;
+  renderVenuePillsForCategory(meta.category);
+  if (optPauseVenue) optPauseVenue.value = meta.id;
+  syncEnvironmentControlsUI();
+}
+
+venueCatTabs.forEach((tab) => {
+  tab.addEventListener('click', () => {
+    const catId = tab.dataset.cat;
+    if (!catId) return;
+    renderVenuePillsForCategory(catId);
+    // Auto-select first venue in this category if currently selected venue is in another category
+    const cat = VENUE_CATEGORIES.find((c) => c.id === catId);
+    if (cat && !cat.venueIds.includes(selectedVenueId) && cat.venueIds[0]) {
+      syncVenueSelection(cat.venueIds[0]);
+      game.setVenue(cat.venueIds[0]);
+    }
+  });
+});
+
+todBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
-    const venueId = btn.dataset.venue;
-    if (!venueId) return;
-    syncVenueSelection(venueId);
-    game.setVenue(venueId);
+    selectedTod = btn.dataset.tod || 'auto';
+    game.setTimeOfDay(selectedTod);
+    syncEnvironmentControlsUI();
+  });
+});
+
+weatherBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    selectedWeather = btn.dataset.weather || 'partly_sunny';
+    game.setWeather(selectedWeather);
+    syncEnvironmentControlsUI();
+  });
+});
+
+windBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    selectedWind = btn.dataset.wind || 'none';
+    game.setWindLevel(selectedWind);
+    syncEnvironmentControlsUI();
   });
 });
 
@@ -285,6 +589,27 @@ optPauseVenue?.addEventListener('change', () => {
   syncVenueSelection(optPauseVenue.value);
   game.setVenue(optPauseVenue.value);
 });
+
+optPauseTod?.addEventListener('change', () => {
+  selectedTod = optPauseTod.value;
+  game.setTimeOfDay(selectedTod);
+  syncEnvironmentControlsUI();
+});
+
+optPauseWeather?.addEventListener('change', () => {
+  selectedWeather = optPauseWeather.value;
+  game.setWeather(selectedWeather);
+  syncEnvironmentControlsUI();
+});
+
+optPauseWind?.addEventListener('change', () => {
+  selectedWind = optPauseWind.value;
+  game.setWindLevel(selectedWind);
+  syncEnvironmentControlsUI();
+});
+
+// Initialize grouped 9-venue selector & locked indoor weather state on load
+syncVenueSelection('anime_gym');
 
 optTeamMode?.addEventListener('change', () => {
   game.setTeamMode(optTeamMode.value);
@@ -363,6 +688,35 @@ btnToggleGuide?.addEventListener('click', () => {
   controlsDrawer?.classList.toggle('hidden');
 });
 
+btnStoryMode?.addEventListener('click', () => {
+  blurActive();
+  game.openStorySelect();
+});
+
+btnStoryBack?.addEventListener('click', () => {
+  blurActive();
+  game.returnToTitle();
+});
+
+btnStoryUnlockAll?.addEventListener('click', () => {
+  game.storyProgress.unlockAllStages();
+  renderStorySelectUI();
+  game.storyUI.showEventBanner(
+    {
+      kicker: 'QA TEST HELPER',
+      title: '🔓 已解鎖第一章全部小節（1.1 ~ 1.11）',
+      subtitle: '可自由點選 1.1 至 1.11 任一張關卡卡片進行驗收！',
+      stats: ['階段一 1.1~1.3', '階段二 1.4~1.6', '階段三 1.7~1.8', '階段四 1.9~1.11'],
+    },
+    1800
+  );
+});
+
+btnStoryResetProgress?.addEventListener('click', () => {
+  game.storyProgress.resetProgress();
+  renderStorySelectUI();
+});
+
 btnPlayMatch?.addEventListener('click', () => {
   blurActive();
   game.startMatch();
@@ -383,6 +737,8 @@ btnRestart?.addEventListener('click', () => {
   blurActive();
   if (game.mode === 'practice') {
     game.startPractice(game.practiceDrill);
+  } else if (game.mode === 'story' && game.storyStage) {
+    game.startStoryStage(game.storyStage.id);
   } else {
     game.startMatch();
   }
@@ -393,9 +749,25 @@ btnPauseTitle?.addEventListener('click', () => {
   game.returnToTitle();
 });
 
+btnStoryNext?.addEventListener('click', () => {
+  blurActive();
+  if (lastMatchSummary?.nextStageId) {
+    game.startStoryStage(lastMatchSummary.nextStageId);
+  }
+});
+
+btnResultStoryMenu?.addEventListener('click', () => {
+  blurActive();
+  game.openStorySelect();
+});
+
 btnRematch?.addEventListener('click', () => {
   blurActive();
-  game.startMatch();
+  if (lastMatchSummary?.isStory && lastMatchSummary.stageId) {
+    game.startStoryStage(lastMatchSummary.stageId);
+  } else {
+    game.startMatch();
+  }
 });
 
 btnResultTitle?.addEventListener('click', () => {

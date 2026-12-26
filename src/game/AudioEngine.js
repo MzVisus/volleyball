@@ -881,6 +881,168 @@ export class AudioEngine {
     osc.stop(now + 0.16);
   }
 
+  // ==================== STORY MODE SFX: TYPEWRITER, EVENT BANNER, KNEE SNAP & BREATHING ====================
+  playTypewriterTick(pitchScale = 1.0) {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    const f = (540 + (Math.random() - 0.5) * 90) * pitchScale;
+    osc.frequency.setValueAtTime(f, now);
+    osc.frequency.exponentialRampToValueAtTime(f * 0.72, now + 0.028);
+    g.gain.setValueAtTime(0.055, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.036);
+  }
+
+  playEventBanner() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51]; // C5-E5-G5-C6-E6 bright anime power-up arpeggio
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.065;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = idx === notes.length - 1 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(idx === notes.length - 1 ? 0.24 : 0.16, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, t + (idx === notes.length - 1 ? 0.55 : 0.26));
+      osc.connect(g);
+      this._connectSfx(g, 0.48);
+      osc.start(t);
+      osc.stop(t + 0.6);
+    });
+  }
+
+  /**
+   * Dramatic crisp joint-snap + heartbeat sub-impact + faint ear-ringing for Story 1.4 Knee Injury Climax!
+   */
+  playKneeSnap() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+
+    // 1. Razor-sharp crisp snap ("喀！")
+    this._playFilteredNoise(now, 0.038, 2850, 2.2, 2.1, 0.45);
+    this._playFilteredNoise(now + 0.018, 0.042, 1650, 1.8, 1.65, 0.4);
+
+    // 2. Dry brittle transient click
+    const click = this.ctx.createOscillator();
+    const cg = this.ctx.createGain();
+    click.type = 'sawtooth';
+    click.frequency.setValueAtTime(920, now);
+    click.frequency.exponentialRampToValueAtTime(110, now + 0.055);
+    cg.gain.setValueAtTime(0.95, now);
+    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    click.connect(cg);
+    this._connectSfx(cg, 0.35);
+    click.start(now);
+    click.stop(now + 0.08);
+
+    // 3. Dramatic slow-motion sub-bass shockwave thud
+    const sub = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(115, now + 0.02);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.65);
+    sg.gain.setValueAtTime(1.4, now + 0.02);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    sub.connect(sg);
+    this._connectSfx(sg, 0.6);
+    sub.start(now + 0.02);
+    sub.stop(now + 0.75);
+
+    // 4. Subtle anime dramatic high-pitched ear ring fade
+    const ring = this.ctx.createOscillator();
+    const rg = this.ctx.createGain();
+    ring.type = 'sine';
+    ring.frequency.setValueAtTime(3450, now + 0.06);
+    rg.gain.setValueAtTime(0.001, now + 0.06);
+    rg.gain.linearRampToValueAtTime(0.045, now + 0.18);
+    rg.gain.exponentialRampToValueAtTime(0.0008, now + 1.55);
+    ring.connect(rg);
+    rg.connect(this.sfxGain);
+    ring.start(now + 0.06);
+    ring.stop(now + 1.6);
+  }
+
+  /**
+   * Subtle heavy panting / exhale breath SFX as knee pain rises in Story 1.4!
+   */
+  playBreathingGasp(intensity = 0.6) {
+    if (!this._ready() || !this.pinkBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.pinkBuffer;
+
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(720, now);
+    f.frequency.exponentialRampToValueAtTime(420, now + 0.42);
+    f.Q.value = 2.6;
+
+    const g = this.ctx.createGain();
+    const peak = 0.24 * Math.max(0.35, Math.min(1.2, intensity));
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(peak, now + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now);
+    src.stop(now + 0.5);
+  }
+
+  /**
+   * Story 1.11 Hospital Transition SFX: Fading Ambulance Siren -> Gentle Hospital ECG Monitor Beeps!
+   */
+  playAmbulanceAndHospitalBeep() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+
+    // 1. Distant fading two-tone ambulance siren ("歐咿—歐咿—")
+    const siren = this.ctx.createOscillator();
+    const sGain = this.ctx.createGain();
+    siren.type = 'triangle';
+    const tones = [
+      { t: 0.0, f: 680 },
+      { t: 0.36, f: 880 },
+      { t: 0.72, f: 680 },
+      { t: 1.08, f: 880 },
+      { t: 1.44, f: 680 },
+    ];
+    tones.forEach((tn) => siren.frequency.setValueAtTime(tn.f, now + tn.t));
+    sGain.gain.setValueAtTime(0.001, now);
+    sGain.gain.linearRampToValueAtTime(0.11, now + 0.18);
+    sGain.gain.setValueAtTime(0.09, now + 1.15);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 1.85);
+    siren.connect(sGain);
+    this._connectSfx(sGain, 0.52);
+    siren.start(now);
+    siren.stop(now + 1.9);
+
+    // 2. Soft hospital ECG vital-sign monitor beeps ("滴…滴…滴…")
+    [1.65, 2.5, 3.35].forEach((offset) => {
+      const t = now + offset;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1046.5, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.075, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.14);
+      osc.connect(g);
+      this._connectSfx(g, 0.35);
+      osc.start(t);
+      osc.stop(t + 0.16);
+    });
+  }
+
   // ==================== DYNAMIC ARENA CROWD AMBIENCE & REACTIONS ====================
   startAmbience() {
     if (!this._ready() || this.ambienceRunning || !this.pinkBuffer) return;

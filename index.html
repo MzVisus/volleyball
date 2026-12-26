@@ -35,6 +35,12 @@
 
   <!-- Dynamic HUD Layer -->
   <div id="hud" class="hidden">
+    <!-- Story 1.4 Right Knee Pain Vignette Overlay (Red edge pulse near climax) -->
+    <div id="knee-pain-vignette" class="hidden" aria-hidden="true"></div>
+    <!-- Dynamic Artificial Lighting Overlays (Bright Glare Halo & Old Dim Vignette) -->
+    <div id="lighting-glare-overlay" class="hidden" aria-hidden="true"></div>
+    <div id="lighting-dim-vignette" class="hidden" aria-hidden="true"></div>
+
     <!-- Anime Skewed Top Scoreboard (熱血橘黑 vs 冷酷藍白・15分制 Deuce) -->
     <div id="scoreboard-wrap">
       <div id="scoreboard">
@@ -65,6 +71,24 @@
         </div>
       </div>
       <div id="deuce-badge" class="deuce-pill hidden">🔥 DEUCE 延長賽</div>
+      <div id="env-status-pill" class="env-status-pill">🏠 室內無風雨 ｜ 💡 正常照明</div>
+
+      <!-- Story Mode Top Mission Objective & Buff Pills -->
+      <div id="story-objective-bar" class="story-objective-bar hidden">
+        <span id="story-objective-text">🎯 任務目標</span>
+      </div>
+      <div id="story-buff-badge" class="story-buff-badge hidden"></div>
+
+      <!-- Story 1.4 Right Knee Durability Status Bar -->
+      <div id="knee-status-wrap" class="knee-status-wrap hidden">
+        <div class="knee-status-header">
+          <span>🦵 右膝耐久度 <small>KNEE STATUS</small></span>
+          <b id="knee-status-pct">100%</b>
+        </div>
+        <div class="knee-status-track">
+          <div id="knee-status-fill"></div>
+        </div>
+      </div>
     </div>
 
     <!-- Compact Tactical Callouts (Left) — 1 高球 / 2 平球 / 3 快攻 / 4 後排 / 5 我來 -->
@@ -91,14 +115,10 @@
       </div>
     </div>
 
-    <!-- Player Stance & Stamina Panel (Bottom Left) -->
+    <!-- Player Stance Panel (Bottom Left, stacked cleanly above Hero Portrait + Dynamic Stamina Bar) -->
     <div id="stance-panel">
       <div class="status-pill" id="pill-stance">標準站姿</div>
       <div class="status-pill" id="pill-action">待機</div>
-      <div class="stamina-wrap">
-        <span class="stamina-label">體力</span>
-        <div class="stamina-bar"><div id="stamina-fill"></div></div>
-      </div>
     </div>
 
     <!-- Compact Feedback & Speed Pill (Top-Right Open Area — matches bottom-left compact size!) -->
@@ -133,15 +153,23 @@
       <button class="drill-btn" data-drill="serve">F4 發球</button>
     </div>
 
-    <!-- Live Anime Hero Portrait Status Box (Bottom Right, above Key Hints!) -->
+    <!-- Live Anime Hero Portrait + Dynamic Stamina Bar (Bottom Left!) -->
     <div id="hero-portrait-box">
       <div class="portrait-frame">
         <canvas id="hero-portrait-canvas" width="160" height="160"></canvas>
         <span class="portrait-num" id="portrait-num">#10</span>
       </div>
       <div class="portrait-meta">
+        <div class="portrait-title-badge hidden" id="portrait-title-badge">🏆 永遠的猴哥</div>
         <div class="portrait-name" id="portrait-name">ACE 主角</div>
         <div class="portrait-mood" id="portrait-mood">😏 自信微笑</div>
+        <div class="portrait-stamina-block">
+          <div class="portrait-stamina-head">
+            <span class="stamina-label">⚡ 體力</span>
+            <span id="stamina-pct">100%</span>
+          </div>
+          <div class="stamina-bar"><div id="stamina-fill" class="stamina-ok"></div></div>
+        </div>
       </div>
     </div>
 
@@ -159,8 +187,8 @@
 
     <!-- Compact Key Hint Bar (Bottom Right) -->
     <div id="key-hints">
-      <div><kbd>WASD</kbd> 自動加速助跑 <kbd>Space</kbd> 跳 <kbd>E</kbd> 攔網 <kbd>F</kbd> 魚躍 <kbd>C</kbd> 低重心</div>
-      <div><kbd>發球</kbd> 左鍵高遠拋 / 右鍵或R矮拋跳飄 ｜ <kbd>接球</kbd> 按住左半圓 / Q高手 ｜ <kbd>空中</kbd> 左扣(+轉腕) / 右飄 / 滾輪上⬆下⬇搓球</div>
+      <div><kbd>WASD</kbd> 走位 <kbd>Shift</kbd> 衝刺 <kbd>Space</kbd> 跳 <kbd>E</kbd> 攔網 <kbd>F</kbd> 魚躍 <kbd>C</kbd> 低重心</div>
+      <div><kbd>發球</kbd> 左高遠拋 / 右或R矮拋跳飄 ｜ <kbd>接/舉</kbd> 左半圓接 / <kbd>Q</kbd> 高手接球＆二傳舉球 ｜ <kbd>空中</kbd> 左扣(+轉腕) / 右飄 / 滾輪搓球</div>
     </div>
 
     <!-- Compact AI Callout Toast -->
@@ -303,6 +331,7 @@
     <header class="anime-title-header">
       <div class="title-kicker">FIRST-PERSON ANIME VOLLEYBALL</div>
       <h1 class="anime-logo">ACE POINT <span>3D</span></h1>
+      <div id="title-unlocked-badge" class="title-unlocked-badge hidden">🏆 已解鎖稱號：永遠的猴哥</div>
       <div class="title-speed-bar"></div>
     </header>
 
@@ -395,24 +424,55 @@
         </div>
 
         <div class="custom-section">
-          <div class="custom-label">比賽場地 <span>4 VENUES</span></div>
-          <div class="venue-pills-grid" id="venue-pills">
-            <button type="button" class="venue-pill active" data-venue="anime_gym">
-              <span class="venue-emoji">🏆</span>
-              <span class="venue-text"><b>全國大賽體育館</b><small>午後光束室內館</small></span>
-            </button>
-            <button type="button" class="venue-pill" data-venue="night_campus">
-              <span class="venue-emoji">🌙</span>
-              <span class="venue-text"><b>校園星光夜場</b><small>實景照片還原</small></span>
-            </button>
-            <button type="button" class="venue-pill" data-venue="sunset_beach">
-              <span class="venue-emoji">🌅</span>
-              <span class="venue-text"><b>夕陽海灘球場</b><small>金橘浪花沙灘</small></span>
-            </button>
-            <button type="button" class="venue-pill" data-venue="sky_rooftop">
-              <span class="venue-emoji">🏙️</span>
-              <span class="venue-text"><b>黃昏高校天台</b><small>櫻花都市天際線</small></span>
-            </button>
+          <div class="custom-label">比賽場地 <span id="venue-count-tag">14 VENUES</span></div>
+          <!-- Category Filter Tabs: Indoor / Semi-Indoor / Outdoor -->
+          <div class="venue-cat-tabs" id="venue-cat-tabs">
+            <button type="button" class="venue-cat-tab active" data-cat="indoor">🏠 室內場 <small>(5)</small></button>
+            <button type="button" class="venue-cat-tab" data-cat="semi_indoor">⛱️ 半室內 <small>(2)</small></button>
+            <button type="button" class="venue-cat-tab" data-cat="outdoor">🌤️ 室外場 <small>(7)</small></button>
+          </div>
+          <div class="venue-cat-note" id="venue-cat-note">室內無風雨干擾・啟用隨機燈光機制</div>
+          <div class="venue-pills-grid" id="venue-pills"></div>
+        </div>
+
+        <!-- Dynamic Weather & Wind Speed Selector (Locked on Indoor, Visual-only Weather on Semi-Indoor, Full Physics on Outdoor!) -->
+        <div class="custom-section env-control-box" id="env-control-box">
+          <div class="custom-label">
+            天氣 &amp; 風速 <span id="env-lock-badge">🏠 室內無風雨</span>
+          </div>
+          <div id="env-indoor-lock-msg" class="env-indoor-lock-msg">
+            🔒 室內場不受天氣與風速影響（開局隨機燈光：正常／過亮眩光／昏暗老舊）
+          </div>
+          <div id="env-selectors-wrap" class="hidden">
+            <div class="env-row">
+              <span class="env-row-label">時段</span>
+              <div class="env-btn-group" id="tod-btns">
+                <button type="button" class="env-btn active" data-tod="auto">🏟️ 預設</button>
+                <button type="button" class="env-btn" data-tod="day">☀️ 白天</button>
+                <button type="button" class="env-btn" data-tod="sunset">🌇 黃昏</button>
+                <button type="button" class="env-btn" data-tod="night">🌙 月亮</button>
+              </div>
+            </div>
+            <div class="env-row">
+              <span class="env-row-label">天氣</span>
+              <div class="env-btn-group" id="weather-btns">
+                <button type="button" class="env-btn" data-weather="sunny">☀️ 晴天</button>
+                <button type="button" class="env-btn active" data-weather="partly_sunny">⛅ 半晴天</button>
+                <button type="button" class="env-btn" data-weather="cloudy">☁️ 陰天</button>
+                <button type="button" class="env-btn" data-weather="rain">🌧️ 下雨</button>
+                <button type="button" class="env-btn" data-weather="snow">❄️ 下雪</button>
+              </div>
+            </div>
+            <div class="env-row">
+              <span class="env-row-label">風速</span>
+              <div class="env-btn-group" id="wind-btns">
+                <button type="button" class="env-btn active" data-wind="none">🍃 無風</button>
+                <button type="button" class="env-btn" data-wind="light">💨 小風</button>
+                <button type="button" class="env-btn" data-wind="medium">🌬️ 中風</button>
+                <button type="button" class="env-btn" data-wind="strong">🌪️ 大風</button>
+              </div>
+            </div>
+            <div class="env-physics-hint" id="env-physics-hint">🌤️ 完整套用天氣濕度與風速物理</div>
           </div>
         </div>
 
@@ -448,6 +508,10 @@
         </div>
 
         <div class="start-cta-stack">
+          <button id="btn-story-mode" class="btn-anime-story">
+            <span class="cta-main">📖 STORY MODE 劇情模式</span>
+            <span class="cta-sub">第一章：排球猴的一生（1.1 ~ 1.11・1.0★→3.5★ 成長篇）</span>
+          </button>
           <button id="btn-play-match" class="btn-anime-start">
             <span class="cta-main">START MATCH</span>
             <span class="cta-sub">開始 3v3 正式比賽（15分制・14:14 Deuce）</span>
@@ -510,10 +574,47 @@
             開啟總音效
           </label>
           <select id="opt-pause-venue" aria-label="快速切換場地">
-            <option value="anime_gym">🏆 全國大賽體育館</option>
-            <option value="night_campus">🌙 校園星光夜場</option>
-            <option value="sunset_beach">🌅 夕陽海灘球場</option>
-            <option value="sky_rooftop">🏙️ 黃昏高校天台</option>
+            <optgroup label="🏠 室內場（無風雨・隨機燈光）">
+              <option value="anime_gym">🏆 全國大賽體育館</option>
+              <option value="royal_castle">🏰 歐式古堡大廳排球場</option>
+              <option value="campus_practice_gym">🏫 一般校園練習場</option>
+              <option value="warehouse_court">🏭 倉庫改建排球場</option>
+              <option value="private_club_gym">🏐 鐵皮鋼構排球館</option>
+            </optgroup>
+            <optgroup label="⛱️ 半室內場（乾地・受風影響）">
+              <option value="wind_rain_court">⛱️ 校園風雨球場</option>
+              <option value="under_bridge">🌉 河濱高架橋下排球場</option>
+            </optgroup>
+            <optgroup label="🌤️ 室外場（完整天氣與風速）">
+              <option value="spring_sakura">🌸 春高櫻花球場</option>
+              <option value="autumn_maple">🍁 秋楓紅葉球場</option>
+              <option value="night_campus">🌙 校園星光場</option>
+              <option value="sunset_beach">🌅 夕陽海灘球場</option>
+              <option value="sky_rooftop">🏙️ 黃昏高校天台</option>
+              <option value="alpine_clouds">⛰️ 高山雲海球場</option>
+              <option value="wild_meadow">🌿 荒郊野外草坪球場</option>
+            </optgroup>
+          </select>
+        </div>
+        <div class="pause-row-inline pause-env-row">
+          <select id="opt-pause-tod" aria-label="切換時段">
+            <option value="auto">🏟️ 預設時段</option>
+            <option value="day">☀️ 白天</option>
+            <option value="sunset">🌇 黃昏</option>
+            <option value="night">🌙 月亮（星空）</option>
+          </select>
+          <select id="opt-pause-weather" aria-label="切換天氣">
+            <option value="sunny">☀️ 晴天</option>
+            <option value="partly_sunny">⛅ 半晴天</option>
+            <option value="cloudy">☁️ 陰天</option>
+            <option value="rain">🌧️ 下雨</option>
+            <option value="snow">❄️ 下雪</option>
+          </select>
+          <select id="opt-pause-wind" aria-label="切換風速">
+            <option value="none">🍃 無風</option>
+            <option value="light">💨 小風</option>
+            <option value="medium">🌬️ 中風</option>
+            <option value="strong">🌪️ 大風</option>
           </select>
         </div>
       </div>
@@ -582,9 +683,135 @@
       </div>
 
       <div class="result-actions">
+        <button id="btn-story-next" class="btn-anime-story small-cta hidden">▶ 進入下一小節（NEXT STAGE）</button>
         <button id="btn-rematch" class="btn-anime-start small-cta">🔥 再來一局（REMATCH）</button>
+        <button id="btn-result-story-menu" class="btn-anime-sec hidden">📖 返回章節選單（STORY SELECT）</button>
         <button id="btn-result-title" class="btn-anime-sec">🏠 返回主選單（MAIN MENU）</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== 4. STORY MODE: CHAPTER & STAGE SELECT OVERLAY ==================== -->
+  <div id="story-select-overlay" class="hidden">
+    <div class="story-select-shell">
+      <header class="story-select-header">
+        <button type="button" id="btn-story-back" class="btn-anime-sec story-back-btn">← 返回主選單</button>
+        <div class="story-header-center">
+          <div class="story-kicker">STORY MODE • CHAPTER 01 • 6.0★ SCALE</div>
+          <h2 class="story-chapter-title">【第一章：排球猴的一生】</h2>
+          <p class="story-chapter-sub">新手入門到進階成長篇・1.1 ～ 1.11 共 11 小節（難度曲線 1.0★ → 3.5★／滿分 6.0★）</p>
+        </div>
+        <div class="story-header-meta">
+          <div class="story-progress-pill" id="story-progress-pill">通關進度：0 / 11</div>
+          <div class="story-title-chip hidden" id="story-select-title-chip">🏆 永遠的猴哥</div>
+        </div>
+      </header>
+
+      <!-- Chapter 1 Stages Container (Grouped into 4 Acts: 1.1 ~ 1.11) -->
+      <section class="story-acts-container" id="story-stages-grid"></section>
+
+      <!-- Locked Chapter 2 Preview Card -->
+      <section class="story-chapter-locked">
+        <div class="locked-ch-left">
+          <span class="locked-ch-icon">🔒</span>
+          <div>
+            <div class="locked-ch-kicker">CHAPTER 02 • 4.0★ ～ 6.0★ COMING SOON</div>
+            <div class="locked-ch-title">第二章（敬請期待）</div>
+            <div class="locked-ch-desc">預留 4.0★ ～ 6.0★ 高強度篇章開發中 — 通關第一章解鎖「永遠的猴哥」稱號，敬請期待後續更新！</div>
+          </div>
+        </div>
+        <span class="locked-ch-pill">敬請期待</span>
+      </section>
+
+      <!-- Corner Dev/QA Helper Button -->
+      <footer class="story-select-footer">
+        <span class="story-footer-hint">依序通關即可解鎖下一小節（進度自動儲存）</span>
+        <div class="story-dev-actions">
+          <button type="button" id="btn-story-unlock-all" class="btn-story-dev">🔓 測試用：解鎖全部小節</button>
+          <button type="button" id="btn-story-reset-progress" class="btn-story-dev subtle">↺ 重置進度</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ==================== 5. STORY CUTSCENE & DIALOGUE UI (VISUAL NOVEL STANDING SPRITES) ==================== -->
+  <div id="story-dialogue-overlay" class="hidden" role="dialog" aria-label="劇情對話">
+    <div id="story-vn-stage" class="story-vn-stage narration-only" aria-hidden="true">
+      <div id="story-vn-left" class="story-vn-slot story-vn-left"></div>
+      <div id="story-vn-right" class="story-vn-slot story-vn-right"></div>
+    </div>
+    <div id="story-dialogue-box" class="story-dialogue-box">
+      <div class="story-dialogue-accent"></div>
+      <div class="story-dialogue-body">
+        <div class="story-dialogue-top">
+          <div class="story-speaker-meta">
+            <span id="story-speaker-role" class="story-speaker-role">PROTAGONIST</span>
+            <strong id="story-speaker-name" class="story-speaker-name">主角（排球猴）</strong>
+          </div>
+          <div class="story-dialogue-controls">
+            <span id="story-page-indicator" class="story-page-indicator">1 / 4</span>
+            <button type="button" id="story-btn-skip" class="story-btn-skip">略過 SKIP</button>
+          </div>
+        </div>
+        <p id="story-dialogue-text" class="story-dialogue-text"></p>
+        <div class="story-dialogue-footer">
+          <span class="story-advance-hint">點擊對話框或按 <kbd>Space</kbd> / <kbd>Enter</kbd> 繼續</span>
+          <button type="button" id="story-btn-next" class="story-btn-next">繼續</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 6. GOLDEN GLOWING EVENT NOTIFICATION BANNER ==================== -->
+  <div id="story-event-banner" class="hidden" aria-live="polite">
+    <div class="story-event-card">
+      <div class="story-event-shine"></div>
+      <div id="story-event-kicker" class="story-event-kicker">SPECIAL EVENT</div>
+      <div id="story-event-title" class="story-event-title">獲得道具！</div>
+      <div id="story-event-sub" class="story-event-sub">能力大幅提升</div>
+      <div id="story-event-stats" class="story-event-stats"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 6.5. STORY 1.11 WHITE HOSPITAL WARD SCENE OVERLAY ==================== -->
+  <div id="story-hospital-overlay" class="hidden" aria-hidden="true">
+    <div class="hospital-blackout-layer">
+      <div id="hospital-blackout-text" class="hospital-blackout-text">……救護車鳴笛聲漸遠……醫院心電監測儀滴答作響……</div>
+    </div>
+    <div class="hospital-ward-layer">
+      <!-- Warm Sunset Hospital Window (Echoing 1.1 Sunset Wild Court!) -->
+      <div class="hospital-window">
+        <div class="hospital-window-sun"></div>
+        <div class="hospital-window-grid-h"></div>
+        <div class="hospital-window-grid-v"></div>
+      </div>
+      <div class="hospital-sunset-rays"></div>
+      <!-- Animated ECG Vital Monitor Pill -->
+      <div class="hospital-ecg-pill">
+        <span class="ecg-dot"></span>
+        <span>HOSPITAL WARD • 右膝術後觀察室</span>
+        <svg class="ecg-wave-svg" viewBox="0 0 120 28">
+          <polyline points="0,16 26,16 34,16 40,4 46,25 52,12 58,16 86,16 94,16 100,6 106,23 112,16 120,16" />
+        </svg>
+      </div>
+      <!-- Stylized White Hospital Bed & Plaster Cast on Right Leg -->
+      <div class="hospital-bed-visual">
+        <div class="hospital-blanket"></div>
+        <div class="hospital-cast-tag">🩹 右腳石膏固定中・休養觀察</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 7. CHAPTER 1 SUNSET GYMNASIUM EPILOGUE OVERLAY ==================== -->
+  <div id="story-epilogue-overlay" class="hidden">
+    <div class="epilogue-sunset-glow"></div>
+    <div class="epilogue-card">
+      <div id="epilogue-chapter-tag" class="epilogue-tag">CHAPTER 1 FINALE • 終章結語</div>
+      <h2 id="epilogue-title" class="epilogue-title">《第一章：排球猴的一生》完</h2>
+      <div id="epilogue-montage" class="epilogue-montage hidden"></div>
+      <p id="epilogue-body" class="epilogue-body"></p>
+      <div id="epilogue-unlock-badge" class="epilogue-unlock-badge">🏆 稱號解鎖：【永遠的猴哥】</div>
+      <button type="button" id="epilogue-btn-continue" class="btn-anime-story small-cta">✨ 收下青春回憶並結算</button>
     </div>
   </div>
 

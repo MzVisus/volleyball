@@ -848,15 +848,33 @@ class CharacterModelLibraryImpl {
           obj.visible = false;
           return;
         }
-        const hideNonArms = (m) => {
+        const styleFpvArmMat = (m) => {
           if (!m) return;
           const mn = (m.name || '').toLowerCase();
           if (/(face|hair|eye|brow|lash|mouth|bottoms|shoes)/i.test(mn)) {
             m.visible = false;
+            return;
           }
+          // Strictly matte, soft non-reflective finish for FPV hands, fingers, forearms, sleeves & cotton wristbands!
+          if ('roughness' in m) m.roughness = 0.92;
+          if ('metalness' in m) m.metalness = 0.0;
+          if ('envMapIntensity' in m) m.envMapIntensity = 0.1;
+          if ('clearcoat' in m) m.clearcoat = 0.0;
+          if ('specularIntensity' in m) m.specularIntensity = 0.0;
+          if ('shininess' in m) m.shininess = 0;
+          // Disable MToon glossy matcap & bright specular rim highlights on FPV skin/sleeves!
+          if (m.matcapFactor && m.matcapFactor.setHex) m.matcapFactor.setHex(0x000000);
+          if ('matcapTexture' in m) m.matcapTexture = null;
+          if (m.parametricRimColorFactor && m.parametricRimColorFactor.setHex) {
+            m.parametricRimColorFactor.setHex(0x000000);
+          }
+          if ('rimLightingMixFactor' in m) m.rimLightingMixFactor = 0.0;
+          if ('parametricRimLiftFactor' in m) m.parametricRimLiftFactor = 0.0;
+          if ('giEqualizationFactor' in m) m.giEqualizationFactor = 0.88;
+          m.needsUpdate = true;
         };
-        if (Array.isArray(obj.material)) obj.material.forEach(hideNonArms);
-        else hideNonArms(obj.material);
+        if (Array.isArray(obj.material)) obj.material.forEach(styleFpvArmMat);
+        else styleFpvArmMat(obj.material);
       }
     });
 

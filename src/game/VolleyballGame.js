@@ -195,6 +195,7 @@ export class VolleyballGame {
       pillStance: document.getElementById('pill-stance'),
       pillAction: document.getElementById('pill-action'),
       staminaFill: document.getElementById('stamina-fill'),
+      staminaPct: document.getElementById('stamina-pct'),
       blockPrompt: document.getElementById('block-prompt'),
       tossChargeWrap: document.getElementById('toss-charge-wrap'),
       tossChargeFill: document.getElementById('toss-charge-fill'),
@@ -238,6 +239,8 @@ export class VolleyballGame {
     this.toastTimer = 0;
     this.bannerTimer = 0;
     this.gradeTimer = 0;
+    this._baseTimingWindowScale = 1.0;
+    this._lastExhaustedState = false;
 
     this.onPauseMenuRequest = null;
     this.onMatchOver = null;
@@ -566,8 +569,17 @@ export class VolleyballGame {
           );
           this.triggerPortraitMood('fierce', 1.8);
         }
+      } else if (role === 'setter_overnet') {
+        this._registerTouch(team, 'setter');
+        this._showToast('⚠️ 舉球用力過猛直接過網！快回防準備攔網／接球！', '#fb7185');
+        this.triggerPortraitMood('sweat', 1.8);
       } else {
         this._registerTouch(team, role);
+        if (team === 'player' && role === 'spike') {
+          this._spawnSparks(this.ball.pos, 0xff6b00, 18);
+          this._spawnSparks(this.ball.pos, 0xfacc15, 10);
+          this.triggerPortraitMood('fierce', 1.6);
+        }
       }
       this._setStatus(label);
     };
@@ -604,8 +616,10 @@ export class VolleyballGame {
       this._savedStoryTimeOfDay = null;
     }
     this.player.speedMult = 1.0;
+    this._baseTimingWindowScale = 1.0;
     this.reticle.setTimingWindowScale(1.0);
     this.ai.setCustomDifficulty(null);
+    this.ai.setSetterAccuracyProfile(null);
     this.flow.targetScore = 15;
     this.flow.winByTwo = true;
     this.targetScore = 15;
@@ -688,6 +702,8 @@ export class VolleyballGame {
     this.ai.regenerateTeamRoster(this.teamMode);
     this.ai.setAllVisible();
     this.ai.setCustomDifficulty(stage.aiConfig);
+    this.ai.setSetterAccuracyProfile(this._getStorySetterProfile(stage));
+    this.player.stamina = PLAYER.MAX_STAMINA;
 
     // Apply Initial Buffs / Debuffs & Permanent 1.6 Cut-Spin Mastery Bonus (for stages 1.7+)
     if (stage.initialBuffs) {
@@ -749,12 +765,36 @@ export class VolleyballGame {
     this.player.lockPointer();
   }
 
+  _getStorySetterProfile(stage) {
+    if (!stage) {
+      return { tier: 'official', horizErr: 0.35, heightErr: 0.30, overNetProb: 0.015, disableOverNet: false };
+    }
+    const id = stage.id;
+    // High School Wild Court (1.1 ~ 1.2): ±1.5m horiz, ±0.8m height, 25% over-net error!
+    if (id === '1-1' || id === '1-2') {
+      return { tier: 'wild', horizErr: 1.5, heightErr: 0.8, overNetProb: 0.25, disableOverNet: false };
+    }
+    // Early University Dept Team (1.3 ~ 1.5): ±0.8m horiz, ±0.5m height, 10% over-net error!
+    if (id === '1-3' || id === '1-4' || id === '1-5') {
+      return { tier: 'early_uni', horizErr: 0.8, heightErr: 0.5, overNetProb: 0.10, disableOverNet: false };
+    }
+    // Inter-Dept Cup Official (1.6 ~ 1.11): ±0.35m horiz, ±0.30m height, <2% over-net error (0% in 1.6 drill)!
+    return {
+      tier: 'official',
+      horizErr: 0.35,
+      heightErr: 0.30,
+      overNetProb: stage.spinDrillGoal ? 0.0 : 0.015,
+      disableOverNet: Boolean(stage.spinDrillGoal),
+    };
+  }
+
   _applyStoryBuffs(buff) {
     if (!buff) return;
     this.player.speedMult = buff.speedMult ?? 1.0;
     this.storyState.spikePowerMult = buff.spikePowerMult ?? 1.0;
     this.storyState.cutSpinMult = buff.cutSpinMult ?? 1.0;
-    this.reticle.setTimingWindowScale(buff.perfectWindowMult ?? 1.0);
+    this._baseTimingWindowScale = buff.perfectWindowMult ?? 1.0;
+    this.reticle.setTimingWindowScale(this._baseTimingWindowScale * this.player.getFatigueMetrics().timingWindowMult);
     this.storyState.buffLabel = buff.label || '';
     this.storyState.isDebuff = Boolean(buff.isDebuff);
     this._updateStoryHUD();
@@ -1198,6 +1238,14 @@ export class VolleyballGame {
     this.lastHumanHitRole = null;
     this.ai.regenerateTeamRoster(this.teamMode);
     this.ai.setAllVisible();
+    this.ai.setSetterAccuracyProfile({
+      tier: 'official',
+      horizErr: 0.35,
+      heightErr: 0.30,
+      overNetProb: 0.015,
+      disableOverNet: false,
+    });
+    this.player.stamina = PLAYER.MAX_STAMINA;
     this.hud.root.classList.remove('hidden');
     this.hud.practiceBar.classList.add('hidden');
     this.hud.modeBadge.textContent = '15分制';
@@ -1231,6 +1279,14 @@ export class VolleyballGame {
     this.playerScore = 0;
     this.oppScore = 0;
     this.lastHumanHitRole = null;
+    this.player.stamina = PLAYER.MAX_STAMINA;
+    this.ai.setSetterAccuracyProfile({
+      tier: 'official',
+      horizErr: 0.22,
+      heightErr: 0.18,
+      overNetProb: 0.0,
+      disableOverNet: true,
+    });
     this.hud.root.classList.remove('hidden');
     this.hud.practiceBar.classList.remove('hidden');
     this.hud.modeBadge.textContent = '訓練場';
@@ -1998,6 +2054,7 @@ export class VolleyballGame {
     const approachSpeedBoost = 1.0 + this.player.jumpApproachRatio * 0.22;
     const storyPowerMult = this.mode === 'story' ? this.storyState.spikePowerMult : 1.0;
     const cutSpinMult = this.mode === 'story' ? this.storyState.cutSpinMult : 1.0;
+    const fatigue = this.player.getFatigueMetrics();
 
     const rawSideSpin = spin.sideSpin + wristDir * 22;
     const rawTopSpin = spin.topSpin + (wristDown ? 22 : 0);
@@ -2010,7 +2067,8 @@ export class VolleyballGame {
       spin.speedBonus *
       approachSpeedBoost *
       storyPowerMult *
-      cutSpeedBonus;
+      cutSpeedBonus *
+      fatigue.spikePowerMult;
     const flightTime = THREE.MathUtils.clamp(horizDist / desiredSpeed, isBackRowSpike ? 0.50 : 0.43, isBackRowSpike ? 1.08 : 0.96);
     const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
     if (isBackRowSpike) {
@@ -2387,20 +2445,24 @@ export class VolleyballGame {
       return;
     }
 
-    // 3. Ground Right-Click -> Underhand Receive (低手接球)
+    // 3. Ground Right-Click -> Shift + Right-Click triggers Dive Save, otherwise Underhand Receive!
     if (!this.player.isGrounded || this.playerTouchCooldown > 0) return;
+    if (this.player.keys.has('ShiftLeft') || this.player.keys.has('ShiftRight')) {
+      this._handleDiveKey();
+      return;
+    }
     this._executePlayerReceive('underhand');
   }
 
-  // === DEDICATED 1-BUTTON FORWARD DIVE KEY (F / V) ===
+  // === DEDICATED FORWARD DIVE (F / V or Shift + Right-Click) ===
   _handleDiveKey() {
     if (this.paused || this.phase !== 'RALLY') return;
     if (!this.player.isGrounded) return;
 
     const dived = this.player.triggerForwardDive();
     if (!dived) {
-      if (this.player.stamina < 30) {
-        this._showGrade('體力不足', '無法魚躍', '#f59e0b');
+      if (this.player.stamina < 12) {
+        this._showGrade('體力不足', '無法魚躍救球', '#ef4444');
       }
       return;
     }
@@ -2427,11 +2489,67 @@ export class VolleyballGame {
     }
   }
 
-  // === KEY Q: Dedicated Overhand Receive (高手接球 — Best vs Float, High Shank vs Heavy Spike!) ===
+  // === KEY Q: Forehead-Triangle Overhand Set (2nd touch -> Sets high to Ally AI Attacker!) OR Overhand Receive (1st touch vs Floater!) ===
   _handleOverhandReceive() {
     if (this.paused || this.phase !== 'RALLY' || !this.ball.active || this.ball.floorBounced) return;
-    if (!this.player.isGrounded || this.playerTouchCooldown > 0) return;
+    if (this.playerTouchCooldown > 0) return;
+
+    // 2nd Touch Setting Role (二傳位置): Q key launches a clean high attack set to our AI Wing Attacker (#5 小宇)!
+    const isSecondTouchSet =
+      this.activeTeamSide === 'player' &&
+      this.teamTouches === 1 &&
+      this.ai.libero?.mesh?.root?.visible &&
+      this.mode !== 'practice';
+
+    if (isSecondTouchSet) {
+      this._executePlayerOverhandSet();
+      return;
+    }
+
+    if (!this.player.isGrounded) return;
     this._executePlayerReceive('overhand');
+  }
+
+  // === KEY Q (2nd Touch): Player Forehead-Triangle Overhand Set to Ally AI Spiker ===
+  _executePlayerOverhandSet() {
+    const horizDist = Math.hypot(this.ball.pos.x - this.player.pos.x, this.ball.pos.z - this.player.pos.z);
+    const ballY = this.ball.pos.y;
+    const maxReach = PLAYER.OVERHAND_REACH + 0.65;
+    if (horizDist > maxReach || ballY > 3.25 || ballY < 0.75) {
+      this.rig.triggerSet();
+      this._showGrade('沒舉到', '距離球太遠，靠近球再按 Q 舉球', '#94a3b8');
+      return;
+    }
+
+    // Trigger forehead-triangle Overhand Set pose & deduct -2 touch stamina!
+    this.rig.triggerSet();
+    this.player.consumeStamina(PLAYER.TOUCH_STAMINA_COST);
+
+    const timing = this.reticle.evaluateTiming(false);
+    const fatigue = this.player.getFatigueMetrics();
+    const setTarget = this.ai.getAllyAttackerSetTarget();
+
+    // Subtle fatigue / timing scatter so high stamina + good timing gives pinpoint sets!
+    const errScale = (timing.grade === 'perfect' ? 0.15 : timing.grade === 'good' ? 0.42 : 0.78) + fatigue.fatigueFactor * 0.45;
+    setTarget.x = THREE.MathUtils.clamp(setTarget.x + (Math.random() - 0.5) * 0.55 * errScale, -3.95, 3.95);
+    setTarget.z = THREE.MathUtils.clamp(setTarget.z + (Math.random() - 0.5) * 0.35 * errScale, 0.45, 1.35);
+    setTarget.y = THREE.MathUtils.clamp(setTarget.y + (Math.random() - 0.5) * 0.25 * errScale, 3.05, 3.65);
+
+    const flightTime = timing.grade === 'perfect' ? 1.52 : 1.62;
+    const vel = BallPhysics.computeArcVelocity(this.ball.pos, setTarget, flightTime);
+
+    this.playerTouchCooldown = 0.48;
+    this.lastHumanHitRole = 'set';
+    this.ball.lastTouchTeam = 'player';
+    this.ball.lastTouchRole = 'setter';
+    this._registerTouch('player', 'setter');
+    this.ball.launch(vel, new THREE.Vector3(0, 0, 0), 0x38bdf8, 'normal');
+    this.ai.notifyPlayerSetToAlly(setTarget);
+
+    this.audio.playHit('set', timing.grade === 'perfect' ? 'perfect' : 'good', 0);
+    this._spawnSparks(this.ball.pos, 0x38bdf8, 12);
+    this._showGrade('🙌 高手舉球！', '穩定托高給隊友進攻！', '#38bdf8');
+    this._setStatus('漂亮 Q 鍵高手舉球！隊友助跑拉弓準備扣殺！🔥');
   }
 
   // === MOUSE WHEEL: Wheel Up (dir < 0) = 往上搓球 (High Lob Tip) | Wheel Down (dir > 0) = 往下搓球 (Sharp Tight-Net Downward Roll!) ===
@@ -2559,6 +2677,12 @@ export class VolleyballGame {
     }
 
     const timing = this.reticle.evaluateTiming(this.player.isCrouching);
+    const fatigue = this.player.getFatigueMetrics();
+    // Deduct Receive / Set touch stamina (-2); Dive already paid -18 on launch!
+    if (kind !== 'dive') {
+      this.player.consumeStamina(PLAYER.TOUCH_STAMINA_COST);
+    }
+
     const incomingType = this.ball.shotType; // 'float' | 'spike' | 'normal' | 'tip'
     const incomingVel = this.ball.vel.clone();
     const incomingSpeed = incomingVel.length();
@@ -2566,7 +2690,7 @@ export class VolleyballGame {
     const speedTier = incomingSpeed > 13.4 ? 'high' : incomingSpeed > 10.2 ? 'mid' : 'low';
     const zone = this.reticle.receiveZone; // 'center' | 'left' | 'right' | 'miss'
 
-    // === Compute Exact Shank Probability from User's Matrix! ===
+    // === Compute Exact Shank Probability from Matrix + Low-Stamina Fatigue Penalty! ===
     let rateKey = 'underhand_center';
     if (kind === 'dive') {
       rateKey = 'dive';
@@ -2579,17 +2703,19 @@ export class VolleyballGame {
     const row = SHANK_RATES[rateKey];
     let shankProb = incomingType === 'float' ? row.float : row[speedTier];
 
-    // Modifiers: Timing & Low Stance & Miss zone
+    // Modifiers: Timing, Low Stance, Miss zone & Low-Stamina Exhaustion (+24% max shank rate!)
     if (timing.grade === 'perfect') shankProb *= 0.55;
     else if (timing.grade === 'early' || timing.grade === 'late') shankProb *= 1.55;
     if (zone === 'miss' && kind !== 'dive') shankProb += 0.2;
     if (this.player.isCrouching && kind === 'underhand') shankProb *= 0.72;
-    shankProb = THREE.MathUtils.clamp(shankProb, 0.01, 0.85);
+    shankProb += fatigue.shankPenalty;
+    shankProb = THREE.MathUtils.clamp(shankProb, 0.01, 0.90);
 
     const didShank = Math.random() < shankProb;
     this.playerTouchCooldown = 0.45;
 
     if (didShank) {
+      this.ai.recordFirstTouchQuality('poor');
       // === HIGH-POP SHANK (接噴飛高一點，讓舉球員跑過去高球修正！) ===
       const wildX = (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 2.2);
       const wildZ = 1.4 + Math.random() * 2.2;
@@ -2624,13 +2750,14 @@ export class VolleyballGame {
       return;
     }
 
-    // === CLEAN RECEIVE! ===
+    // === CLEAN RECEIVE! Record 1st-touch reception quality so AI Setter varies set precision naturally! ===
     let finalGrade = timing.grade;
     if (kind === 'dive' || (kind === 'overhand' && incomingType === 'float')) {
       finalGrade = 'perfect';
     } else if (timing.grade === 'good' && zone === 'center') {
       finalGrade = 'perfect';
     }
+    this.ai.recordFirstTouchQuality(finalGrade === 'perfect' ? 'perfect' : finalGrade === 'good' ? 'good' : 'poor');
 
     const nextTouchCount = this.activeTeamSide === 'player' ? this.teamTouches + 1 : 1;
     let targetPos;
@@ -3057,6 +3184,9 @@ export class VolleyballGame {
 
   _awardPoint(winner, reason, pointKind = 'point') {
     if (this.phase === 'POINT_PAUSE' || this.phase === 'MATCH_OVER') return;
+
+    // Whistle / Point Scored Stamina Recovery (+25 before next serve!)
+    this.player.recoverStamina(PLAYER.STAMINA_POINT_RECOVERY);
 
     this.flow.recordRallyEnd(this.rallyCount);
     const touchRole = this.ball.lastTouchRole;
@@ -3631,6 +3761,10 @@ export class VolleyballGame {
       (this.phase === 'PLAYER_SERVE_TOSS' && this.player.isGrounded);
     this.player.update(dt, restrictBehind);
 
+    // Dynamically tighten Perfect Timing Window as Stamina drops below 40%!
+    const fatigue = this.player.getFatigueMetrics();
+    this.reticle.setTimingWindowScale(this._baseTimingWindowScale * fatigue.timingWindowMult);
+
     this.ball.step(dt);
     this._checkPlayerBlock();
     this._checkUpperBodyHit();
@@ -3757,6 +3891,8 @@ export class VolleyballGame {
       localVelZ,
       lookDeltaX: lookSway.dx,
       lookDeltaY: lookSway.dy,
+      fatigueFactor: fatigue.fatigueFactor,
+      isExhausted: fatigue.isExhausted,
       time: this.elapsed,
     });
 
@@ -3877,7 +4013,47 @@ export class VolleyballGame {
       block: '攔網封線',
     };
     this.hud.pillAction.textContent = modeMap[this.reticle.timingMode] || '待機';
-    this.hud.staminaFill.style.width = `${p.stamina.toFixed(0)}%`;
+
+    // === Dynamic Stamina Bar (Cyan-Green -> Yellow <35% -> Flashing Red <15% + Panting Sweat Mood!) ===
+    const fatigue = p.getFatigueMetrics();
+    const pctInt = Math.round(fatigue.staminaPct);
+    const staminaStateClass = fatigue.isExhausted
+      ? 'stamina-critical'
+      : fatigue.isWarn
+      ? 'stamina-warn'
+      : 'stamina-ok';
+
+    if (this.hud.staminaFill) {
+      this.hud.staminaFill.style.width = `${pctInt}%`;
+      this.hud.staminaFill.className = staminaStateClass;
+    }
+    if (this.hud.staminaPct) {
+      this.hud.staminaPct.textContent = fatigue.isExhausted ? `${pctInt}% 喘氣` : `${pctInt}%`;
+      this.hud.staminaPct.className = staminaStateClass;
+    }
+    if (this.hud.portraitBox) {
+      this.hud.portraitBox.classList.toggle('stamina-exhausted', fatigue.isExhausted);
+    }
+
+    if (fatigue.isExhausted && !this._lastExhaustedState) {
+      this._lastExhaustedState = true;
+      if (this.portraitMood !== 'pain') {
+        this._renderHeroPortrait('sweat');
+        if (this.hud.portraitMood) {
+          this.hud.portraitMood.textContent = '😮‍💨 喘氣流汗';
+          this.hud.portraitMood.style.color = '#f87171';
+        }
+      }
+    } else if (!fatigue.isExhausted && this._lastExhaustedState) {
+      this._lastExhaustedState = false;
+      this._renderHeroPortrait();
+    } else if (fatigue.isExhausted && this.portraitMoodTimer <= 0 && this.portraitMood !== 'pain') {
+      if (this.hud.portraitMood && this.hud.portraitMood.textContent !== '😮‍💨 喘氣流汗') {
+        this._renderHeroPortrait('sweat');
+        this.hud.portraitMood.textContent = '😮‍💨 喘氣流汗';
+        this.hud.portraitMood.style.color = '#f87171';
+      }
+    }
 
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;

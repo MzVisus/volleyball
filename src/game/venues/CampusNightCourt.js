@@ -5,19 +5,22 @@ import {
   addStandardCourtLines,
   buildSharedRippleNet,
   createAnimePalmTree,
+  createBroadleafTree,
   createChainLinkTexture,
   createCrowdController,
   createSharedScoreboardCanvas,
+  createWindIndicator,
 } from './VenueCommon.js';
 
 /**
- * Venue #2: CampusNightCourt (校園星光夜場 — 忠實還原使用者上傳的實景照片！)
+ * Venue #2: CampusNightCourt (校園星光夜場 — 實景還原＋對面校園大操場)
  * - Olive-green PU playing rectangle inside a Sky/Slate-Blue PU apron with crisp white lines
  * - Perimeter metallic chain-link fence (鐵絲圍網) with vertical steel posts
- * - Cream/white multi-story campus dormitory building on the right with warm glowing windows + tall palm trees
- * - Dark wooded mountain ridge across the back with twinkling hilltop lights + leafy campus trees + neighbor basketball hoop
+ * - Cream/white multi-story campus dormitory building on the right (+X) with warm glowing windows + tall palm trees
+ * - Illuminated Taiwanese campus track-and-field (紅磚色六線 PU 操場跑道＋中央草地足球場＋司令台＋夜跑學生) directly across on the left (-X)
+ * - Dark wooded mountain ridge across the back with twinkling hilltop lights + leafy campus trees
  * - 4 bright outdoor stadium night floodlights with warm volumetric cones + drifting night sparkles
- * - Silver steel referee stand, campus benches, portable court-side LED scoreboard & cheering students outside the fence!
+ * - Silver steel referee stand, portable court-side LED scoreboard & cheering students outside the fence!
  */
 
 function createPUTexture(baseHex, grainColor = 'rgba(255,255,255,0.06)') {
@@ -77,6 +80,135 @@ function createDormWallTexture() {
   return tex;
 }
 
+/**
+ * Generates a crisp 1024x1600 stadium track-and-field texture (mapped onto 42m x 68m):
+ * - 6-lane terracotta-red PU running track with crisp white lane dividers, start/finish line & lane numbers
+ * - Central night-lit grass soccer infield with white touchlines, center circle & penalty boxes
+ */
+function createTrackFieldTexture() {
+  const W = 1024;
+  const H = 1600;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  const pxX = W / 42;
+  const pxZ = H / 68;
+  const cx = W * 0.5;
+  const cy = H * 0.5;
+  const halfStraight = 13.0 * pxZ;
+  const outerR = 19.5;
+  const laneW = 1.2;
+  const lanes = 6;
+  const innerR = outerR - lanes * laneW; // 12.3m
+
+  const traceStadium = (rMeters) => {
+    const rx = rMeters * pxX;
+    const ry = rMeters * pxZ;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - halfStraight, rx, ry, 0, Math.PI, 0, false);
+    ctx.lineTo(cx + rx, cy + halfStraight);
+    ctx.ellipse(cx, cy + halfStraight, rx, ry, 0, 0, Math.PI, false);
+    ctx.closePath();
+  };
+
+  // Outer campus grass apron around the oval
+  ctx.fillStyle = '#1b3322';
+  ctx.fillRect(0, 0, W, H);
+
+  // Concrete outer curb lip
+  traceStadium(outerR + 0.55);
+  ctx.fillStyle = '#64748b';
+  ctx.fill();
+
+  // Terracotta-red PU running track base
+  traceStadium(outerR);
+  ctx.fillStyle = '#a83c32';
+  ctx.fill();
+
+  // Subtle matte PU grain over the red track
+  ctx.save();
+  traceStadium(outerR);
+  ctx.clip();
+  for (let i = 0; i < 1600; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 224, 200, 0.05)' : 'rgba(40, 12, 10, 0.07)';
+    ctx.fillRect(Math.random() * W, Math.random() * H, 5 + Math.random() * 6, 5 + Math.random() * 6);
+  }
+  ctx.restore();
+
+  // 6 crisp white lane boundary lines
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.92)';
+  ctx.lineWidth = 3.5;
+  for (let i = 0; i <= lanes; i++) {
+    traceStadium(innerR + i * laneW);
+    ctx.stroke();
+  }
+
+  // White start/finish line + staggered sprint marks on the court-facing straightaway (right side of canvas = +X toward volleyball court)
+  const startXInner = cx + innerR * pxX;
+  const startXOuter = cx + outerR * pxX;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(startXInner, cy);
+  ctx.lineTo(startXOuter, cy);
+  ctx.stroke();
+
+  // Lane numbers (1..6) painted cleanly near start line
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i < lanes; i++) {
+    const lx = cx + (innerR + (i + 0.5) * laneW) * pxX;
+    ctx.fillText(String(i + 1), lx, cy + 22);
+  }
+
+  // Central lush green grass infield
+  traceStadium(innerR - 0.12);
+  ctx.fillStyle = '#255232';
+  ctx.fill();
+
+  // Mowed grass stripes inside the central field
+  ctx.save();
+  traceStadium(innerR - 0.12);
+  ctx.clip();
+  for (let sy = 0; sy < H; sy += 64) {
+    ctx.fillStyle = (sy / 64) % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.04)';
+    ctx.fillRect(0, sy, W, 64);
+  }
+  ctx.restore();
+
+  // Crisp white soccer pitch markings inside the grass infield
+  const pitchHalfW = 9.2 * pxX;
+  const pitchHalfH = 16.5 * pxZ;
+  ctx.strokeStyle = 'rgba(241, 245, 249, 0.78)';
+  ctx.lineWidth = 3.2;
+  ctx.strokeRect(cx - pitchHalfW, cy - pitchHalfH, pitchHalfW * 2, pitchHalfH * 2);
+
+  // Halfway line & center circle
+  ctx.beginPath();
+  ctx.moveTo(cx - pitchHalfW, cy);
+  ctx.lineTo(cx + pitchHalfW, cy);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 3.4 * pxX, 3.4 * pxZ, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // North & South penalty boxes
+  const penW = 5.4 * pxX;
+  const penH = 4.2 * pxZ;
+  ctx.strokeRect(cx - penW, cy - pitchHalfH, penW * 2, penH);
+  ctx.strokeRect(cx - penW, cy + pitchHalfH - penH, penW * 2, penH);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
 export class CampusNightCourt {
   constructor(scene) {
     this.id = 'night_campus';
@@ -87,13 +219,18 @@ export class CampusNightCourt {
 
     this.elapsed = 0;
     this.palmCrowns = [];
-    this.nightSparks = null;
+    this.joggers = [];
+    this.lightFixturePositions = [];
+    this.floodlightCones = [];
+    this.floodlightLamps = [];
 
     this._buildNightLighting();
     this._buildPUCourts();
     this.net = buildSharedRippleNet(this.group, { poleColor: 0xdbeafe, padColor: null, tapeColor: 0xffffff });
+    this.windIndicator = createWindIndicator(this.group, 6.2, -3.5);
     this._buildChainLinkFence();
     this._buildCampusSurroundings();
+    this._buildCampusTrackField();
     this._buildFloodlightsAndProps();
     this._buildScoreboard();
     this._buildWatchingStudents();
@@ -102,7 +239,7 @@ export class CampusNightCourt {
   _buildNightLighting() {
     // Deep velvety warm-night campus sky
     this.scene.background = new THREE.Color(0x0b101b);
-    this.scene.fog = new THREE.Fog(0x0d1422, 34, 78);
+    this.scene.fog = new THREE.Fog(0x0d1422, 42, 102);
 
     const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.72);
     this.group.add(hemi);
@@ -137,17 +274,17 @@ export class CampusNightCourt {
       specStrength: 0.12,
       specThreshold: 0.94,
     });
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(36, 44), bluePuMat);
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(26.5, 44), bluePuMat);
     apron.rotation.x = -Math.PI / 2;
-    apron.position.y = -0.018;
+    apron.position.set(3.25, -0.018, 0);
     apron.receiveShadow = true;
     this.group.add(apron);
 
-    // Outer dark night grass beyond the PU pad
+    // Outer dark night grass beyond the PU pad & extending past the track field on the left (-X)
     const grassMat = createCelMaterial({ color: 0x1c3523, bands: 2, rimStrength: 0 });
-    const grass = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), grassMat);
+    const grass = new THREE.Mesh(new THREE.PlaneGeometry(165, 145), grassMat);
     grass.rotation.x = -Math.PI / 2;
-    grass.position.y = -0.04;
+    grass.position.set(-16, -0.04, 0);
     this.group.add(grass);
 
     // 2. Olive/Sage Green PU Main Volleyball Court (18m x 9m, exact photo palette!)
@@ -167,12 +304,6 @@ export class CampusNightCourt {
     this.group.add(courtSlab);
 
     addStandardCourtLines(this.group, 0xffffff, 0.075, 0.006);
-
-    // Neighboring background green court patch off to the left/front like in the photo!
-    const neighborCourt = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 16), greenPuMat);
-    neighborCourt.rotation.x = -Math.PI / 2;
-    neighborCourt.position.set(-13.8, -0.012, -1);
-    this.group.add(neighborCourt);
   }
 
   _buildChainLinkFence() {
@@ -258,7 +389,8 @@ export class CampusNightCourt {
       [13.2, -11.5, 11.2],
       [14.6, -15.8, 12.6],
       [12.8, -5.2, 9.8],
-      [-13.5, -17.5, 10.4],
+      [-55.5, -24.0, 11.4],
+      [-55.5, 22.0, 10.8],
     ].forEach(([px, pz, ph]) => {
       const { tree, crown } = createAnimePalmTree(ph, 0x4b3b2f, 0x163826);
       tree.position.set(px, 0, pz);
@@ -267,37 +399,31 @@ export class CampusNightCourt {
       this.palmCrowns.push({ crown, phase: Math.random() * Math.PI * 2 });
     });
 
-    // 3. Leafy Dark Campus Trees along Left & Back
-    const trunkMat = createCelMaterial({ color: 0x3f2e24, bands: 2 });
-    const leafMat = createCelMaterial({ color: 0x1b3a24, bands: 2, rimStrength: 0.25, rimColor: 0xfef08a });
+    // 3. Photo-Accurate Broadleaf Campus Trees along Back & Far Edge of the Track (keeping track view wide open!)
     [
-      [-12.5, -16.8, 2.5],
-      [-7.2, -18.5, 2.8],
-      [-1.8, -19.2, 2.6],
-      [4.2, -18.8, 2.7],
-      [8.8, -18.2, 2.4],
-      [-14.2, -9.5, 2.6],
-      [-14.5, -2.5, 2.4],
-      [-14.0, 5.5, 2.7],
-    ].forEach(([tx, tz, rad]) => {
-      const t = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 3.6, 8), trunkMat);
-      trunk.position.y = 1.8;
-      const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(rad, 1), leafMat);
-      canopy.position.y = 4.6;
-      canopy.scale.set(1.15, 0.85, 1.15);
-      addInvertedHullOutline(canopy, { color: 0x070a12, thickness: 0.04, distanceScale: 0 });
-      t.add(trunk, canopy);
+      [-7.2, -18.5, 1.05],
+      [-1.8, -19.2, 0.98],
+      [4.2, -18.8, 1.02],
+      [8.8, -18.2, 0.92],
+      [-58.5, -18.0, 1.18],
+      [-59.5, -9.5, 1.12],
+      [-59.5, 9.5, 1.12],
+      [-58.5, 18.0, 1.2],
+      [-34.0, -39.0, 1.15],
+      [-22.0, -38.5, 1.05],
+    ].forEach(([tx, tz, sc]) => {
+      const t = createBroadleafTree(sc, { isNight: true });
       t.position.set(tx, 0, tz);
+      t.rotation.y = Math.random() * Math.PI * 2;
       this.group.add(t);
     });
 
     // 4. Distant Dark Mountain Ridge Silhouette + Twinkling Hilltop Lights!
     const mtnMat = new THREE.MeshBasicMaterial({ color: 0x0e1522 });
     [
-      [-24, 6.5, -48, 22, 14],
-      [-4, 8.5, -52, 28, 18],
-      [18, 7.2, -50, 24, 15],
+      [-24, 6.5, -56, 22, 14],
+      [-4, 8.5, -58, 28, 18],
+      [18, 7.2, -56, 24, 15],
     ].forEach(([mx, my, mz, mr, mh]) => {
       const m = new THREE.Mesh(new THREE.ConeGeometry(mr, mh, 6), mtnMat);
       m.position.set(mx, my - 2, mz);
@@ -306,24 +432,183 @@ export class CampusNightCourt {
     // Tiny warm distant hilltop lights (just like the photo!)
     const dotGeo = new THREE.SphereGeometry(0.14, 6, 6);
     const dotMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
-    [[-6, 11.2, -40], [-3.8, 11.6, -40], [1.4, 12.1, -41], [2.2, 12.0, -41]].forEach(([dx, dy, dz]) => {
+    [[-6, 11.2, -46], [-3.8, 11.6, -46], [1.4, 12.1, -47], [2.2, 12.0, -47]].forEach(([dx, dy, dz]) => {
       const d = new THREE.Mesh(dotGeo, dotMat);
       d.position.set(dx, dy, dz);
       this.group.add(d);
     });
+  }
 
-    // 5. Neighboring Illuminated Basketball Hoop off to the far-left!
-    const hoopGroup = new THREE.Group();
-    hoopGroup.position.set(-14.5, 0, -14.2);
-    const hPole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 3.6, 8), createCelMaterial({ color: 0x1d4ed8, bands: 2 }));
-    hPole.position.y = 1.8;
-    const board = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.05, 0.08), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
-    board.position.set(0, 3.45, 0.4);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 8, 16), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
-    rim.rotation.x = Math.PI / 2;
-    rim.position.set(0, 3.05, 0.65);
-    hoopGroup.add(hPole, board, rim);
-    this.group.add(hoopGroup);
+  /**
+   * Builds a full illuminated Taiwanese campus track-and-field (校園操場) directly opposite the dorm building (-X side):
+   * - Campus walkway between the chain-link fence and track outer curb
+   * - 6-lane terracotta-red PU oval track + central grass soccer field
+   * - North & South white soccer goals, far-side rostrum/bleachers (司令台), track floodlight towers & night joggers!
+   */
+  _buildCampusTrackField() {
+    const trackCenterX = -33.0;
+    const trackCenterZ = -1.0;
+
+    // 1. Concrete campus walkway strip separating the volleyball fence (x = -9.2) from the track outer curb (x = -12.95)
+    const walkwayMat = createCelMaterial({ color: 0x475569, bands: 2, rimStrength: 0.08 });
+    const walkway = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 66), walkwayMat);
+    walkway.rotation.x = -Math.PI / 2;
+    walkway.position.set(-11.35, -0.008, trackCenterZ);
+    this.group.add(walkway);
+
+    // 2. Main 6-Lane Red PU Running Track + Central Soccer Grass Plane (42m x 68m)
+    const trackMat = createCelMaterial({
+      map: createTrackFieldTexture(),
+      bands: 2,
+      shadowTint: 0x3b1f22,
+      highlightBoost: 1.08,
+      rimStrength: 0.0,
+      specStrength: 0.06,
+      specThreshold: 0.96,
+    });
+    const trackPlane = new THREE.Mesh(new THREE.PlaneGeometry(42, 68), trackMat);
+    trackPlane.rotation.x = -Math.PI / 2;
+    trackPlane.position.set(trackCenterX, -0.01, trackCenterZ);
+    trackPlane.receiveShadow = true;
+    this.group.add(trackPlane);
+
+    // 3. White 3D Soccer Goals at North & South ends of the central grass pitch
+    const goalPipeMat = createCelMaterial({ color: 0xf1f5f9, bands: 2, rimStrength: 0.25 });
+    const goalNetMat = new THREE.MeshBasicMaterial({
+      color: 0xe2e8f0,
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    [-17.4, 15.4].forEach((gz) => {
+      const g = new THREE.Group();
+      const gW = 4.6;
+      const gH = 2.15;
+      const gD = 1.25;
+      const dir = gz < trackCenterZ ? -1 : 1;
+
+      [-gW / 2, gW / 2].forEach((px) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, gH, 8), goalPipeMat);
+        post.position.set(px, gH / 2, 0);
+        g.add(post);
+      });
+      const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, gW + 0.1, 8), goalPipeMat);
+      crossbar.rotation.z = Math.PI / 2;
+      crossbar.position.set(0, gH, 0);
+      g.add(crossbar);
+
+      const backNet = new THREE.Mesh(new THREE.PlaneGeometry(gW, gH), goalNetMat);
+      backNet.position.set(0, gH / 2, dir * gD);
+      const topNet = new THREE.Mesh(new THREE.PlaneGeometry(gW, gD), goalNetMat);
+      topNet.rotation.x = Math.PI / 2;
+      topNet.position.set(0, gH, dir * gD * 0.5);
+      g.add(backNet, topNet);
+
+      g.position.set(trackCenterX, 0, gz);
+      this.group.add(g);
+    });
+
+    // 4. Taiwanese School Rostrum & Concrete Bleachers (操場司令台＋階梯看台) along the far west side (x = -55.5)
+    const rostrum = new THREE.Group();
+    rostrum.position.set(-55.5, 0, trackCenterZ);
+    const concreteMat = createCelMaterial({ color: 0x94a3b8, bands: 2, shadowTint: 0x334155, rimStrength: 0.1 });
+    const roofMat = createCelMaterial({ color: 0x1e3a5f, bands: 2, shadowTint: 0x0f172a, rimStrength: 0.2 });
+    const wallMat = createCelMaterial({ color: 0xe2e8f0, bands: 2, shadowTint: 0x475569, rimStrength: 0.1 });
+
+    // Central raised rostrum stage
+    const stageBase = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.4, 14), concreteMat);
+    stageBase.position.set(0, 0.7, 0);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.6, 13.5), wallMat);
+    backWall.position.set(-1.6, 3.2, 0);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.45, 15.2), roofMat);
+    canopy.position.set(0.3, 5.1, 0);
+    canopy.rotation.z = 0.08;
+    addInvertedHullOutline(canopy, { color: 0x090d16, thickness: 0.04, distanceScale: 0 });
+    rostrum.add(stageBase, backWall, canopy);
+
+    // Warm fluorescent light strip under rostrum roof
+    const strip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.25, 0.14, 11.5),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    strip.position.set(1.2, 4.78, 0);
+    rostrum.add(strip);
+
+    // Side concrete stepped bleachers flanking the rostrum
+    [-12.5, 12.5].forEach((bz) => {
+      for (let step = 0; step < 4; step++) {
+        const tier = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.48, 10.5), concreteMat);
+        tier.position.set(1.4 - step * 0.95, 0.24 + step * 0.48, bz);
+        rostrum.add(tier);
+      }
+    });
+    this.group.add(rostrum);
+
+    // 5. Track Floodlight Poles illuminating the red track & grass softly at night
+    const tPoleMat = createCelMaterial({ color: 0x475569, bands: 2, rimStrength: 0.2 });
+    const tLampMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
+    const tConeMat = new THREE.MeshBasicMaterial({
+      color: 0xfff3c4,
+      transparent: true,
+      opacity: 0.045,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    [
+      [-13.5, -24.0],
+      [-13.5, 22.0],
+      [-52.5, -24.0],
+      [-52.5, 22.0],
+    ].forEach(([tx, tz]) => {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 13.5, 8), tPoleMat);
+      pole.position.set(tx, 6.75, tz);
+      this.group.add(pole);
+
+      const head = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.65, 0.42), tLampMat);
+      head.position.set(tx, 13.5, tz);
+      head.lookAt(trackCenterX, 0.5, trackCenterZ);
+      this.group.add(head);
+
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(6.5, 13.5, 10, 1, true), tConeMat);
+      cone.position.set(tx + (tx > trackCenterX ? -2.2 : 2.2), 6.8, tz);
+      cone.rotation.z = tx > trackCenterX ? 0.28 : -0.28;
+      this.group.add(cone);
+    });
+
+    // Soft ambient warm pool over the track so the terracotta lanes & white lines stay bright and readable at night
+    const trackLight = new THREE.PointLight(0xffeed6, 1.65, 58, 1.25);
+    trackLight.position.set(trackCenterX + 4, 14, trackCenterZ);
+    this.group.add(trackLight);
+
+    // 6. Night Jogging Students circling the PU running track!
+    const joggerColors = [0x38bdf8, 0xf97316, 0xfacc15, 0x34d399];
+    const headMat = createCelMaterial({ color: 0xfde2c4, bands: 2 });
+    const shortMat = createCelMaterial({ color: 0x1e293b, bands: 2 });
+    joggerColors.forEach((shirtHex, idx) => {
+      const j = new THREE.Group();
+      const shirtMat = createCelMaterial({ color: shirtHex, bands: 2, rimStrength: 0.35, rimColor: 0xfef08a });
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.58, 0.26), shirtMat);
+      torso.position.y = 1.06;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), headMat);
+      head.position.y = 1.54;
+      const legs = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.72, 0.24), shortMat);
+      legs.position.y = 0.42;
+      j.add(torso, head, legs);
+      this.group.add(j);
+
+      this.joggers.push({
+        group: j,
+        centerX: trackCenterX,
+        centerZ: trackCenterZ,
+        halfStraight: 13.0,
+        radius: 13.1 + (idx % 3) * 1.25, // Spread across lanes 1–3
+        progress: idx * 0.24 + 0.08,
+        speed: 0.022 + idx * 0.003,
+        phase: idx * 1.7,
+      });
+    });
   }
 
   _buildFloodlightsAndProps() {
@@ -345,6 +630,7 @@ export class CampusNightCourt {
       [-9.5, 10.5],
       [9.5, 10.5],
     ].forEach(([fx, fz]) => {
+      this.lightFixturePositions.push(new THREE.Vector3(fx, 11.2, fz));
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 11.2, 10), poleMat);
       pole.position.set(fx, 5.6, fz);
       addInvertedHullOutline(pole, { color: 0x05070d, thickness: 0.02, distanceScale: 0 });
@@ -354,11 +640,13 @@ export class CampusNightCourt {
       head.position.set(fx, 11.2, fz);
       head.lookAt(0, 1, 0);
       this.group.add(head);
+      this.floodlightLamps.push(head);
 
       const cone = new THREE.Mesh(new THREE.ConeGeometry(4.2, 11.0, 12, 1, true), coneMat);
       cone.position.set(fx * 0.72, 5.8, fz * 0.78);
       cone.rotation.z = fx > 0 ? -0.32 : 0.32;
       this.group.add(cone);
+      this.floodlightCones.push(cone);
     });
 
     // Silver Metal Referee Stand (exact match to the photo's right-side silver ref chair!)
@@ -376,29 +664,6 @@ export class CampusNightCourt {
       refChair.add(leg);
     });
     this.group.add(refChair);
-
-    // Subtle glowing night air / floodlight sparkles
-    const count = 90;
-    const pos = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      pos[i * 3] = (Math.random() - 0.5) * 20;
-      pos[i * 3 + 1] = 2.0 + Math.random() * 9.0;
-      pos[i * 3 + 2] = (Math.random() - 0.5) * 26;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.nightSparks = new THREE.Points(
-      geo,
-      new THREE.PointsMaterial({
-        color: 0xfef08a,
-        size: 0.085,
-        transparent: true,
-        opacity: 0.6,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    this.group.add(this.nightSparks);
   }
 
   _buildScoreboard() {
@@ -420,18 +685,80 @@ export class CampusNightCourt {
   }
 
   _buildWatchingStudents() {
-    this.crowd = createCrowdController(this.group, [0x1e293b, 0x334155, 0x1e3a5f, 0x3f2e3e], 0xfef08a);
-    // Campus students standing and cheering right outside the chain-link fence!
-    [-10.2, 10.2].forEach((x) => {
-      for (let z = -8; z <= 8; z += 2.6) {
-        if (Math.random() < 0.35) continue;
-        this.crowd.spawn(x, 0, z + (Math.random() - 0.5) * 0.7, x < 0 ? Math.PI / 2 : -Math.PI / 2, 0.25);
-      }
+    this.crowd = createCrowdController(this.group, [0x1e293b, 0x334155, 0x1e3a5f, 0x3f2e3e, 0xf97316, 0x0ea5e9], 0xfef08a);
+    // Campus students clustered closely inside & right outside the chain-link fence (Row 1 seated dense -> Row 2-3 standing sparser!)
+    this.crowd.spawnOrganicGallery({
+      axis: 'z',
+      range: [-9.2, 9.2],
+      frontCoord: -7.6,
+      outwardSign: -1,
+      faceYaw: Math.PI / 2,
+      baseY: 0,
+      rows: 2,
+      rowSpacing: 0.92,
+      rowDensities: [0.78, 0.48],
+      rowBaseSteps: [1.0, 1.25],
+      stickProb: 0.22,
+      rowPostures: ['seated', 'standing'],
     });
-    for (let x = -6; x <= 6; x += 2.4) {
-      if (Math.random() < 0.35) continue;
-      this.crowd.spawn(x, 0, -15.8, 0, 0.3);
-    }
+    // Students leaning & cheering from the campus walkway just outside the left fence (-10.2..-11.4)
+    this.crowd.spawnOrganicGallery({
+      axis: 'z',
+      range: [-9.5, 9.5],
+      frontCoord: -10.2,
+      outwardSign: -1,
+      faceYaw: Math.PI / 2,
+      baseY: 0,
+      rows: 2,
+      rowSpacing: 1.0,
+      rowDensities: [0.56, 0.28],
+      rowBaseSteps: [1.2, 1.55],
+      stickProb: 0.26,
+      rowPostures: ['standing', 'standing'],
+    });
+    // Right sideline (toward dorm): 3 layered rows (Row 1 seated close -> Row 2 standing -> Row 3 sparse outside fence!)
+    this.crowd.spawnOrganicGallery({
+      axis: 'z',
+      range: [-9.2, 9.2],
+      frontCoord: 7.7,
+      outwardSign: 1,
+      faceYaw: -Math.PI / 2,
+      baseY: 0,
+      rows: 2,
+      rowSpacing: 0.92,
+      rowDensities: [0.80, 0.52],
+      rowBaseSteps: [0.98, 1.22],
+      stickProb: 0.24,
+      rowPostures: ['seated', 'standing'],
+    });
+    this.crowd.spawnOrganicGallery({
+      axis: 'z',
+      range: [-9.0, 9.0],
+      frontCoord: 10.3,
+      outwardSign: 1,
+      faceYaw: -Math.PI / 2,
+      baseY: 0,
+      rows: 1,
+      rowDensities: [0.46],
+      rowBaseSteps: [1.35],
+      stickProb: 0.26,
+      rowPostures: ['standing'],
+    });
+    // Far baseline: 2 organic rows (Row 1 seated -> Row 2 standing)
+    this.crowd.spawnOrganicGallery({
+      axis: 'x',
+      range: [-6.6, 6.6],
+      frontCoord: -15.6,
+      outwardSign: -1,
+      faceYaw: 0,
+      baseY: 0,
+      rows: 2,
+      rowSpacing: 1.0,
+      rowDensities: [0.72, 0.40],
+      rowBaseSteps: [1.05, 1.38],
+      stickProb: 0.28,
+      rowPostures: ['seated', 'standing'],
+    });
   }
 
   updateScoreboard3D(pScore, oScore, label = 'CAMPUS NIGHT 3v3', pSets = 0, oSets = 0) {
@@ -442,22 +769,61 @@ export class CampusNightCourt {
     this.net.trigger(impactPos);
   }
 
-  triggerCrowdCheer(intensity = 1.0) {
-    this.crowd.triggerCheer(intensity);
+  triggerCrowdCheer(intensity = 1.0, triggerWave = false) {
+    this.crowd.triggerCheer(intensity, triggerWave);
   }
 
-  update(dt) {
+  update(dt, env = null) {
     this.elapsed += dt;
     this.net.update(dt);
     this.crowd.update(dt, this.elapsed);
+    this.windIndicator.update(this.elapsed, env?.windVec);
 
     // Gentle night breeze swaying the tall palm crowns!
     this.palmCrowns.forEach((p) => {
       p.crown.rotation.z = Math.sin(this.elapsed * 1.3 + p.phase) * 0.05;
     });
-    if (this.nightSparks) {
-      this.nightSparks.rotation.y = Math.sin(this.elapsed * 0.2) * 0.06;
-    }
+
+    // Animate night jogging students smoothly counter-clockwise around the oval PU track!
+    this.joggers.forEach((jg) => {
+      jg.progress = (jg.progress + dt * jg.speed) % 1;
+      const straightLen = jg.halfStraight * 2;
+      const curveLen = Math.PI * jg.radius;
+      const perimeter = straightLen * 2 + curveLen * 2;
+      let d = jg.progress * perimeter;
+      let x = 0;
+      let z = 0;
+      let yaw = 0;
+
+      if (d < straightLen) {
+        // Court-facing straightaway (+X side, running toward -Z)
+        x = jg.centerX + jg.radius;
+        z = jg.centerZ + jg.halfStraight - d;
+        yaw = Math.PI;
+      } else if (d < straightLen + curveLen) {
+        // North curve (-Z end, sweeping from +X to -X)
+        const ang = ((d - straightLen) / curveLen) * Math.PI;
+        x = jg.centerX + Math.cos(ang) * jg.radius;
+        z = jg.centerZ - jg.halfStraight - Math.sin(ang) * jg.radius;
+        yaw = Math.PI + ang;
+      } else if (d < straightLen * 2 + curveLen) {
+        // Far west straightaway (-X side, running toward +Z)
+        const s = d - straightLen - curveLen;
+        x = jg.centerX - jg.radius;
+        z = jg.centerZ - jg.halfStraight + s;
+        yaw = 0;
+      } else {
+        // South curve (+Z end, sweeping from -X to +X)
+        const ang = ((d - straightLen * 2 - curveLen) / curveLen) * Math.PI;
+        x = jg.centerX - Math.cos(ang) * jg.radius;
+        z = jg.centerZ + jg.halfStraight + Math.sin(ang) * jg.radius;
+        yaw = ang;
+      }
+
+      const bob = Math.abs(Math.sin(this.elapsed * 8.5 + jg.phase)) * 0.11;
+      jg.group.position.set(x, bob, z);
+      jg.group.rotation.y = yaw;
+    });
   }
 
   dispose() {

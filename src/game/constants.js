@@ -51,8 +51,19 @@ export const PLAYER = {
   DIVE_DURATION: 0.46,
   DIVE_RECOVERY_TIME: 0.95,
   DIVE_COOLDOWN: 1.5,
-  DIVE_STAMINA_COST: 48,
-  BODY_SHANK_STAMINA_COST: 24,
+  // === Stamina & Fatigue Weights (Max 100) ===
+  DIVE_STAMINA_COST: 18,          // Dive save: -18 per dive
+  JUMP_STAMINA_COST: 10,          // Jump (spike / block): -10 per jump
+  SPRINT_STAMINA_RATE: 8,         // Hold Shift sprint: -8 / sec
+  WALK_STAMINA_RATE: 2,           // Normal WASD positioning: -2 / sec
+  TOUCH_STAMINA_COST: 2,          // Bump / Receive / Set: -2 per touch
+  STAMINA_IDLE_REGEN: 6,          // Standing still recovery: +6 / sec
+  STAMINA_POINT_RECOVERY: 25,     // Instant recovery on whistle / point scored: +25
+  FATIGUE_THRESHOLD: 40,          // Below 40%: jump/speed/accuracy degrade linearly
+  WARN_STAMINA_THRESHOLD: 35,     // Below 35%: stamina bar turns yellow
+  EXHAUSTED_THRESHOLD: 15,        // Below 15%: flashing red bar + panting sweat mood
+  WALK_CRUISE_SPEED: 6.65,        // Normal WASD cruise cap (hold Shift to sprint up to SPRINT_SPEED!)
+  BODY_SHANK_STAMINA_COST: 18,
   SHOULDER_OFFSET_FROM_EYE: -0.04, // Slightly higher underhand limit (~1.76m standing) for smooth bumping
   FOOT_HIT_HEIGHT: 0.34,          // Below 0.34m right at feet counts as hitting body!
   BODY_HIT_RADIUS: 0.80,

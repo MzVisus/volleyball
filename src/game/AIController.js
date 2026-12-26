@@ -138,6 +138,7 @@ export class AIController {
     this.ball = ball;
     this.audio = audio;
     this.difficultyKey = 'normal';
+    this.customDifficultyOverride = null;
     this.teamMode = 'mixed'; // 'mixed' (男女混排) | 'male' (男排) | 'female' (女排)
 
     // 2 AI Teammates (3v3 with Player — 熱血橘黑隊!)
@@ -207,15 +208,99 @@ export class AIController {
     // Explicitly tracks WHICH opponent is the active attacker on the current set!
     // Used by Ally Setter (#2 阿翔) so he reads & blocks the RIGHT attacker without jumping randomly!
     this.activeOppAttacker = this.oppSpiker;
-    this.oppSetToggle = false; // Alternates sets cleanly between #11 (Wing) and #4 (D-Quick / Back)!
+    this.oppSetToggle = false;
     this.lastAllyTouchId = 'player';
     this.oppJumpServeState = null;
+
+    // === Dual-Spiker Ally Offense State (Player + AI Attacker #5 小宇) ===
+    this.allyAttackTarget = 'player'; // 'player' | 'ally_spiker'
+    this.allySetTargetPos = null;
+    this.tacticCallLockTimer = 0;
+
+    // === Story-Stage Dynamic AI Setter Accuracy & Over-Net Error Profile ===
+    this.setterAccuracyProfile = {
+      tier: 'official',
+      horizErr: 0.35,
+      heightErr: 0.30,
+      overNetProb: 0.015,
+      disableOverNet: false,
+    };
+    this.lastFirstTouchQuality = 'good'; // 'perfect' | 'good' | 'poor'
 
     this.onAITouch = null; // (team, role, actionLabel) => void
   }
 
+  /**
+   * Configures AI Setter horizontal/height scatter and accidental over-net probability
+   * based on Story Mode stage progression or Freeplay mode:
+   * - High School Wild (1.1~1.2): ±1.5m horiz, ±0.8m height, 25% over-net error
+   * - Early University Team (1.3~1.5): ±0.8m horiz, ±0.5m height, 10% over-net error
+   * - Official Inter-Dept Cup (1.6~1.11) & Freeplay: ±0.35m horiz, ±0.30m height, <2% over-net error
+   */
+  setSetterAccuracyProfile(profile = null) {
+    if (!profile) {
+      this.setterAccuracyProfile = {
+        tier: 'official',
+        horizErr: 0.35,
+        heightErr: 0.30,
+        overNetProb: 0.015,
+        disableOverNet: false,
+      };
+      return;
+    }
+    this.setterAccuracyProfile = {
+      tier: profile.tier || 'official',
+      horizErr: profile.horizErr ?? 0.35,
+      heightErr: profile.heightErr ?? 0.30,
+      overNetProb: profile.overNetProb ?? 0.015,
+      disableOverNet: Boolean(profile.disableOverNet),
+    };
+  }
+
+  recordFirstTouchQuality(quality = 'good') {
+    if (quality === 'perfect' || quality === 'good' || quality === 'poor') {
+      this.lastFirstTouchQuality = quality;
+    }
+  }
+
+  /**
+   * Computes the optimal front-net attack zone target along our AI Attacker's (#5 小宇) approach path
+   * when the Player presses Q on 2nd touch to execute an Overhand Set!
+   */
+  getAllyAttackerSetTarget() {
+    const spiker = this.libero;
+    const baseX = spiker && spiker.pos.x < -0.5 ? -2.95 : 2.95;
+    const targetX = THREE.MathUtils.clamp(baseX + (Math.random() - 0.5) * 0.45, -3.65, 3.65);
+    const targetZ = THREE.MathUtils.clamp(0.74 + (Math.random() - 0.5) * 0.24, 0.48, 1.08);
+    const targetY = THREE.MathUtils.clamp(3.32 + (Math.random() - 0.5) * 0.18, 3.12, 3.52);
+    return new THREE.Vector3(targetX, targetY, targetZ);
+  }
+
+  /**
+   * Alerts our AI Attacker (#5 小宇) that the Player just set the ball with Q!
+   * Triggers immediate approach sprint -> Bow-and-Arrow jump -> explosive spike!
+   */
+  notifyPlayerSetToAlly(targetPos) {
+    this.allyAttackTarget = 'ally_spiker';
+    this.allySetTargetPos = targetPos ? targetPos.clone() : this.getAllyAttackerSetTarget();
+    this.lastAllyTouchId = 'player';
+    if (this.libero && this.libero.mesh.root.visible) {
+      this.libero.touchCooldown = 0;
+      this.libero.mesh.setExpression('fierce');
+      this.libero.mesh.showCallout('好球！我來扣！！🔥', 1.15, 'rgba(249, 115, 22, 0.96)');
+    }
+    const diff = this.getDiff();
+    this.oppSetter.plannedBlock = Math.random() < diff.aiBlockChance * 0.82;
+    this.oppSetter.blockDelayTimer = diff.aiBlockReactDelay + 0.12;
+  }
+
   setDifficulty(key) {
     this.difficultyKey = DIFFICULTY[key] ? key : 'normal';
+    this.customDifficultyOverride = null;
+  }
+
+  setCustomDifficulty(cfg = null) {
+    this.customDifficultyOverride = cfg ? { ...DIFFICULTY.casual, ...cfg } : null;
   }
 
   /**
@@ -300,6 +385,7 @@ export class AIController {
    * Brief Setter head-turn acknowledgment when Player presses tactic keys (1/2/3/4)!
    */
   acknowledgeTacticCall() {
+    this.tacticCallLockTimer = 5.0;
     if (this.setter) {
       this.setter.glanceAtPlayerTimer = 0.9;
     }
@@ -337,13 +423,35 @@ export class AIController {
   }
 
   getDiff() {
-    return DIFFICULTY[this.difficultyKey];
+    return this.customDifficultyOverride || DIFFICULTY[this.difficultyKey];
+  }
+
+  /**
+   * Story 1.4 Ending Helper: Teammates & Juniors rush over to support the kneeling Hero!
+   */
+  rushAlliesToHero(heroPos, dt, time) {
+    const offsets = [
+      new THREE.Vector3(-0.92, 0, 0.25),
+      new THREE.Vector3(0.92, 0, 0.35),
+    ];
+    this.allies.forEach((ally, idx) => {
+      if (!ally.mesh.root.visible) return;
+      const off = offsets[idx] || offsets[0];
+      ally.targetPos.set(heroPos.x + off.x, 0, heroPos.z + off.z);
+      ally.mesh.setExpression('sweat');
+      ally.glanceAtPlayerTimer = 2.0;
+      ally.updatePhysics(dt, 6.4, heroPos, heroPos, time);
+    });
   }
 
   resetAll() {
     this.all.forEach((a) => a.reset());
     this.lastAllyTouchId = 'player';
     this.oppJumpServeState = null;
+    this.allyAttackTarget = 'player';
+    this.allySetTargetPos = null;
+    this.lastFirstTouchQuality = 'good';
+    this.tacticCallLockTimer = 0;
   }
 
   setVisibilityForDrill(drillType) {
@@ -401,7 +509,7 @@ export class AIController {
 
   _fireOpponentServeStrike(server, isFloatServe, isJumpServe, targetPlayerPos) {
     const diff = this.getDiff();
-    server.mesh.triggerPose('spike', 0.58);
+    server.mesh.triggerPose(isFloatServe ? 'floater_swing' : 'spike_swing', 0.58, 0, isFloatServe ? 0 : 0.45);
 
     // Random ±10 km/h speed variation (fast cannon vs medium heavy-curve serve!)
     const speedVarianceMs = (Math.random() - 0.5) * 3.8; // ~±10 km/h spread!
@@ -544,6 +652,11 @@ export class AIController {
     const diff = this.getDiff();
     const ballPos = this.ball.pos;
     const land = this.ball.predictedLanding;
+    if (this.tacticCallLockTimer > 0) this.tacticCallLockTimer = Math.max(0, this.tacticCallLockTimer - dt);
+    if (activeTeamSide !== 'player' || teamTouches < 2) {
+      this.allyAttackTarget = 'player';
+      this.allySetTargetPos = null;
+    }
 
     // Handle active Opponent Jump Serve approach -> leap -> strike!
     if (this.oppJumpServeState && rallyActive) {
@@ -557,7 +670,7 @@ export class AIController {
       }
       if (js.timer <= 0) {
         this.oppJumpServeState = null;
-        this.oppSpiker.mesh.triggerPose('spike_swing', 0.45);
+        this.oppSpiker.mesh.triggerPose(js.isFloat ? 'floater_swing' : 'spike_swing', 0.56, 0, js.isFloat ? 0 : 0.5);
         this._fireOpponentServeStrike(this.oppSpiker, js.isFloat, true, js.targetPlayerPos);
       }
     } else if (rallyActive && this.ball.active && !this.ball.floorBounced) {
@@ -711,6 +824,7 @@ export class AIController {
           isJumpSetting &&
           !forceHighCorrection &&
           !practiceDrill &&
+          !diff.disableAllySetterAttack &&
           ball.pos.z < 2.2
         ) {
           const roll = Math.random();
@@ -723,7 +837,92 @@ export class AIController {
           }
         }
 
-        this._executeAllySet(tactic, playerPos, forceHighCorrection, isJumpSetting, secondTouchAgent);
+        this._executeAllySet(tactic, playerPos, forceHighCorrection, isJumpSetting, secondTouchAgent, practiceDrill, mineTimer);
+        return;
+      }
+    }
+
+    // === 2B. 3RD TOUCH ALLY AI ATTACKER (Dual Spiker Offense! Player Q-Set OR Setter Right-Wing Set -> Approach + Bow-and-Arrow + Smash!) ===
+    const allySpikerAttacking =
+      !practiceDrill &&
+      activeTeamSide === 'player' &&
+      teamTouches === 2 &&
+      this.allyAttackTarget === 'ally_spiker' &&
+      this.libero.mesh.root.visible;
+
+    if (allySpikerAttacking) {
+      const spiker = this.libero;
+      const arrival = ball.predictArrivalAtHeight(3.0, true);
+      const tgt =
+        arrival && arrival.pos.z > 0.05
+          ? arrival.pos
+          : this.allySetTargetPos || (land.valid && land.pos.z > 0.05 ? land.pos : ball.pos);
+      const strikeZ = THREE.MathUtils.clamp(tgt.z + 0.16, 0.42, 6.2);
+
+      // Hold back briefly for a clean 3-step approach, then SPRINT straight into takeoff!
+      const waitApproach = arrival && arrival.time > 0.72 && spiker.pos.z > 3.1;
+      if (waitApproach) {
+        spiker.targetPos.set(THREE.MathUtils.clamp(tgt.x * 1.04, -3.9, 3.9), 0, 4.15);
+      } else {
+        spiker.targetPos.set(THREE.MathUtils.clamp(tgt.x, -4.1, 4.1), 0, strikeZ);
+      }
+
+      const dist = Math.hypot(ball.pos.x - spiker.pos.x, ball.pos.z - spiker.pos.z);
+      if (spiker.isGrounded && dist < 2.25 && arrival && arrival.time < 0.50 && ball.pos.y > 2.15) {
+        spiker.jump(6.15);
+        spiker.vel.z = Math.min(spiker.vel.z, -2.35);
+        spiker.mesh.setExpression('fierce');
+        spiker.mesh.triggerPose('spike_charge', 0.65);
+        spiker.mesh.showCallout('雙攻拉弓重扣！！🔥', 0.95, 'rgba(249, 115, 22, 0.98)');
+      }
+
+      if (
+        spiker.touchCooldown <= 0 &&
+        dist < 2.15 &&
+        ball.pos.y >= 0.35 &&
+        ball.pos.y <= 3.85 &&
+        (!spiker.isGrounded || ball.pos.y < 2.45)
+      ) {
+        spiker.touchCooldown = 0.65;
+        this.allyAttackTarget = 'player';
+        this.allySetTargetPos = null;
+
+        // Smart aim away from opponent blocker (#10) with sharp topspin/side-cut!
+        const blockerNear = !this.oppSetter.isGrounded && Math.abs(this.oppSetter.pos.x - ball.pos.x) < 1.5;
+        const cutDir = blockerNear ? (this.oppSetter.pos.x >= ball.pos.x ? -1 : 1) : (Math.random() < 0.5 ? -1 : 1);
+        const aimX = blockerNear
+          ? THREE.MathUtils.clamp(ball.pos.x + cutDir * (2.5 + Math.random() * 1.4), -3.95, 3.95)
+          : THREE.MathUtils.clamp((Math.random() - 0.5) * 6.6, -3.85, 3.85);
+        const aimZ = -(2.8 + Math.random() * 4.8);
+        const targetPt = new THREE.Vector3(aimX, 0.2, aimZ);
+        const horizDist = Math.hypot(aimX - ball.pos.x, aimZ - ball.pos.z);
+
+        const approachBonus = !spiker.isGrounded ? 1.14 : 1.0;
+        const spikeSpeed = (14.4 + Math.random() * 1.6) * approachBonus;
+        const flightTime = THREE.MathUtils.clamp(horizDist / spikeSpeed, 0.45, 0.88);
+        const vel = BallPhysics.computeArcVelocity(ball.pos, targetPt, flightTime);
+
+        const sideSpin = blockerNear ? cutDir * 24 : (Math.random() - 0.5) * 14;
+        const topSpin = 16;
+        vel.x -= sideSpin * 0.08;
+        vel.y += topSpin * 0.042;
+        const omega = new THREE.Vector3(-topSpin, -sideSpin, 0);
+
+        spiker.mesh.triggerPose('spike_swing', 0.58, blockerNear ? cutDir * 0.65 : 0, 0.45);
+        spiker.mesh.showCallout(
+          blockerNear ? '隊友轉腕重扣！！⚡' : '隊友爆扣得分！！🔥',
+          1.25,
+          'rgba(249, 115, 22, 0.98)'
+        );
+
+        ball.lastTouchTeam = 'player';
+        ball.lastTouchRole = 'spike';
+        this.lastAllyTouchId = spiker.id;
+        ball.launch(vel, omega, blockerNear ? 0xfacc15 : 0xff5200, 'spike', !spiker.isGrounded);
+        this.audio.playHit('spike_sweet', 'perfect', omega.length());
+        if (this.onAITouch) {
+          this.onAITouch('player', 'spike', blockerNear ? '小宇轉腕避開攔網重扣！！⚡' : '小宇助跑拉弓重扣！！🔥');
+        }
         return;
       }
     }
@@ -788,13 +987,23 @@ export class AIController {
       }
     }
 
-    // === 4. LIBERO BASE POSITIONING (when not claiming 1st or 2nd touch) ===
-    if (this.libero.mesh.root.visible && !practiceDrill && firstTouchClaimedBy !== this.libero && !(needSecondTouch && secondTouchAgent === this.libero)) {
-      const mirrorX = THREE.MathUtils.clamp(playerPos.x < 0 ? 2.2 : -2.2, -3.2, 3.2);
+    // === 4. LIBERO / ALLY 2ND SPIKER BASE POSITIONING (stages approach behind 3m line during offense!) ===
+    if (
+      this.libero.mesh.root.visible &&
+      !practiceDrill &&
+      firstTouchClaimedBy !== this.libero &&
+      !(needSecondTouch && secondTouchAgent === this.libero) &&
+      !allySpikerAttacking
+    ) {
       if (mineTimer > 0) {
         const awayDir = this.libero.pos.x >= playerPos.x ? 1 : -1;
         this.libero.targetPos.set(THREE.MathUtils.clamp(playerPos.x + awayDir * 3.4, -3.8, 3.8), 0, 7.2);
+      } else if (activeTeamSide === 'player' && teamTouches >= 1) {
+        // Ready on right-wing approach line so player Q-Set or Setter Dual-Attack launches instantaneously!
+        const attackWingX = playerPos.x > 0.9 ? -2.9 : 2.95;
+        this.libero.targetPos.set(attackWingX, 0, 3.85);
       } else {
+        const mirrorX = THREE.MathUtils.clamp(playerPos.x < 0 ? 2.2 : -2.2, -3.2, 3.2);
         this.libero.targetPos.set(mirrorX, 0, 5.4);
       }
     }
@@ -806,6 +1015,7 @@ export class AIController {
     this.lastAllyTouchId = agent.id;
 
     const isSetter = agent === this.setter;
+    this.recordFirstTouchQuality(wasDive ? 'good' : isTightNet ? 'poor' : 'good');
     agent.mesh.showCallout(
       wasDive
         ? '小宇魚躍救起！！'
@@ -871,20 +1081,110 @@ export class AIController {
     if (this.onAITouch) this.onAITouch('player', 'spike', '阿翔跳舉二次偷扣！！');
   }
 
-  _executeAllySet(tactic, playerPos, forceHighCorrection = false, isJumpSetting = false, actingAgent = null) {
+  _executeAllySet(
+    tactic,
+    playerPos,
+    forceHighCorrection = false,
+    isJumpSetting = false,
+    actingAgent = null,
+    practiceDrill = null,
+    mineTimer = 0
+  ) {
     const actor = actingAgent || this.setter;
     actor.touchCooldown = 0.65;
     actor.mesh.triggerPose(forceHighCorrection && this.ball.pos.y < 1.4 ? 'bump' : 'set', 0.52);
     this.lastAllyTouchId = actor.id;
+
+    const prof = this.setterAccuracyProfile || {
+      tier: 'official',
+      horizErr: 0.35,
+      heightErr: 0.30,
+      overNetProb: 0.015,
+      disableOverNet: false,
+    };
+
+    // === STORY-STAGE DYNAMIC OVER-NET ERROR LOGIC (25% in 1.1-1.2, 10% in 1.3-1.5, <2% in 1.6+ & Freeplay) ===
+    const canOverNet =
+      !practiceDrill &&
+      !prof.disableOverNet &&
+      actor === this.setter &&
+      this.ball.pos.z < 4.5;
+    if (canOverNet && Math.random() < prof.overNetProb) {
+      this.allyAttackTarget = 'player';
+      this.allySetTargetPos = null;
+      const overX = THREE.MathUtils.clamp(this.ball.pos.x + (Math.random() - 0.5) * 4.0, -3.8, 3.8);
+      const overZ = -(1.45 + Math.random() * 2.15);
+      const overTarget = new THREE.Vector3(overX, 0.25, overZ);
+      const overVel = BallPhysics.computeArcVelocity(this.ball.pos, overTarget, 1.38);
+      overVel.y = Math.max(overVel.y, 4.6);
+
+      actor.mesh.setExpression('sweat');
+      actor.mesh.showCallout('糟糕！舉太過頭直接過網！💦', 1.55, 'rgba(244, 63, 94, 0.96)');
+      this.ball.lastTouchTeam = 'player';
+      this.ball.lastTouchRole = 'setter';
+      this.ball.launch(overVel, new THREE.Vector3(2, (Math.random() - 0.5) * 4, 0), 0xfb7185, 'normal');
+      this.audio.playHit('set', 'weak', 0);
+      this.audio.playCrowdGasp();
+      if (this.onAITouch) {
+        this.onAITouch('player', 'setter_overnet', '舉球力道過猛・不小心直接舉過網送分機！💦');
+      }
+      return;
+    }
+
+    // === DUAL-SPIKER ALLY DISTRIBUTION: ~28% chance Setter feeds our AI Right-Wing Attacker (#5 小宇) when player didn't call 1-4 or Mine! ===
+    const canFeedAllySpiker =
+      !practiceDrill &&
+      !prof.disableOverNet &&
+      !forceHighCorrection &&
+      actor === this.setter &&
+      this.libero.mesh.root.visible &&
+      this.tacticCallLockTimer <= 0 &&
+      mineTimer <= 0;
+    const feedAllySpiker = canFeedAllySpiker && Math.random() < 0.28;
+
+    if (feedAllySpiker) {
+      const spikerTarget = this.getAllyAttackerSetTarget();
+      // Apply stage-accurate scatter even on sets to our AI attacker
+      const qScale = this.lastFirstTouchQuality === 'perfect' ? 0.72 : this.lastFirstTouchQuality === 'poor' ? 1.35 : 1.0;
+      const hErr = Math.min(prof.horizErr, 0.85) * qScale;
+      const yErr = Math.min(prof.heightErr, 0.50) * qScale;
+      spikerTarget.x = THREE.MathUtils.clamp(spikerTarget.x + (Math.random() * 2 - 1) * hErr * 0.65, -4.15, 4.15);
+      spikerTarget.z = THREE.MathUtils.clamp(spikerTarget.z + (Math.random() * 2 - 1) * hErr * 0.35, 0.35, 1.55);
+      spikerTarget.y = THREE.MathUtils.clamp(spikerTarget.y + (Math.random() * 2 - 1) * yErr * 0.7, 2.95, 3.75);
+
+      this.allyAttackTarget = 'ally_spiker';
+      this.allySetTargetPos = spikerTarget.clone();
+      this.libero.touchCooldown = 0;
+
+      const flightT = THREE.MathUtils.clamp(1.52 + (spikerTarget.y - 3.3) * 0.35, 1.25, 1.85);
+      const vel = BallPhysics.computeArcVelocity(this.ball.pos, spikerTarget, flightT);
+
+      actor.mesh.showCallout('雙攻背舉給小宇！⚡', 1.3, 'rgba(249, 115, 22, 0.96)');
+      this.libero.mesh.showCallout('交給我扣！！🔥', 1.15, 'rgba(250, 204, 21, 0.96)');
+      this.ball.lastTouchTeam = 'player';
+      this.ball.lastTouchRole = 'setter';
+      this.ball.launch(vel, new THREE.Vector3(), 0xf97316, 'normal');
+      this.audio.playHit('set', 'perfect', 0);
+
+      const diff = this.getDiff();
+      this.oppSetter.plannedBlock = Math.random() < diff.aiBlockChance * 0.8;
+      this.oppSetter.blockDelayTimer = diff.aiBlockReactDelay + 0.14;
+      if (this.onAITouch) {
+        this.onAITouch('player', 'setter', '阿翔雙點進攻・背舉給小宇重扣！⚡');
+      }
+      return;
+    }
+
+    this.allyAttackTarget = 'player';
+    this.allySetTargetPos = null;
 
     const effectiveTactic = forceHighCorrection ? TACTICS.HIGH : tactic;
     const isQuick = effectiveTactic === TACTICS.QUICK;
     const isFlat = effectiveTactic === TACTICS.FLAT;
     const isBackRow = effectiveTactic === TACTICS.BACK_ROW;
 
-    // 1. Base target coordinates BEFORE distance-scaled random scatter
-    // Front-row sets randomize smoothly between tight-to-net (貼網 ~0.28–0.32m) and current off-net distance (~0.95–1.12m)!
-    const tightMix = Math.random(); // 0 = tight-net (貼網), 1 = current normal set distance
+    // 1. Base target coordinates BEFORE stage-driven & reception-quality-scaled scatter
+    const tightMix = Math.random(); // 0 = tight-net (貼網), 1 = normal off-net set
     let baseX, baseZ, baseY, baseT, trailHex;
     if (isBackRow) {
       baseX = THREE.MathUtils.clamp(playerPos ? playerPos.x * 0.55 : -0.6, -2.4, 1.6);
@@ -894,79 +1194,83 @@ export class AIController {
       trailHex = 0xc084fc;
     } else if (isQuick) {
       baseX = -1.05;
-      baseZ = THREE.MathUtils.lerp(0.28, 0.95, tightMix);
+      baseZ = THREE.MathUtils.lerp(0.32, 0.95, tightMix);
       baseY = 3.18;
       baseT = 1.08;
       trailHex = 0xfacc15;
     } else if (isFlat) {
-      // Front-row Outside Hitter ("大砲") Flat Set: pushed further outside so landing spot goes outside the sideline!
-      baseX = -4.22;
-      baseZ = THREE.MathUtils.lerp(0.30, 1.02, tightMix);
+      baseX = -4.05;
+      baseZ = THREE.MathUtils.lerp(0.34, 1.02, tightMix);
       baseY = 3.26;
       baseT = 1.42;
       trailHex = 0x2dd4bf;
     } else {
-      // Front-row Outside Hitter ("大砲") High Set: pushed further outside so landing spot goes outside the sideline!
-      baseX = -4.18;
-      baseZ = THREE.MathUtils.lerp(0.32, 1.12, tightMix);
+      baseX = -4.02;
+      baseZ = THREE.MathUtils.lerp(0.36, 1.12, tightMix);
       baseY = forceHighCorrection ? 3.54 : 3.38;
       baseT = forceHighCorrection ? 2.04 : 1.88;
       trailHex = forceHighCorrection ? 0xf59e0b : 0x38bdf8;
     }
 
-    // 2. Universal Distance-Based Setting Scatter: farther from ideal spot OR longer set travel = wider drift!
+    // 2. Story-Stage Dynamic Horizontal & Height Scatter scaled by 1st-Touch Reception Quality!
+    const qualityMult =
+      practiceDrill || prof.disableOverNet
+        ? 0.55
+        : this.lastFirstTouchQuality === 'perfect'
+        ? 0.72
+        : this.lastFirstTouchQuality === 'poor'
+        ? 1.38
+        : 1.0;
     const offSystemDist = Math.hypot(this.ball.pos.x - 1.15, this.ball.pos.z - 1.4);
-    const setTravelDist = Math.hypot(baseX - this.ball.pos.x, baseZ - this.ball.pos.z);
-    const distScatter = THREE.MathUtils.clamp(
-      Math.max(0, setTravelDist - 2.0) * 0.22 + offSystemDist * 0.26,
-      0,
-      1.65
-    );
-    const scatterScale = 0.65 + distScatter;
+    const offSystemBoost = 1.0 + THREE.MathUtils.clamp(Math.max(0, offSystemDist - 2.2) * 0.12, 0, 0.35);
 
-    const randX = (Math.random() - 0.5) * 0.68 * scatterScale;
-    const randZ = (Math.random() - 0.5) * 0.44 * scatterScale;
-    const randY = (Math.random() - 0.5) * 0.22 * scatterScale;
-    const randT = (Math.random() - 0.5) * 0.18 * scatterScale;
+    const horizAmp = prof.horizErr * qualityMult * offSystemBoost;
+    const heightAmp = prof.heightErr * qualityMult * offSystemBoost;
+
+    const randX = (Math.random() * 2 - 1) * horizAmp;
+    const randZ = (Math.random() * 2 - 1) * horizAmp * 0.55;
+    const randY = (Math.random() * 2 - 1) * heightAmp;
+    const randT = randY * 0.24 + (Math.random() * 2 - 1) * 0.10;
 
     let attackX, attackZ, attackY, flightTime;
     let backRowInFrontOfLine = false;
     if (isBackRow) {
-      // Random probability that Back-Row Pipe set drifts IN FRONT of the 3m attack line (higher when setting from farther away!)
-      const frontLineProb = THREE.MathUtils.clamp(0.24 + distScatter * 0.14, 0.22, 0.46);
+      const frontLineProb = THREE.MathUtils.clamp(0.22 + (horizAmp > 0.6 ? 0.14 : 0), 0.20, 0.44);
       backRowInFrontOfLine = Math.random() < frontLineProb;
-      attackX = THREE.MathUtils.clamp(baseX + randX, -3.2, 2.2);
+      attackX = THREE.MathUtils.clamp(baseX + randX, -3.6, 2.8);
       if (backRowInFrontOfLine) {
-        // Drifts forward past the 3.0m attack line (between 2.15m and 2.90m)!
-        attackZ = THREE.MathUtils.clamp(2.58 + (Math.random() - 0.5) * 0.55 - distScatter * 0.15, 2.05, 2.92);
+        attackZ = THREE.MathUtils.clamp(2.58 + randZ * 0.6, 1.95, 2.92);
       } else {
-        attackZ = THREE.MathUtils.clamp(baseZ + randZ, 3.05, 4.65);
+        attackZ = THREE.MathUtils.clamp(baseZ + randZ, 3.05, 5.2);
       }
-      attackY = THREE.MathUtils.clamp(baseY + randY, 3.15, 3.85);
-      flightTime = THREE.MathUtils.clamp(baseT + randT, 1.85, 2.45);
+      attackY = THREE.MathUtils.clamp(baseY + randY, 2.75, 4.35);
+      flightTime = THREE.MathUtils.clamp(baseT + randT, 1.72, 2.65);
     } else if (isQuick) {
-      attackX = THREE.MathUtils.clamp(baseX + randX * 0.78, -2.35, 0.45);
-      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.35, 0.22, 1.32);
-      attackY = THREE.MathUtils.clamp(baseY + randY * 0.65, 2.82, 3.35);
-      flightTime = THREE.MathUtils.clamp(baseT + randT * 0.55, 0.92, 1.28);
+      attackX = THREE.MathUtils.clamp(baseX + randX * 0.85, -3.1, 1.2);
+      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.65, 0.24, 2.25);
+      attackY = THREE.MathUtils.clamp(baseY + randY * 0.85, 2.55, 3.95);
+      flightTime = THREE.MathUtils.clamp(baseT + randT * 0.75, 0.86, 1.52);
     } else if (isFlat) {
-      attackX = THREE.MathUtils.clamp(baseX + randX * 0.75, -4.75, -3.55);
-      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.42, 0.24, 1.45);
-      attackY = THREE.MathUtils.clamp(baseY + randY * 0.75, 2.95, 3.65);
-      flightTime = THREE.MathUtils.clamp(baseT + randT * 0.7, 1.22, 1.68);
+      attackX = THREE.MathUtils.clamp(baseX + randX, -4.85, -2.1);
+      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.78, 0.24, 2.45);
+      attackY = THREE.MathUtils.clamp(baseY + randY, 2.62, 4.15);
+      flightTime = THREE.MathUtils.clamp(baseT + randT * 0.85, 1.15, 1.92);
     } else {
-      attackX = THREE.MathUtils.clamp(baseX + randX * 0.85, -4.85, -3.45);
-      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.48, 0.24, 1.68);
-      attackY = THREE.MathUtils.clamp(baseY + randY * 0.85, 3.05, 3.92);
-      flightTime = THREE.MathUtils.clamp(baseT + randT * 0.85, 1.62, 2.32);
+      attackX = THREE.MathUtils.clamp(baseX + randX, -4.85, -1.9);
+      attackZ = THREE.MathUtils.clamp(baseZ + randZ * 0.82, 0.24, 2.65);
+      attackY = THREE.MathUtils.clamp(baseY + randY, 2.65, 4.38);
+      flightTime = THREE.MathUtils.clamp(baseT + randT, 1.48, 2.55);
     }
 
+    const isWildDrift = prof.tier === 'wild' && (Math.abs(randX) > 0.75 || Math.abs(randY) > 0.42);
     const isTightSet = !isBackRow && attackZ <= 0.48;
     const tightPrefix = isTightSet ? '貼網' : '';
     const jumpPrefix = isJumpSetting ? '跳舉' : '';
     const calloutText =
       actor === this.libero
         ? '小宇補位高修正！⬆'
+        : isWildDrift
+        ? '野生舉球偏了！快追！💦'
         : forceHighCorrection
         ? '遠球高修正！⬆'
         : isBackRow
@@ -978,7 +1282,9 @@ export class AIController {
         : isFlat
         ? `${jumpPrefix}${tightPrefix}大砲外拉平球！➡`
         : `${jumpPrefix}${tightPrefix}大砲外拉高球！⬆`;
-    const calloutBg = forceHighCorrection
+    const calloutBg = isWildDrift
+      ? 'rgba(251, 146, 60, 0.96)'
+      : forceHighCorrection
       ? 'rgba(245, 158, 11, 0.96)'
       : isBackRow
       ? 'rgba(168, 85, 247, 0.96)'
@@ -1038,24 +1344,28 @@ export class AIController {
       if (this.oppSetter.blockDelayTimer > 0) {
         this.oppSetter.blockDelayTimer -= dt;
       } else {
-        // Track predicted strike point X cleanly along the net while staying planted on the floor!
+        // Track predicted strike point X cleanly along the net for whichever Ally Spiker (Player OR #5 小宇) is attacking!
+        const trackingAllySpiker = this.allyAttackTarget === 'ally_spiker' && this.libero.mesh.root.visible;
+        const activeAllyPos = trackingAllySpiker ? this.libero.pos : playerPos;
+        const activeAllyAirborne = trackingAllySpiker ? !this.libero.isGrounded : !playerIsGrounded;
+
         const arrival = ball.predictArrivalAtHeight(3.1, true);
         const trackX = arrival
-          ? THREE.MathUtils.clamp(arrival.pos.x * 0.75 + playerPos.x * 0.25, -4.35, 4.35)
+          ? THREE.MathUtils.clamp(arrival.pos.x * 0.75 + activeAllyPos.x * 0.25, -4.35, 4.35)
           : THREE.MathUtils.clamp(ball.pos.x, -4.35, 4.35);
         this.oppSetter.targetPos.set(trackX, 0, -0.74);
 
-        // Disciplined jump rule: ONLY jump when the PLAYER actually jumps near the attack zone
-        // AND the ball is descending/arriving near the player's hitting window!
-        const playerAirAttacking = !playerIsGrounded && playerPos.z < 4.8;
-        const playerNearBall = Math.hypot(ball.pos.x - playerPos.x, ball.pos.z - playerPos.z) < 2.6;
+        // Disciplined jump rule: ONLY jump when the active attacker actually jumps near the attack zone
+        // AND the ball is descending/arriving near the hitting window!
+        const attackerAirAttacking = activeAllyAirborne && activeAllyPos.z < 4.8;
+        const attackerNearBall = Math.hypot(ball.pos.x - activeAllyPos.x, ball.pos.z - activeAllyPos.z) < 2.6;
         const ballReadyToHit = arrival ? arrival.time < 0.48 : ball.vel.y < 1.2 && ball.pos.y > 2.25;
 
         if (
           this.oppSetter.plannedBlock &&
           this.oppSetter.isGrounded &&
-          playerAirAttacking &&
-          playerNearBall &&
+          attackerAirAttacking &&
+          attackerNearBall &&
           ballReadyToHit &&
           Math.abs(this.oppSetter.pos.x - trackX) < 1.45
         ) {
@@ -1210,11 +1520,10 @@ export class AIController {
       } else {
         this.oppSetter.targetPos.set(chasePt.x, 0, clampedChaseZ);
       }
-      // Both OPP Attackers pull back behind 3m line to stage a full 3-step Approach Run!
-      const spikerX = this.oppSpiker.pos.x >= 0 ? 2.6 : -2.6;
-      this.oppSpiker.targetPos.set(spikerX, 0, -4.6);
+      // Both OPP Dual Attackers stage proper 3-step Approach Runs on Left (#4) and Right (#11) wings!
+      this.oppSpiker.targetPos.set(2.85, 0, -4.55);
       if (this.oppBlocker.mesh.root.visible) {
-        this.oppBlocker.targetPos.set(-0.3, 0, -4.1);
+        this.oppBlocker.targetPos.set(-2.65, 0, -4.35);
       }
 
       const dist = Math.hypot(ball.pos.x - this.oppSetter.pos.x, ball.pos.z - this.oppSetter.pos.z);
@@ -1228,7 +1537,7 @@ export class AIController {
         this.oppSetter.touchCooldown = 0.65;
 
         // Opponent Setter (#10) 2nd-Touch Attack (二次吊球 / 二次偷扣) when tight & high near net!
-        if (!practiceDrill && ball.pos.z > -2.3 && ball.pos.y > 2.15 && Math.random() < 0.18) {
+        if (!practiceDrill && !diff.disableOppSetterAttack && ball.pos.z > -2.3 && ball.pos.y > 2.15 && Math.random() < 0.18) {
           const isSetterDump = Math.random() < 0.6;
           this.oppSetter.jump(4.7);
           this.oppSetter.mesh.triggerPose(isSetterDump ? 'set' : 'spike', 0.55);
@@ -1252,38 +1561,50 @@ export class AIController {
           return;
         }
 
-        // Alternate sets cleanly between #11 (Wing) and #4 (D-Quick or Back Set)!
+        // === OPPONENT DUAL-SPIKER TACTICAL DISTRIBUTION (Randomly mixes Left Wing #4 & Right Wing #11!) ===
         this.oppSetter.mesh.triggerPose('set', 0.48);
         const canUseSecondAttacker = this.oppBlocker.mesh.root.visible;
-        const sendToNum4 = canUseSecondAttacker ? this.oppSetToggle : false;
-        this.oppSetToggle = !this.oppSetToggle;
+        // Dynamically bias slightly away from where our net blocker (#2 or player) is camping, plus true randomness!
+        const allyBlockerX = playerPos.z < 2.6 ? playerPos.x : this.setter.pos.x;
+        const leftWingProb = allyBlockerX > 0.6 ? 0.62 : allyBlockerX < -0.6 ? 0.38 : 0.50;
+        const sendToNum4 = canUseSecondAttacker ? Math.random() < leftWingProb : false;
         this.activeOppAttacker = sendToNum4 ? this.oppBlocker : this.oppSpiker;
 
         let attackX, attackY, flightT, setLabel, allyReadTag;
         if (sendToNum4) {
-          const isDQuick = Math.random() < 0.52;
-          if (isDQuick) {
-            // D快 (Fast D-Quick behind/right of setter!)
-            attackX = -2.4;
-            attackY = 2.85;
-            flightT = 0.96;
-            setLabel = '對手舉 D快給 #4！⚡';
-            allyReadTag = '盯防 #4 D快！';
+          const rollLeft = Math.random();
+          if (rollLeft < 0.42) {
+            // Left D-Quick (快攻!)
+            attackX = -2.25;
+            attackY = 2.90;
+            flightT = 0.98;
+            setLabel = '敵雙攻・左側快攻給 #4！⚡';
+            allyReadTag = '盯防左側 #4 快攻！';
           } else {
-            // 一般 Back (Back Set — pushed out near antenna!)
-            attackX = -3.95;
-            attackY = 3.25;
-            flightT = 1.48;
-            setLabel = '對手背舉 (Back) 給 #4！';
-            allyReadTag = '盯防 #4 背舉！';
+            // Left Wing / Back Outside Set (左側大砲!)
+            attackX = -3.88;
+            attackY = 3.28;
+            flightT = 1.46;
+            setLabel = '敵雙攻・左翼大砲給 #4！🔥';
+            allyReadTag = '盯防左側 #4 大砲！';
           }
         } else {
-          // Wing set to #11 (pushed out toward sideline!)
-          attackX = 3.95;
-          attackY = 3.22;
-          flightT = 1.44;
-          setLabel = '對手舉邊線球給 #11！';
-          allyReadTag = '盯防 #11 邊線！';
+          const rollRight = Math.random();
+          if (rollRight < 0.38) {
+            // Right Fast Flat Wing Set
+            attackX = 3.65;
+            attackY = 3.08;
+            flightT = 1.18;
+            setLabel = '敵雙攻・右翼平拉開給 #11！⚡';
+            allyReadTag = '盯防右側 #11 平球！';
+          } else {
+            // Right Wing High Set (右側主攻!)
+            attackX = 3.92;
+            attackY = 3.26;
+            flightT = 1.44;
+            setLabel = '敵雙攻・右翼主攻給 #11！🔥';
+            allyReadTag = '盯防右側 #11 主攻！';
+          }
         }
 
         // Apply universal distance-based setting scatter + tight-to-normal net distance randomization to opponent sets too!
@@ -1342,8 +1663,6 @@ export class AIController {
         (!attacker.isGrounded || ball.pos.y < 2.45)
       ) {
         attacker.touchCooldown = 0.65;
-        attacker.mesh.triggerPose('spike_swing', 0.48);
-
         const blockerNear =
           practiceDrill !== 'block' &&
           ((!this.setter.isGrounded && Math.abs(this.setter.pos.x - ball.pos.x) < 1.45) ||
@@ -1352,6 +1671,15 @@ export class AIController {
         const doOppTip = practiceDrill !== 'block' && Math.random() < (blockerNear ? 0.24 : 0.14);
         const doWristCut = !doOppTip && practiceDrill !== 'block' && Math.random() < (blockerNear ? diff.aiWristCutChance : diff.aiWristCutChance * 0.45);
         const doFloatAttack = !doOppTip && !doWristCut && practiceDrill !== 'block' && Math.random() < 0.16;
+
+        const aiBlockerX = !this.setter.isGrounded ? this.setter.pos.x : playerPos.x;
+        const aiCutOffset = doWristCut ? (aiBlockerX >= ball.pos.x ? 0.65 : -0.65) : 0;
+        attacker.mesh.triggerPose(
+          doFloatAttack ? 'floater_swing' : 'spike_swing',
+          0.58,
+          doFloatAttack ? 0 : aiCutOffset,
+          doFloatAttack ? 0 : doWristCut ? 0.35 : 0.4
+        );
 
         if (doOppTip) {
           attacker.mesh.triggerPose('set', 0.5);

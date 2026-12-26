@@ -16,13 +16,31 @@ const FPV = {
   setR: [-1.07, -0.14, 1.12, 0.04, 1.22, 0.09, 0.89, 0.6, -0.6],
   // Airborne Clavicle-Coupled Extreme Bow:
   // - Left arm 100% straight (0,0,0) pointing cleanly in upper-left (-0.38, +0.38) toward reticle!
-  // - Right arm deeply retracted back-right (+0.88, -0.30, elbow folded 100°)!
+  // - Right arm deeply retracted back-right, rightHand extended backward ~40° (-0.70 rad, Wrist Extension) with 5 fingers spread!
   bowL: [-0.28, -0.89, 0.12, 0, 0, 0, 0, 0, 0],
-  bowR: [-0.64, 0.15, 0.68, 0.1, 1.74, 0.03, -0.42, -0.56, -0.6],
-  // 2-stage Whip Spike Arc: deep back bowR -> 130° straight overhead whipApexR (+0.13, +0.56) -> center reticle swingR (0.00, -0.11)!
-  whipApexR: [0.32, 1.63, -0.93, 0, 0, 0, 0.02, 0.15, -0.42],
-  swingR: [-0.12, 1.82, 0.13, 0.75, -0.07, -0.1, -0.46, 0.02, -0.5],
-  pullL: [0.02, 0.25, -1.08, 0.55, -1.32, -0.15, -0.85, -0.5, -0.5],
+  bowR: [-0.64, 0.15, 0.68, 0.1, 1.74, 0.03, -0.22, -0.18, -0.7],
+  // === Rebuilt Topspin/Curve Spike (3-Stage Whip-Wrap, VRM 1.0 FK-Verified!) ===
+  // 1) Impact Peak: rightUpperArm ~158° overhead, rightLowerArm STRICTLY [0,0,0] straight,
+  //    rightHand snaps fiercely toward palm (+1.18 rad = +68° Wrist Flexion; +15° extra on topspin, ±20° roll on side cut)!
+  impactR: [0.36, 1.48, -1.46, 0, 0, 0, 0, 0, 1.18],
+  // 2) Mid-Swing Follow-Through (keeps downward wrist flexion inertia + 3 hitOffset.x cut trajectories):
+  //    - Center (|hitOffset.x| <= 0.2): standard diagonal sweep to down-left
+  //    - Cut Left Half (hitOffset.x < -0.2, curve right): outward inside-out sweep to right/down-right
+  //    - Cut Right Half (hitOffset.x > 0.2, curve left): wide cross-body pull to far down-left
+  midCenterR: [-0.22, 1.88, 0.14, 0, 0.06, 0, 0, 0.14, 0.96],
+  midCutLeftR: [-0.2, 1.02, 0.18, 0, 0.05, 0, -0.35, -0.12, 0.88],
+  midCutRightR: [-0.24, 2.24, 0.12, 0, 0.14, 0, 0.35, 0.2, 0.96],
+  // 3) Exit Off-Screen Below Bottom Edge (ndcY < -2.8, maintains wrist flexion inertia, held 0.15s!)
+  exitCenterR: [-0.08, 1.72, 1.24, 0, 0.34, 0, 0, 0.12, 0.68],
+  exitCutLeftR: [-0.1, 0.32, 1.3, 0, 0.18, 0, -0.28, -0.08, 0.64],
+  exitCutRightR: [-0.05, 2.15, 1.16, 0, 0.46, 0, 0.28, 0.16, 0.7],
+  // === Floater Mode (Zero-Spin Flat Paddle Horizontal Punch-Stop, FK-Verified!) ===
+  // Wrist STRICTLY LOCKED at -18° extension (-0.31 rad, NEVER flexes down), fingers 0° flat board!
+  // Constant vertical Y height (ΔY ~ -0.03m), +31 cm crisp horizontal forward Z punch & dead-stop brake!
+  floatStartR: [-0.6, 0.5, -0.15, -0.4, 1.75, 0, 0, 0, -0.31],
+  floatPunchR: [0.15, 1.75, -0.65, 0.4, 0, 0, 0, 0, -0.31],
+  // 4) Left Aiming Arm Simultaneous Rapid Drop & Exit Off Bottom-Left Screen!
+  pullExitL: [0.32, -0.35, -1.32, 0, -0.55, 0, -1.57, 0, 0],
   // 165° Straight Overhead Net Block: palms facing opponent (+0.68 Y reaching past top screen edge!)
   blockL: [-0.21, -1.66, 0.48, 0, 0, 0, -0.08, 0.28, 0.6],
   blockR: [-0.01, 1.62, -0.67, 0, 0, 0, 0.05, -0.04, -0.6],
@@ -97,6 +115,11 @@ export class FirstPersonRig {
 
     this.bumpAnim = 0;
     this.spikeAnim = 0;
+    this.spikeTimer = 0;
+    this.spikeDuration = 0.58;
+    this.spikeHitOffsetX = 0;
+    this.spikeHitOffsetY = 0;
+    this.spikeShotMode = 'spike';
     this.tossAnim = 0;
     this.setAnim = 0;
     this.slashAnim = 0;
@@ -162,6 +185,23 @@ export class FirstPersonRig {
       rLower: h?.getNormalizedBoneNode('rightLowerArm'),
       rHand: h?.getNormalizedBoneNode('rightHand'),
       rUpperRaw: h?.getRawBoneNode('rightUpperArm'),
+      rFingers: {
+        thumbMeta: h?.getNormalizedBoneNode('rightThumbMetacarpal'),
+        thumbProx: h?.getNormalizedBoneNode('rightThumbProximal'),
+        thumbDist: h?.getNormalizedBoneNode('rightThumbDistal'),
+        indexProx: h?.getNormalizedBoneNode('rightIndexProximal'),
+        indexInter: h?.getNormalizedBoneNode('rightIndexIntermediate'),
+        indexDist: h?.getNormalizedBoneNode('rightIndexDistal'),
+        middleProx: h?.getNormalizedBoneNode('rightMiddleProximal'),
+        middleInter: h?.getNormalizedBoneNode('rightMiddleIntermediate'),
+        middleDist: h?.getNormalizedBoneNode('rightMiddleDistal'),
+        ringProx: h?.getNormalizedBoneNode('rightRingProximal'),
+        ringInter: h?.getNormalizedBoneNode('rightRingIntermediate'),
+        ringDist: h?.getNormalizedBoneNode('rightRingDistal'),
+        littleProx: h?.getNormalizedBoneNode('rightLittleProximal'),
+        littleInter: h?.getNormalizedBoneNode('rightLittleIntermediate'),
+        littleDist: h?.getNormalizedBoneNode('rightLittleDistal'),
+      },
     };
     // Immediately snap arms into verified Waist-Parallel Palms-Up Ready Stance (lowerArm.x = 0, hand.x = 3.05!)
     if (this.bones.lUpper) this.bones.lUpper.rotation.set(0, -1.25, -0.35);
@@ -171,6 +211,94 @@ export class FirstPersonRig {
     if (this.bones.lHand) this.bones.lHand.rotation.set(3.05, 0, 0);
     if (this.bones.rHand) this.bones.rHand.rotation.set(3.05, 0, 0);
     this.vrm.update(0.016);
+  }
+
+  /**
+   * Drives all 15 VRM 1.0 normalized right-hand finger bones:
+   * - 'floater': 0° completely straight & tightly closed ("rigid flat paddle board")
+   * - 'spread' : 0° straight & fingers fanned wide open (backswing charge)
+   * - 'wrap'   : Proximal & Intermediate curled ~31° (+0.54 rad) toward palm (cupped ball-wrap arch on spike impact)
+   * - 'idle'   : gentle natural relaxed curve
+   */
+  _driveRightFingers(mode = 'idle', lerp = 0.35) {
+    const f = this.bones.rFingers;
+    if (!f) return;
+    const setBone = (node, rx, ry, rz) => {
+      if (!node) return;
+      node.rotation.x = THREE.MathUtils.lerp(node.rotation.x, rx, lerp);
+      node.rotation.y = THREE.MathUtils.lerp(node.rotation.y, ry, lerp);
+      node.rotation.z = THREE.MathUtils.lerp(node.rotation.z, rz, lerp);
+    };
+
+    if (mode === 'floater') {
+      // Strictly 0° straight & tightly adducted together into a flat stiff striking paddle!
+      setBone(f.thumbMeta, 0, 0, 0);
+      setBone(f.thumbProx, 0, 0, 0);
+      setBone(f.thumbDist, 0, 0, 0);
+      setBone(f.indexProx, 0, 0, 0);
+      setBone(f.indexInter, 0, 0, 0);
+      setBone(f.indexDist, 0, 0, 0);
+      setBone(f.middleProx, 0, 0, 0);
+      setBone(f.middleInter, 0, 0, 0);
+      setBone(f.middleDist, 0, 0, 0);
+      setBone(f.ringProx, 0, 0, 0);
+      setBone(f.ringInter, 0, 0, 0);
+      setBone(f.ringDist, 0, 0, 0);
+      setBone(f.littleProx, 0, 0, 0);
+      setBone(f.littleInter, 0, 0, 0);
+      setBone(f.littleDist, 0, 0, 0);
+    } else if (mode === 'spread') {
+      // Five fingers completely straight & fanned open during backswing charge!
+      setBone(f.thumbMeta, 0, -0.22, -0.14);
+      setBone(f.thumbProx, 0, -0.1, 0);
+      setBone(f.thumbDist, 0, 0, 0);
+      setBone(f.indexProx, 0, -0.16, 0);
+      setBone(f.indexInter, 0, 0, 0);
+      setBone(f.indexDist, 0, 0, 0);
+      setBone(f.middleProx, 0, -0.02, 0);
+      setBone(f.middleInter, 0, 0, 0);
+      setBone(f.middleDist, 0, 0, 0);
+      setBone(f.ringProx, 0, 0.1, 0);
+      setBone(f.ringInter, 0, 0, 0);
+      setBone(f.ringDist, 0, 0, 0);
+      setBone(f.littleProx, 0, 0.22, 0);
+      setBone(f.littleInter, 0, 0, 0);
+      setBone(f.littleDist, 0, 0, 0);
+    } else if (mode === 'wrap') {
+      // Cupped ball-wrap arch: Proximal & Intermediate curled +31° (+0.54 rad) toward palm!
+      setBone(f.thumbMeta, 0.14, 0.18, 0.28);
+      setBone(f.thumbProx, 0, 0.26, 0.26);
+      setBone(f.thumbDist, 0, 0.18, 0.18);
+      setBone(f.indexProx, 0, -0.06, 0.54);
+      setBone(f.indexInter, 0, 0, 0.54);
+      setBone(f.indexDist, 0, 0, 0.24);
+      setBone(f.middleProx, 0, 0, 0.56);
+      setBone(f.middleInter, 0, 0, 0.56);
+      setBone(f.middleDist, 0, 0, 0.26);
+      setBone(f.ringProx, 0, 0.04, 0.54);
+      setBone(f.ringInter, 0, 0, 0.54);
+      setBone(f.ringDist, 0, 0, 0.24);
+      setBone(f.littleProx, 0, 0.1, 0.52);
+      setBone(f.littleInter, 0, 0, 0.52);
+      setBone(f.littleDist, 0, 0, 0.22);
+    } else {
+      // Natural relaxed idle posture
+      setBone(f.thumbMeta, 0.04, 0.06, 0.08);
+      setBone(f.thumbProx, 0, 0.08, 0.08);
+      setBone(f.thumbDist, 0, 0.05, 0.05);
+      setBone(f.indexProx, 0, 0, 0.14);
+      setBone(f.indexInter, 0, 0, 0.16);
+      setBone(f.indexDist, 0, 0, 0.08);
+      setBone(f.middleProx, 0, 0, 0.16);
+      setBone(f.middleInter, 0, 0, 0.18);
+      setBone(f.middleDist, 0, 0, 0.08);
+      setBone(f.ringProx, 0, 0, 0.18);
+      setBone(f.ringInter, 0, 0, 0.2);
+      setBone(f.ringDist, 0, 0, 0.08);
+      setBone(f.littleProx, 0, 0, 0.2);
+      setBone(f.littleInter, 0, 0, 0.22);
+      setBone(f.littleDist, 0, 0, 0.1);
+    }
   }
 
   setHeroGender(gender = 'male') {
@@ -211,7 +339,34 @@ export class FirstPersonRig {
         },
         customSkinTint: this.customSkinTint,
       });
+      this._enforceMatteArmMaterials();
     }
+  }
+
+  _enforceMatteArmMaterials() {
+    if (!this.vrm?.scene) return;
+    const applyMatte = (m) => {
+      if (!m) return;
+      if ('roughness' in m) m.roughness = 0.92;
+      if ('metalness' in m) m.metalness = 0.0;
+      if ('envMapIntensity' in m) m.envMapIntensity = 0.1;
+      if ('clearcoat' in m) m.clearcoat = 0.0;
+      if ('specularIntensity' in m) m.specularIntensity = 0.0;
+      if ('shininess' in m) m.shininess = 0;
+      if (m.matcapFactor && m.matcapFactor.setHex) m.matcapFactor.setHex(0x000000);
+      if ('matcapTexture' in m) m.matcapTexture = null;
+      if (m.parametricRimColorFactor && m.parametricRimColorFactor.setHex) m.parametricRimColorFactor.setHex(0x000000);
+      if ('rimLightingMixFactor' in m) m.rimLightingMixFactor = 0.0;
+      if ('parametricRimLiftFactor' in m) m.parametricRimLiftFactor = 0.0;
+      if ('giEqualizationFactor' in m) m.giEqualizationFactor = 0.88;
+      m.needsUpdate = true;
+    };
+    this.vrm.scene.traverse((obj) => {
+      if (obj.isMesh || obj.isSkinnedMesh) {
+        if (Array.isArray(obj.material)) obj.material.forEach(applyMatte);
+        else applyMatte(obj.material);
+      }
+    });
   }
 
   triggerExertion() {
@@ -270,12 +425,41 @@ export class FirstPersonRig {
     this.animState = 'BUMP';
   }
 
-  triggerSpike(wristDir = 0) {
+  triggerSpike(wristDir = 0, hitOffsetX = 0, hitOffsetY = 0, shotMode = 'spike') {
+    if (shotMode === 'floater') {
+      this.triggerFloater();
+      return;
+    }
+    this.spikeDuration = 0.58;
+    this.spikeTimer = this.spikeDuration;
     this.spikeAnim = 1.0;
+    this.spikeShotMode = 'spike';
     this.wristSnapDir = wristDir;
+    // Combine reticle hitOffset.x with intentional wrist-flick cut direction
+    const combinedOffset = THREE.MathUtils.clamp(hitOffsetX + wristDir * 0.45, -1.0, 1.0);
+    this.spikeHitOffsetX = combinedOffset;
+    this.spikeHitOffsetY = THREE.MathUtils.clamp(hitOffsetY, -1.0, 1.0);
     this.slashAnim = 1.0;
     this.slashMode = 'spike';
     this.animState = 'SPIKE';
+  }
+
+  /**
+   * Triggers Floater Serve / Floater Hit animation:
+   * Rigid flat paddle hand (wrist locked at -18° extension, 5 fingers 0° straight),
+   * constant-height horizontal Z forward punch (~30 cm) + dead-stop brake freeze (Punch Stop)!
+   */
+  triggerFloater() {
+    this.spikeDuration = 0.56;
+    this.spikeTimer = this.spikeDuration;
+    this.spikeAnim = 1.0;
+    this.spikeShotMode = 'floater';
+    this.wristSnapDir = 0;
+    this.spikeHitOffsetX = 0;
+    this.spikeHitOffsetY = 0;
+    this.slashAnim = 0.85;
+    this.slashMode = 'floater';
+    this.animState = 'FLOATER';
   }
 
   triggerToss() {
@@ -292,7 +476,12 @@ export class FirstPersonRig {
 
   update(dt, state) {
     this.bumpAnim = Math.max(0, this.bumpAnim - dt * 4.5);
-    this.spikeAnim = Math.max(0, this.spikeAnim - dt * 5.2);
+    if (this.spikeTimer > 0) {
+      this.spikeTimer = Math.max(0, this.spikeTimer - dt);
+      this.spikeAnim = this.spikeTimer / this.spikeDuration;
+    } else {
+      this.spikeAnim = 0;
+    }
     this.tossAnim = Math.max(0, this.tossAnim - dt * 5.4);
     this.setAnim = Math.max(0, this.setAnim - dt * 4.2);
     this.recoilJolt = Math.max(0, this.recoilJolt - dt * 6.5);
@@ -315,10 +504,12 @@ export class FirstPersonRig {
       localVelZ = 0,
       lookDeltaX = 0,
       lookDeltaY = 0,
+      fatigueFactor = 0,
+      isExhausted = false,
       time = 0,
     } = state;
 
-    // 1. Living Look Sway + Breathing Float
+    // 1. Living Look Sway + Fatigue-Accelerated Breathing Float (heavy panting when exhausted < 15%!)
     const swayGain = isBlocking ? 0.35 : 1.0;
     const targetSwayX = THREE.MathUtils.clamp(-lookDeltaX * 0.00055 - localVelX * 0.004, -0.055, 0.055) * swayGain;
     const targetSwayY = THREE.MathUtils.clamp(lookDeltaY * 0.00045 - Math.abs(localVelZ) * 0.0015, -0.045, 0.045) * swayGain;
@@ -331,18 +522,26 @@ export class FirstPersonRig {
     this.swayRot.y = THREE.MathUtils.lerp(this.swayRot.y, targetRotY, swayLerp);
     this.swayRot.z = THREE.MathUtils.lerp(this.swayRot.z, targetRotZ, swayLerp);
 
-    const breathWave = Math.sin(time * 2.1);
+    const breathFreq = isExhausted ? 6.0 : 2.1 + fatigueFactor * 2.6;
+    const breathAmp = isExhausted ? 2.5 : 1.0 + fatigueFactor * 0.9;
+    this._breathPhase = (this._breathPhase || 0) + dt * breathFreq;
+    const breathWave = Math.sin(this._breathPhase);
     const recoilZ = this.recoilJolt * 0.09;
-    this.swayGroup.position.set(this.swayPos.x, this.swayPos.y + breathWave * 0.006, recoilZ);
-    this.swayGroup.rotation.set(breathWave * 0.01, this.swayRot.y, this.swayRot.z);
+    this.swayGroup.position.set(this.swayPos.x, this.swayPos.y + breathWave * 0.006 * breathAmp, recoilZ);
+    this.swayGroup.rotation.set(breathWave * 0.01 * breathAmp, this.swayRot.y, this.swayRot.z);
 
-    // 2. Athletic Alternating Sprint Arm Swing Phase
+    // 2. Athletic Alternating Vertical Arm Pump Phase (amplified on Sprint / Approach Run!)
     const effectiveMove = isServeTossPhase && !isAirborne ? Math.max(moveSpeedRatio, 0.58) : moveSpeedRatio;
     const isMoving = effectiveMove > 0.06 && !isAirborne && !isDiving && !isBlocking && !isHoldingServe;
     this.strideBlend = THREE.MathUtils.lerp(this.strideBlend, isMoving ? effectiveMove : 0, Math.min(1, dt * 10));
-    const strideFreq = (7.4 + effectiveMove * 4.6) * (isSprinting || isServeTossPhase ? 1.18 : 1.0);
+    const sprintFactor = isSprinting || isServeTossPhase ? 1.0 : THREE.MathUtils.clamp((effectiveMove - 0.55) / 0.45, 0, 1);
+    const strideFreq = (7.4 + effectiveMove * 4.6) * (1.0 + sprintFactor * 0.18);
     if (this.strideBlend > 0.02) this.stridePhase += dt * strideFreq;
     const swingSin = Math.sin(this.stridePhase) * this.strideBlend;
+
+    // Subtle vertical running cadence bob so sprint vertical arm drive feels crisp & physical
+    const runVertBob = Math.abs(Math.sin(this.stridePhase)) * (0.016 + sprintFactor * 0.014) * this.strideBlend;
+    this.swayGroup.position.y += runVertBob;
 
     // 3. Drive VRM 1.0 Normalized Humanoid Arm Bones in Low Ready Stance (ZERO center reticle occlusion!)
     if (this.vrm) {
@@ -357,34 +556,42 @@ export class FirstPersonRig {
 
       // === Forward-kinematics-verified viewmodel poses (arrays: upper xyz | lower xyz | hand xyz) ===
       // IDLE   : forearms parallel at waist, palms flat UP (hand.x = -3.05).
-      // RUN    : 90deg vertical blade hands (hand.x = -1.57) with alternating sprinter pump.
+      // RUN    : Strong Vertical Arm Pump — forward hand pumps UP into lower-mid FOV (ndcY ~ -0.24 / -0.10 sprint),
+      //          backswing arm sinks cleanly below bottom screen edge (ndcY < -1.5), zero center-reticle occlusion!
       // BUMP   : both arms STRAIGHT & pressed together low-centre, forearms form the tilted platform (follows mouse).
       // SET    : both hands raised to the upper-left / upper-right of the screen in an overhead-set triangle.
       // BOW    : airborne - LEFT hand points forward-up at the ball, RIGHT hand cocked high behind the head.
       // SWING  : RIGHT hand whips from behind the head straight across the centre reticle.
+      const pumpAmp = 1.0 + sprintFactor * 0.30;
+      const lFwd = Math.max(0, swingSin);
+      const lBack = Math.max(0, -swingSin);
+      const rFwd = Math.max(0, -swingSin);
+      const rBack = Math.max(0, swingSin);
+
       let L = [
+        THREE.MathUtils.lerp((-0.12 * lFwd + 0.18 * lBack) * pumpAmp, 0, idlePalmUp),
+        THREE.MathUtils.lerp(-1.06 - lFwd * 0.14 * pumpAmp + lBack * 0.24 * pumpAmp, -1.25, idlePalmUp),
+        THREE.MathUtils.lerp(-0.54 + lFwd * 0.22 * pumpAmp - lBack * 0.26 * pumpAmp, -0.35, idlePalmUp),
         0,
-        THREE.MathUtils.lerp(-1.15 - swingSin * 0.34, -1.25, idlePalmUp),
-        THREE.MathUtils.lerp(-0.4 + swingSin * 0.24, -0.35, idlePalmUp),
-        0,
-        THREE.MathUtils.lerp(-0.35 - Math.max(0, swingSin) * 0.26, -0.22, idlePalmUp),
-        THREE.MathUtils.lerp(0.16, 0.14, idlePalmUp),
+        THREE.MathUtils.lerp(-0.34 - lFwd * 0.24 * pumpAmp + lBack * 0.12 * pumpAmp, -0.22, idlePalmUp),
+        THREE.MathUtils.lerp(0.14 + lFwd * 0.20 * pumpAmp - lBack * 0.22 * pumpAmp, 0.14, idlePalmUp),
         THREE.MathUtils.lerp(-1.57, -3.05, idlePalmUp),
         0,
         0,
       ];
       let R = [
+        THREE.MathUtils.lerp((-0.12 * rFwd + 0.18 * rBack) * pumpAmp, 0, idlePalmUp),
+        THREE.MathUtils.lerp(1.06 + rFwd * 0.14 * pumpAmp - rBack * 0.24 * pumpAmp, 1.25, idlePalmUp),
+        THREE.MathUtils.lerp(0.54 - rFwd * 0.22 * pumpAmp + rBack * 0.26 * pumpAmp, 0.35, idlePalmUp),
         0,
-        THREE.MathUtils.lerp(1.15 - swingSin * 0.34, 1.25, idlePalmUp),
-        THREE.MathUtils.lerp(0.4 + swingSin * 0.24, 0.35, idlePalmUp),
-        0,
-        THREE.MathUtils.lerp(0.35 + Math.max(0, -swingSin) * 0.26, 0.22, idlePalmUp),
-        THREE.MathUtils.lerp(-0.16, -0.14, idlePalmUp),
+        THREE.MathUtils.lerp(0.34 + rFwd * 0.24 * pumpAmp - rBack * 0.12 * pumpAmp, 0.22, idlePalmUp),
+        THREE.MathUtils.lerp(-0.14 - rFwd * 0.20 * pumpAmp + rBack * 0.22 * pumpAmp, -0.14, idlePalmUp),
         THREE.MathUtils.lerp(-1.57, -3.05, idlePalmUp),
         0,
         0,
       ];
       let bumpMode = false;
+      let fingerMode = 'idle';
       let lShY = 0;
       let lShZ = 0;
       let rShY = 0;
@@ -410,27 +617,130 @@ export class FirstPersonRig {
         R = FPV.diveR.slice();
         this.swayGroup.position.z -= 0.14;
         this.swayGroup.position.y += 0.04;
-      } else if (this.spikeAnim > 0) {
-        // === HIGHEST PRIORITY: 2-STAGE EXPLOSIVE WHIP SPIKE (Lerp 30x!) ===
-        // Right clavicle surges forward; Right arm whips bowR -> 130° straight overhead whipApexR -> center reticle swingR!
-        const p = 1 - this.spikeAnim;
-        const surge = THREE.MathUtils.smoothstep(p, 0.0, 0.45);
-        lShY = THREE.MathUtils.lerp(-0.28, 0.12, surge);
-        lShZ = THREE.MathUtils.lerp(0.26, -0.08, surge);
-        rShY = THREE.MathUtils.lerp(-0.32, 0.24, surge);
-        rShZ = THREE.MathUtils.lerp(0.14, -0.16, surge);
-        if (p < 0.34) {
-          const sApex = THREE.MathUtils.smoothstep(p, 0.0, 0.34);
-          R = blendArm(FPV.bowR, FPV.whipApexR, sApex);
+      } else if (this.spikeTimer > 0 && this.spikeShotMode === 'floater') {
+        // === FLOATER MODE: LOCKED FLAT-PADDLE WRIST (-18° EXT) + HORIZONTAL Z FORWARD PUNCH-STOP! ===
+        // Timeline (0.56s):
+        //   0.00s -> 0.08s : Crisp cock at strike height (floatStartR)
+        //   0.08s -> 0.18s : Short explosive horizontal Z punch (+31cm, constant Y height -> floatPunchR)
+        //   0.18s -> 0.40s : INSTANT PUNCH-STOP FREEZE (flat rigid palm stops dead on ball center, NO downward follow-through!)
+        //   0.40s -> 0.56s : Smooth recovery back to Ready Stance
+        const elapsedFloat = this.spikeDuration - this.spikeTimer;
+        const readyL = L.slice();
+        const readyR = R.slice();
+        fingerMode = 'floater';
+
+        if (elapsedFloat < 0.08) {
+          const u = THREE.MathUtils.smoothstep(elapsedFloat / 0.08, 0, 1);
+          R = blendArm(readyR, FPV.floatStartR, u);
+          L = blendArm(readyL, FPV.pullExitL, u * 0.7);
+          rShY = THREE.MathUtils.lerp(0, -0.14, u);
+          rShZ = THREE.MathUtils.lerp(0, 0.08, u);
+        } else if (elapsedFloat < 0.18) {
+          // Explosive horizontal forward flat-palm punch (+31 cm forward at constant Y height!)
+          const u = THREE.MathUtils.smoothstep((elapsedFloat - 0.08) / 0.10, 0, 1);
+          R = blendArm(FPV.floatStartR, FPV.floatPunchR, u);
+          L = blendArm(readyL, FPV.pullExitL, 0.7 + u * 0.3);
+          rShY = THREE.MathUtils.lerp(-0.14, 0.24, u);
+          rShZ = 0.08;
+          this.swayGroup.position.z -= u * 0.045;
+        } else if (elapsedFloat < 0.40) {
+          // Crisp Punch-Stop Freeze: hand locks flat dead-center with ZERO downward wrist snap or arm drop!
+          R = FPV.floatPunchR.slice();
+          L = FPV.pullExitL.slice();
+          rShY = 0.24;
+          rShZ = 0.08;
+          this.swayGroup.position.z -= 0.045;
         } else {
-          const sSlash = THREE.MathUtils.smoothstep(p, 0.34, 0.72);
-          R = blendArm(FPV.whipApexR, FPV.swingR, sSlash);
+          // Smooth ease-back recovery
+          const rec = THREE.MathUtils.smoothstep((elapsedFloat - 0.40) / 0.16, 0, 1);
+          R = blendArm(FPV.floatPunchR, readyR, rec);
+          L = blendArm(FPV.pullExitL, readyL, rec);
+          rShY = THREE.MathUtils.lerp(0.24, 0, rec);
+          rShZ = THREE.MathUtils.lerp(0.08, 0, rec);
+          if (rec > 0.5) fingerMode = 'idle';
         }
-        R[1] += this.wristSnapDir * 0.18 * THREE.MathUtils.smoothstep(p, 0.25, 0.7);
-        const sL = THREE.MathUtils.smoothstep(p, 0.0, 0.62);
-        L = blendArm(FPV.bowL, FPV.pullL, sL);
+      } else if (this.spikeTimer > 0) {
+        // === TOPSPIN / CURVE SPIKE: 3-STAGE WHIP-WRAP + HIT-OFFSET FOLLOW-THROUGH + 0.15s EXIT HOLD ===
+        // Timeline (total 0.58s):
+        //   0.00s -> 0.11s : Whip UP bowR (-40° ext, spread) -> impactR (158° straight, +68°~+83° flexion, ±20° roll, wrapped fingers!)
+        //   0.11s -> 0.29s : Downward follow-through keeping wrist flexion inertia (3 cut routes via hitOffset.x!)
+        //   0.29s -> 0.44s : 0.15s full-inertia HOLD completely off bottom screen edge (both hands out of sight!)
+        //   0.44s -> 0.58s : Smooth ease-back recovery from below screen edge into Ready Stance!
+        const elapsedSpike = this.spikeDuration - this.spikeTimer;
+        const hx = this.spikeHitOffsetX;
+        const hy = this.spikeHitOffsetY;
+        const isCutLeft = hx < -0.2;  // Cut left half of ball (curve right) -> outward down-right follow-through!
+        const isCutRight = hx > 0.2;  // Cut right half of ball (curve left) -> wide cross-body far down-left!
+        // Dynamic Impact Wrist Snap modifiers:
+        // - Upper-half / strong topspin (hitOffset.y > 0): +15° (+0.26 rad) extra downward wrist flexion!
+        // - Left/right half cut (hitOffset.x): ±20° (±0.35 rad) wrist pronation/supination roll!
+        const extraTopFlex = hy > 0 ? 0.26 * Math.min(1, hy * 1.4 + 0.4) : 0;
+        const sideRollX = Math.abs(hx) > 0.15 ? Math.sign(hx) * 0.35 : 0;
+        const impactR = FPV.impactR.slice();
+        impactR[6] += sideRollX;
+        impactR[8] += extraTopFlex;
+
+        const midPoseR = (isCutLeft ? FPV.midCutLeftR : isCutRight ? FPV.midCutRightR : FPV.midCenterR).slice();
+        midPoseR[8] += extraTopFlex * 0.55;
+        const exitPoseR = (isCutLeft ? FPV.exitCutLeftR : isCutRight ? FPV.exitCutRightR : FPV.exitCenterR).slice();
+        exitPoseR[8] += extraTopFlex * 0.35;
+
+        const readyL = L.slice();
+        const readyR = R.slice();
+
+        if (elapsedSpike < 0.11) {
+          // Stage 1: Whip straight UP to 158° overhead impact point (elbow 0° straight, 68°~83° downward wrist snap!)
+          const u = THREE.MathUtils.smoothstep(elapsedSpike / 0.11, 0, 1);
+          R = blendArm(FPV.bowR, impactR, u);
+          fingerMode = u < 0.45 ? 'spread' : 'wrap';
+          // Left aiming arm IMMEDIATELY starts whipping downward out of bottom-left FOV!
+          const lDrop = THREE.MathUtils.smoothstep(elapsedSpike / 0.14, 0, 1);
+          L = blendArm(FPV.bowL, FPV.pullExitL, lDrop);
+          lShY = THREE.MathUtils.lerp(-0.28, 0.16, lDrop);
+          lShZ = THREE.MathUtils.lerp(0.26, -0.24, lDrop);
+          rShY = THREE.MathUtils.lerp(-0.32, 0.28, u);
+          rShZ = THREE.MathUtils.lerp(0.14, 0.26, u);
+        } else if (elapsedSpike < 0.29) {
+          // Stage 2: High-speed downward follow-through keeping downward wrist flexion inertia!
+          fingerMode = 'wrap';
+          const ft = (elapsedSpike - 0.11) / 0.18;
+          if (ft < 0.46) {
+            const s1 = THREE.MathUtils.smoothstep(ft / 0.46, 0, 1);
+            R = blendArm(impactR, midPoseR, s1);
+          } else {
+            const s2 = THREE.MathUtils.smoothstep((ft - 0.46) / 0.54, 0, 1);
+            R = blendArm(midPoseR, exitPoseR, s2);
+          }
+          // Left arm finishes dropping completely off bottom-left FOV!
+          const lDrop = THREE.MathUtils.smoothstep(elapsedSpike / 0.15, 0, 1);
+          L = blendArm(FPV.bowL, FPV.pullExitL, lDrop);
+          lShY = 0.16;
+          lShZ = -0.24;
+          rShY = THREE.MathUtils.lerp(0.28, isCutLeft ? -0.1 : 0.34, ft);
+          rShZ = THREE.MathUtils.lerp(0.26, -0.28, ft);
+        } else if (elapsedSpike < 0.44) {
+          // Stage 3: 0.15s Full-Power Follow-Through Exit Hold (BOTH arms completely below bottom screen edge!)
+          fingerMode = 'wrap';
+          R = exitPoseR.slice();
+          L = FPV.pullExitL.slice();
+          lShY = 0.14;
+          lShZ = -0.24;
+          rShY = isCutLeft ? -0.08 : 0.28;
+          rShZ = -0.28;
+        } else {
+          // Stage 4: Smooth recovery back up into Ready Stance
+          fingerMode = 'idle';
+          const rec = THREE.MathUtils.smoothstep((elapsedSpike - 0.44) / 0.14, 0, 1);
+          R = blendArm(exitPoseR, readyR, rec);
+          L = blendArm(FPV.pullExitL, readyL, rec);
+          lShY = THREE.MathUtils.lerp(0.14, 0, rec);
+          lShZ = THREE.MathUtils.lerp(-0.24, 0, rec);
+          rShY = THREE.MathUtils.lerp(isCutLeft ? -0.08 : 0.28, 0, rec);
+          rShZ = THREE.MathUtils.lerp(-0.28, 0, rec);
+        }
       } else if (isAirborne && this.setAnim <= 0) {
-        // === AIRBORNE CLAVICLE-COUPLED BOW: Left 100% straight upper-left aiming arm + Right deep back-right draw! ===
+        // === AIRBORNE CLAVICLE-COUPLED BOW: Left 100% straight aiming arm + Right backswing (-40° wrist ext + 5 fingers spread!) ===
+        fingerMode = 'spread';
         lShY = -0.28;
         lShZ = 0.26;
         rShY = -0.32;
@@ -480,7 +790,7 @@ export class FirstPersonRig {
       this.swayGroup.rotation.x += bumpLift * 0.1;
       this.swayGroup.rotation.z += this.bumpTilt;
 
-      const lerpRate = this.spikeAnim > 0 ? 30 : 20;
+      const lerpRate = this.spikeTimer > 0 ? 36 : 20;
       const lerp = Math.min(1, dt * lerpRate);
       if (b.lShoulder) {
         b.lShoulder.rotation.y = THREE.MathUtils.lerp(b.lShoulder.rotation.y, lShY, lerp);
@@ -509,6 +819,7 @@ export class FirstPersonRig {
       };
       drive(b.lUpper, b.lLower, b.lHand, L);
       drive(b.rUpper, b.rLower, b.rHand, R);
+      this._driveRightFingers(fingerMode, Math.min(1, dt * 28));
 
       this.vrm.update(dt);
     }
@@ -539,10 +850,18 @@ export class FirstPersonRig {
           this.slashGroup.position.set(0, -0.14 + p * 0.24, -0.60);
           this.slashGroup.rotation.set(-0.35, 0, Math.PI * 0.5);
           this.slashGroup.scale.setScalar(0.62 + p * 0.42);
+        } else if (this.slashMode === 'floater') {
+          // Crisp flat horizontal forward punch shockwave at constant strike height (NO downward whip arc!)
+          this.slashGroup.position.set(0.10, 0.16, -0.58 - p * 0.22);
+          this.slashGroup.rotation.set(0.05, 0, Math.PI * 0.5);
+          this.slashGroup.scale.setScalar(0.45 + p * 0.38);
         } else {
-          // Bold diagonal anime spike crescent slicing straight through center reticle!
-          this.slashGroup.position.set(0.04 + this.wristSnapDir * 0.14, 0.08 - p * 0.26, -0.60);
-          this.slashGroup.rotation.set(0.18, -0.28 + this.wristSnapDir * 0.45, -0.58 - p * 1.18);
+          // Bold anime spike crescent aligned to the exact hitOffset.x follow-through path!
+          const hx = this.spikeHitOffsetX;
+          const cutXShift = hx < -0.2 ? 0.22 : hx > 0.2 ? -0.18 : 0.02;
+          const cutRotZ = hx < -0.2 ? -0.15 : hx > 0.2 ? -0.92 : -0.58;
+          this.slashGroup.position.set(cutXShift + this.wristSnapDir * 0.1, 0.14 - p * 0.34, -0.60);
+          this.slashGroup.rotation.set(0.18, -0.22 + hx * 0.45, cutRotZ - p * 1.18);
           this.slashGroup.scale.setScalar(0.76 + p * 0.54);
         }
       }

@@ -11,6 +11,7 @@
 
 export const FLOW_STATE = {
   TITLE: 'TITLE',
+  STORY_SELECT: 'STORY_SELECT',
   PLAYING: 'PLAYING',
   PAUSED: 'PAUSED',
   MATCH_RESULT: 'MATCH_RESULT',
@@ -25,8 +26,9 @@ export const DIFFICULTY_META = {
 export class GameFlowManager {
   constructor() {
     this.state = FLOW_STATE.TITLE;
-    this.playMode = 'match'; // 'match' | 'practice'
+    this.playMode = 'match'; // 'match' | 'practice' | 'story'
     this.targetScore = 15;
+    this.winByTwo = true;
     this.difficulty = 'normal';
     this.listeners = new Set();
 
@@ -64,6 +66,10 @@ export class GameFlowManager {
 
   toTitle() {
     this._transition(FLOW_STATE.TITLE, {});
+  }
+
+  toStorySelect() {
+    this._transition(FLOW_STATE.STORY_SELECT, {});
   }
 
   toPlaying(playMode = 'match') {
@@ -125,25 +131,34 @@ export class GameFlowManager {
   }
 
   /**
-   * Official 15-Point Win-By-2 Rule with Deuce (14:14 -> overtime until 2-point lead!)
+   * Match score evaluation — supports Official 15-Point Win-By-2 Deuce AND Story Fixed-Target Rules!
    */
   evaluateMatchScore(playerScore, oppScore) {
     const target = this.targetScore;
     const maxScore = Math.max(playerScore, oppScore);
     const diff = Math.abs(playerScore - oppScore);
 
-    const playerWon = playerScore >= target && playerScore - oppScore >= 2;
-    const oppWon = oppScore >= target && oppScore - playerScore >= 2;
-    const winner = playerWon ? 'player' : oppWon ? 'opp' : null;
+    let playerWon;
+    let oppWon;
+    let isDeuce;
+    if (this.winByTwo) {
+      playerWon = playerScore >= target && playerScore - oppScore >= 2;
+      oppWon = oppScore >= target && oppScore - playerScore >= 2;
+      isDeuce = !playerWon && !oppWon && playerScore >= target - 1 && oppScore >= target - 1 && diff < 2;
+    } else {
+      playerWon = playerScore >= target;
+      oppWon = oppScore >= target;
+      isDeuce = false;
+    }
 
-    const isDeuce = !winner && playerScore >= target - 1 && oppScore >= target - 1 && diff < 2;
+    const winner = playerWon ? 'player' : oppWon ? 'opp' : null;
     if (isDeuce) this.stats.wentToDeuce = true;
 
     const isMatchPoint =
       !winner &&
-      ((playerScore >= target - 1 && playerScore > oppScore) ||
-        (oppScore >= target - 1 && oppScore > playerScore));
-    const matchPointTeam = !isMatchPoint ? null : playerScore > oppScore ? 'player' : 'opp';
+      ((playerScore >= target - 1 && (playerScore > oppScore || !this.winByTwo)) ||
+        (oppScore >= target - 1 && (oppScore > playerScore || !this.winByTwo)));
+    const matchPointTeam = !isMatchPoint ? null : playerScore >= oppScore ? 'player' : 'opp';
 
     return {
       winner,

@@ -1,0 +1,331 @@
+import * as THREE from 'three';
+import { COURT } from '../constants.js';
+import { createCelMaterial, addInvertedHullOutline } from '../ToonShader.js';
+import {
+  addStandardCourtLines,
+  buildSharedRippleNet,
+  createBallCart,
+  createCrowdController,
+  createFoldingChair,
+  createSharedScoreboardCanvas,
+} from './VenueCommon.js';
+
+/**
+ * Venue #2: CampusPracticeGym (② 一般校園練習場 — 室內場・新增)
+ * - Classic Taiwanese/Japanese school old gymnasium vibe for after-school varsity/club practice!
+ * - Subtly worn honey-maple hardwood floorboards with scuffed sneaker marks
+ * - High clerestory windows on BOTH left & right walls pouring warm afternoon light inside
+ * - Court-side rolling volleyball carts (球車), folding chairs (折疊椅), wooden bench & scattered students
+ */
+
+function createWornWoodTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#cf8c46';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const plankH = 18;
+  for (let y = 0; y < 512; y += plankH) {
+    for (let x = 0; x < 512; x += 128) {
+      const shade = (Math.random() - 0.5) * 28;
+      const r = Math.min(255, Math.max(0, 210 + shade));
+      const g = Math.min(255, Math.max(0, 146 + shade * 0.8));
+      const b = Math.min(255, Math.max(0, 74 + shade * 0.55));
+      ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
+      const off = ((y / plankH) % 2) * 64;
+      ctx.fillRect((x + off) % 512, y, 128, plankH - 1);
+      ctx.fillStyle = 'rgba(110, 62, 22, 0.25)';
+      ctx.fillRect((x + off) % 512, y, 2, plankH);
+    }
+    ctx.fillStyle = 'rgba(92, 50, 18, 0.30)';
+    ctx.fillRect(0, y + plankH - 1.5, 512, 1.5);
+  }
+  // Subtle worn sneaker scuff arcs & matte wear patches
+  for (let i = 0; i < 48; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,244,224,0.08)' : 'rgba(60,36,16,0.09)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 14 + Math.random() * 24, 3 + Math.random() * 6);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 10);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export class CampusPracticeGym {
+  constructor(scene) {
+    this.id = 'campus_practice_gym';
+    this.displayName = '一般校園練習場';
+    this.scene = scene;
+    this.group = new THREE.Group();
+    scene.add(this.group);
+
+    this.elapsed = 0;
+    this.lightFixturePositions = [];
+
+    this._buildLighting();
+    this._buildSchoolGymShell();
+    this._buildFloor();
+    this.net = buildSharedRippleNet(this.group, { poleColor: 0x475569, padColor: 0x0284c7, tapeColor: 0xffffff });
+    this._buildPracticeProps();
+    this._buildScoreboard();
+    this._buildWatchingStudents();
+  }
+
+  _buildLighting() {
+    this.scene.background = new THREE.Color(0x2d3a4b);
+    this.scene.fog = new THREE.Fog(0x2d3a4b, 38, 82);
+
+    const hemi = new THREE.HemisphereLight(0xfff5db, 0x4b5563, 1.05);
+    this.group.add(hemi);
+
+    const key = new THREE.DirectionalLight(0xffe7ba, 1.95);
+    key.position.set(-14, 13, 6);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.camera.near = 2;
+    key.shadow.camera.far = 48;
+    key.shadow.camera.left = -15;
+    key.shadow.camera.right = 15;
+    key.shadow.camera.top = 16;
+    key.shadow.camera.bottom = -16;
+    key.shadow.bias = -0.0005;
+    this.group.add(key);
+
+    const fill = new THREE.DirectionalLight(0xdbeafe, 0.68);
+    fill.position.set(14, 12, -8);
+    this.group.add(fill);
+
+    // Classic school gym caged fluorescent ceiling fixtures
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xfffef0 });
+    const frameMat = createCelMaterial({ color: 0x334155, bands: 2 });
+    [-8, 0, 8].forEach((z) => {
+      [-4.2, 4.2].forEach((x) => {
+        this.lightFixturePositions.push(new THREE.Vector3(x, 10.6, z));
+        const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.22, 0.62), frameMat);
+        body.position.set(x, 10.75, z);
+        const tube = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.45), lampMat);
+        tube.rotation.x = Math.PI / 2;
+        tube.position.set(x, 10.62, z);
+        this.group.add(body, tube);
+      });
+    });
+  }
+
+  _buildSchoolGymShell() {
+    // Classic Cream Upper Wall + Sage/Wood Lower Wainscoting!
+    const upperWallMat = createCelMaterial({ color: 0xe6dfd3, bands: 2, shadowTint: 0x6b7280, rimStrength: 0.05 });
+    const lowerWallMat = createCelMaterial({ color: 0x8a6d4b, bands: 2, shadowTint: 0x3f2e1f, rimStrength: 0.05 });
+    const trussMat = createCelMaterial({ color: 0x475569, bands: 2 });
+    const roofMat = createCelMaterial({ color: 0x334155, bands: 2 });
+
+    // Perimeter Walls (29m x 38m, cozy school gymnasium proportions)
+    [
+      [0, 5.8, -19, 29, 11.6, 0.5],
+      [0, 5.8, 19, 29, 11.6, 0.5],
+      [-14.5, 5.8, 0, 0.5, 11.6, 38],
+      [14.5, 5.8, 0, 0.5, 11.6, 38],
+    ].forEach(([x, y, z, w, h, d]) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), upperWallMat);
+      m.position.set(x, y, z);
+      this.group.add(m);
+    });
+    // Wood protective wainscoting panels along lower 2.4m of walls
+    [
+      [0, 1.2, -18.7, 28.5, 2.4, 0.12],
+      [0, 1.2, 18.7, 28.5, 2.4, 0.12],
+      [-14.2, 1.2, 0, 0.12, 2.4, 37.5],
+      [14.2, 1.2, 0, 0.12, 2.4, 37.5],
+    ].forEach(([x, y, z, w, h, d]) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lowerWallMat);
+      m.position.set(x, y, z);
+      this.group.add(m);
+    });
+
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(30, 39), roofMat);
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.y = 11.4;
+    this.group.add(ceiling);
+
+    // Steel ceiling cross beams
+    for (let z = -14; z <= 14; z += 7) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(28.5, 0.32, 0.26), trussMat);
+      beam.position.set(0, 11.0, z);
+      this.group.add(beam);
+    }
+
+    // High Sunlit Windows on BOTH Left & Right Walls + Soft Afternoon Sunlight Shafts!
+    const winMat = new THREE.MeshBasicMaterial({ color: 0xfff4d2 });
+    const mullionMat = createCelMaterial({ color: 0x334155, bands: 2 });
+    const rayMat = new THREE.MeshBasicMaterial({
+      color: 0xffe9b5,
+      transparent: true,
+      opacity: 0.08,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    [-1, 1].forEach((side) => {
+      [-12, -6, 0, 6, 12].forEach((z) => {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.3, 4.2), winMat);
+        win.position.set(side * 14.18, 7.6, z);
+        const sill = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 4.4), mullionMat);
+        sill.position.set(side * 14.1, 6.4, z);
+        const midBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.35, 0.1), mullionMat);
+        midBar.position.set(side * 14.1, 7.6, z);
+        this.group.add(win, sill, midBar);
+
+        // Soft angled sunlight rays from left windows
+        if (side < 0) {
+          const ray = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 16), rayMat);
+          ray.position.set(-8.5, 4.1, z + 0.6);
+          ray.rotation.y = Math.PI / 2;
+          ray.rotation.x = -0.78;
+          this.group.add(ray);
+        }
+      });
+    });
+
+    // School gym stage curtain platform at far end (classic Taiwanese/Japanese school gym!)
+    const stageMat = createCelMaterial({ color: 0x7c4a26, bands: 2 });
+    const curtainMat = createCelMaterial({ color: 0x7f1d1d, bands: 2, shadowTint: 0x3b0d0d });
+    const stage = new THREE.Mesh(new THREE.BoxGeometry(16, 1.1, 3.2), stageMat);
+    stage.position.set(0, 0.55, -17.3);
+    const curtain = new THREE.Mesh(new THREE.BoxGeometry(14.5, 4.6, 0.3), curtainMat);
+    curtain.position.set(0, 3.4, -18.3);
+    this.group.add(stage, curtain);
+  }
+
+  _buildFloor() {
+    const woodTex = createWornWoodTexture();
+    const fullFloorMat = createCelMaterial({
+      map: woodTex,
+      bands: 3,
+      shadowTint: 0x5c4230,
+      highlightBoost: 1.1,
+      rimStrength: 0.0,
+      specStrength: 0.16,
+      specThreshold: 0.92,
+    });
+    const fullFloor = new THREE.Mesh(new THREE.PlaneGeometry(29, 38), fullFloorMat);
+    fullFloor.rotation.x = -Math.PI / 2;
+    fullFloor.position.y = -0.015;
+    fullFloor.receiveShadow = true;
+    this.group.add(fullFloor);
+
+    // Painted court boundary + faint multi-sport school gym accent lines
+    addStandardCourtLines(this.group, 0xffffff, 0.072, 0.006);
+    // Faint faded green badminton/basketball school gym paint hints outside sidelines
+    const faintMat = new THREE.MeshBasicMaterial({ color: 0x15803d, transparent: true, opacity: 0.25 });
+    [-6.2, 6.2].forEach((x) => {
+      const l = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 22), faintMat);
+      l.rotation.x = -Math.PI / 2;
+      l.position.set(x, 0.004, 0);
+      this.group.add(l);
+    });
+  }
+
+  _buildPracticeProps() {
+    // Rolling Volleyball Carts (球車) stacked with balls along the sideline & baseline corners!
+    createBallCart(this.group, -7.8, 3.2, 0.2);
+    createBallCart(this.group, 7.6, -5.8, -0.35);
+    createBallCart(this.group, -9.2, -11.4, 0.5);
+
+    // Folding Chairs (折疊椅) lined along the walls & bench area!
+    [1.8, 2.55, 3.3, 4.05, 4.8].forEach((z) => {
+      createFoldingChair(this.group, 8.8, z, -Math.PI / 2, 0x1e3a5f);
+    });
+    [-3.2, -2.4, -1.6].forEach((z) => {
+      createFoldingChair(this.group, -11.5, z, Math.PI / 2, 0x334155);
+    });
+
+    // Simple Wooden Practice Bench + Stacked Gym Mats against the wall
+    const benchWood = createCelMaterial({ color: 0xb45309, bands: 2 });
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.45, 3.6), benchWood);
+    bench.position.set(8.6, 0.225, -2.5);
+    this.group.add(bench);
+
+    const matBlue = createCelMaterial({ color: 0x0369a1, bands: 2 });
+    const gymMat = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.9, 2.8), matBlue);
+    gymMat.position.set(-13.8, 0.95, 7.5);
+    gymMat.rotation.z = -0.14;
+    this.group.add(gymMat);
+  }
+
+  _buildScoreboard() {
+    this.sb = createSharedScoreboardCanvas();
+    const frameMat = createCelMaterial({ color: 0x1e293b, bands: 2 });
+    const board = new THREE.Group();
+    board.position.set(0, 7.4, -18.5);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.85, 0.22), frameMat);
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(5.3, 1.58), new THREE.MeshBasicMaterial({ map: this.sb.tex }));
+    screen.position.z = 0.12;
+    board.add(frame, screen);
+    this.group.add(board);
+
+    this.updateScoreboard3D(0, 0, 'PRACTICE GYM', 0, 0);
+  }
+
+  _buildWatchingStudents() {
+    // Club teammates & classmates watching practice: dense seated front row along court sidelines + standing rows behind!
+    this.crowd = createCrowdController(this.group, [0xf97316, 0x1e293b, 0xf8fafc, 0x0284c7, 0x475569, 0xfacc15], 0xffe4a8);
+    [-1, 1].forEach((side) => {
+      this.crowd.spawnOrganicGallery({
+        axis: 'z',
+        range: [-9.0, 9.0],
+        frontCoord: side * 8.2,
+        outwardSign: side,
+        faceYaw: side === -1 ? Math.PI / 2 : -Math.PI / 2,
+        baseY: 0,
+        rows: 3,
+        rowSpacing: 1.02,
+        rowDensities: [0.78, 0.50, 0.26],
+        rowBaseSteps: [1.0, 1.25, 1.58],
+        stickProb: 0.12,
+        rowPostures: ['seated', 'standing', 'standing'],
+      });
+    });
+    // Far stage edge students sitting/standing overlooking the court
+    this.crowd.spawnOrganicGallery({
+      axis: 'x',
+      range: [-7.0, 7.0],
+      frontCoord: -16.6,
+      outwardSign: -1,
+      faceYaw: 0,
+      baseY: 1.1,
+      rows: 2,
+      rowSpacing: 0.95,
+      rowDensities: [0.68, 0.36],
+      rowBaseSteps: [1.15, 1.48],
+      stickProb: 0.14,
+      rowPostures: ['seated', 'standing'],
+    });
+  }
+
+  updateScoreboard3D(pScore, oScore, label = 'PRACTICE GYM', pSets = 0, oSets = 0) {
+    this.sb.draw(pScore, oScore, label, pSets, oSets, '#fbbf24');
+  }
+
+  triggerNetWobble(impactPos = null) {
+    this.net.trigger(impactPos);
+  }
+
+  triggerCrowdCheer(intensity = 1.0, triggerWave = false) {
+    this.crowd.triggerCheer(intensity, triggerWave);
+  }
+
+  update(dt) {
+    this.elapsed += dt;
+    this.net.update(dt);
+    this.crowd.update(dt, this.elapsed);
+  }
+
+  dispose() {
+    this.scene.remove(this.group);
+  }
+}

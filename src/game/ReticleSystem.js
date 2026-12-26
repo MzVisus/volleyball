@@ -81,6 +81,12 @@ export class ReticleSystem {
     this.receiveArcAngle = 0;
   }
 
+  setTimingWindowScale(scale = 1.0) {
+    const s = Math.max(0.65, Math.min(2.0, scale));
+    this.perfectWindow = TIMING.PERFECT_TOLERANCE * s;
+    this.goodWindow = TIMING.GOOD_TOLERANCE * Math.min(1.5, s);
+  }
+
   flashWrist(text) {
     this.wristIndicator.textContent = text;
     this.wristIndicator.classList.remove('hidden');
