@@ -181,6 +181,7 @@ export class BallPhysics {
     this.lastTouchRole = null;
     this.shotType = 'normal'; // 'normal' | 'float' | 'spike' | 'tip'
     this.isFloater = false;
+    this.lastLateralSway = 0;
     this.isFloat = false;
     this.floatPhase = 0;
     this.floatPhaseA = 0;
@@ -697,6 +698,7 @@ export class BallPhysics {
     this.shotType = shotType;
     this.isFloater = shotType === 'float';
     this.isFloat = this.isFloater;
+    this.lastLateralSway = this.isFloater ? 0.45 : 0;
     this.floatPhase = Math.random() * Math.PI * 2;
     this.floatPhaseA = Math.random() * Math.PI * 2;
     this.floatPhaseB = Math.random() * Math.PI * 2;
@@ -1037,6 +1039,7 @@ export class BallPhysics {
           Math.sin(t * 9.22 + this.floatPhaseB) * 0.56 +
           Math.sin(t * 15.49 + this.floatPhaseA * 1.618) * 0.26;
         const lateralAccel = vortexLat * (6.2 + speedScale * 4.2) * swayMult;
+        this.lastLateralSway = Math.max(this.lastLateralSway * 0.96, Math.min(1.0, Math.abs(vortexLat) / 1.35));
         this.vel.x += rx * lateralAccel * subDt;
         this.vel.z += rz * lateralAccel * subDt;
 

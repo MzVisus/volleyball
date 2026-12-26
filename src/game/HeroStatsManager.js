@@ -84,6 +84,10 @@ export function computeSingleStatValues(statKey, level) {
     // Over-net free-ball overpass probability on sloppy low-defense receives!
     const overpassProb = lv <= 5 ? Math.pow((6 - lv) / 5, 1.55) * 0.26 : Math.max(0.005, 0.03 * (1 - (lv - 5) / 10));
 
+    // Receive impact stamina mitigation: 0% (Lv.1) -> -30% (Lv.15)!
+    const receiveStaminaSavePct = c * 30.0;
+    const receiveStaminaMult = 1.0 - c * 0.30;
+
     return {
       level: lv,
       curve: c,
@@ -96,6 +100,8 @@ export function computeSingleStatValues(statKey, level) {
       errorRateDelta,
       displayErrorPct,
       overpassProb,
+      receiveStaminaSavePct,
+      receiveStaminaMult,
     };
   }
 
@@ -125,6 +131,67 @@ export function computeSingleStatValues(statKey, level) {
     maxStamina,
     costReductionPct,
     staminaCostMult,
+  };
+}
+
+/**
+ * Dynamic Receive Stamina Cost Formula (Bump / Overhand Receive / Overhand Set):
+ * - Spike / Jump Serve (isSpike || isServe, !isFloater): highest drain — base 5 pts, nonlinearly ramps
+ *   from 6.0 pts (15 m/s) up to 14.0 pts (26 m/s)!
+ * - Floater (isFloater): independent medium-high formula — base 4 pts + lateral sway footwork correction
+ *   -> steady 5.0 ~ 7.0 pts!
+ * - Free Ball / Soft Touch (< 15 m/s normal): light 2.0 ~ 3.0 pts!
+ * - Perfect Timing Mitigation: -40% (0.60x) shock absorption!
+ * - Defense Stat Mitigation: up to -30% (0.70x at Lv.15)!
+ */
+export function computeReceiveStaminaCost({
+  ballSpeed = 10,
+  isSpike = false,
+  isServe = false,
+  isFloater = false,
+  floaterLateralMag = 0.5,
+  isPerfectTiming = false,
+  defenseLevel = DEFAULT_STAT_LEVEL,
+} = {}) {
+  const spd = Math.max(0, Number.isFinite(ballSpeed) ? ballSpeed : 10);
+  let category = 'free_ball';
+  let rawCost = 2.0;
+
+  if (isFloater) {
+    // Independent Floater formula: Base 4 + lateral sway / abrupt brake correction -> 5.0 ~ 7.0 pts!
+    category = 'floater';
+    const swayTerm = Math.max(0, Math.min(1, floaterLateralMag)) * 1.45;
+    const speedNudge = Math.max(0, Math.min(1, (spd - 10.0) / 8.0)) * 0.55;
+    rawCost = Math.min(7.0, Math.max(5.0, 4.0 + 1.0 + swayTerm + speedNudge));
+  } else if (isSpike || isServe || spd >= 15.0) {
+    // Spike & Jump Serve: Base 5 -> 6.0 pts at 15 m/s, nonlinearly scaling up to 14.0 pts at 26 m/s!
+    category = isServe ? 'serve' : 'spike';
+    if (spd <= 15.0) {
+      const lowT = Math.max(0, Math.min(1, (spd - 12.0) / 3.0));
+      rawCost = 5.0 + lowT * 1.0;
+    } else {
+      const highT = Math.max(0, Math.min(1, (spd - 15.0) / 11.0));
+      rawCost = 6.0 + Math.pow(highT, 1.32) * 8.0;
+    }
+  } else {
+    // Free Ball / Soft Touch (< 15 m/s): 2.0 ~ 3.0 pts!
+    category = 'free_ball';
+    const softT = Math.max(0, Math.min(1, (spd - 6.0) / 9.0));
+    rawCost = 2.0 + softT * 1.0;
+  }
+
+  const timingMult = isPerfectTiming ? 0.60 : 1.0; // Perfect Timing absorbs 40% impact!
+  const defVals = computeSingleStatValues('defense', defenseLevel);
+  const defenseMult = defVals.receiveStaminaMult;   // Up to -30% at Defense Lv.15!
+  const finalCost = rawCost * timingMult * defenseMult;
+
+  return {
+    category,
+    rawCost,
+    timingMult,
+    defenseMult,
+    finalCost,
+    isHeavyImpact: finalCost > 8.0,
   };
 }
 

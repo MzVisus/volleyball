@@ -20,7 +20,7 @@ import { GameFlowManager, FLOW_STATE } from './GameFlowManager.js';
 import { drawHeroPortrait, drawAnimeCutIn, EXPRESSION_META } from './AnimePortraitRenderer.js';
 import { StoryDialogueUI } from './StoryDialogueUI.js';
 import { StoryProgressStore, getStageById, getNextStageId, STORY_TITLES } from './StoryData.js';
-import { HeroStatsManager, getStoryAIStatTier } from './HeroStatsManager.js';
+import { HeroStatsManager, getStoryAIStatTier, computeReceiveStaminaCost } from './HeroStatsManager.js';
 import { RetinalGlareOverlay } from './RetinalGlareOverlay.js';
 
 export class VolleyballGame {
@@ -230,6 +230,7 @@ export class VolleyballGame {
       tactic5: document.getElementById('tactic-5'),
       pillStance: document.getElementById('pill-stance'),
       pillAction: document.getElementById('pill-action'),
+      staminaBar: document.querySelector('.stamina-bar'),
       staminaFill: document.getElementById('stamina-fill'),
       staminaPct: document.getElementById('stamina-pct'),
       blockPrompt: document.getElementById('block-prompt'),
@@ -3004,11 +3005,10 @@ export class VolleyballGame {
       return;
     }
 
-    // Trigger forehead-triangle Overhand Set pose & deduct -2 touch stamina!
+    // Trigger forehead-triangle Overhand Set pose & deduct dynamic receive/set stamina!
     this.rig.triggerSet();
-    this.player.consumeStamina(PLAYER.TOUCH_STAMINA_COST);
-
     const timing = this.reticle.evaluateTiming(false);
+    const setStamina = this._applyDynamicReceiveStamina(timing.grade === 'perfect', this.ball.vel.length());
     const fatigue = this.player.getFatigueMetrics();
     const setTarget = this.ai.getAllyAttackerSetTarget();
 
@@ -3162,14 +3162,14 @@ export class VolleyballGame {
 
     const timing = this.reticle.evaluateTiming(this.player.isCrouching);
     const fatigue = this.player.getFatigueMetrics();
-    // Deduct Receive / Set touch stamina (-2); Dive already paid -18 on launch!
-    if (kind !== 'dive') {
-      this.player.consumeStamina(PLAYER.TOUCH_STAMINA_COST);
-    }
-
     const incomingType = this.ball.shotType; // 'float' | 'spike' | 'normal' | 'tip'
     const incomingVel = this.ball.vel.clone();
     const incomingSpeed = incomingVel.length();
+    // Dynamic ball-speed & shot-type receive stamina (Dive already paid -18 on launch!)
+    let receiveStaminaResult = null;
+    if (kind !== 'dive') {
+      receiveStaminaResult = this._applyDynamicReceiveStamina(timing.grade === 'perfect', incomingSpeed);
+    }
     const speedFactor = THREE.MathUtils.clamp((incomingSpeed - 6.8) / 9.5, 0.18, 1.85);
     const speedTier = incomingSpeed > 13.4 ? 'high' : incomingSpeed > 10.2 ? 'mid' : 'low';
     const zone = this.reticle.receiveZone; // 'center' | 'left' | 'right' | 'miss'
@@ -3322,14 +3322,21 @@ export class VolleyballGame {
         ? '甜蜜點到位'
         : '側邊接起';
 
+    const staminaTag =
+      receiveStaminaResult && receiveStaminaResult.deducted > 8.0
+        ? `（重球 -${receiveStaminaResult.deducted.toFixed(1)} 體力）`
+        : receiveStaminaResult && timing.grade === 'perfect' && receiveStaminaResult.rawCost >= 5.0
+        ? `（完美卸力 -40%）`
+        : '';
+
     const detail =
-      kind === 'dive'
+      (kind === 'dive'
         ? '扣體力・起身中'
         : kind === 'overhand' && incomingType === 'float'
         ? '完美抗飄球'
         : nextTouchCount >= 3
         ? '墊過網'
-        : '到位給舉球';
+        : '到位給舉球') + staminaTag;
 
     this.audio.playHit(
       kind === 'overhand' ? 'set' : 'receive',
@@ -3363,6 +3370,57 @@ export class VolleyballGame {
       this.playerScore++;
       this._updateScoreUI();
     }
+  }
+
+  /**
+   * Computes and deducts dynamic receive stamina based on incoming Ball Speed & Shot Type
+   * (Spike/Serve 6~14 pts | Floater 5~7 pts | Free Ball 2~3 pts), applying Perfect Timing (-40%)
+   * and Defense Stat (up to -30% at Lv.15) mitigation.
+   * When actual deducted stamina > 8 pts, triggers orange-red stamina bar wave flash, arm vibration & gasp SFX!
+   */
+  _applyDynamicReceiveStamina(isPerfectTiming, incomingSpeed) {
+    const defStat = this.getActiveHeroStats().defense;
+    const isFloater = Boolean(this.ball.isFloater || this.ball.shotType === 'float');
+    const isServe = this.ball.lastTouchRole === 'serve';
+    const isSpike = this.ball.shotType === 'spike' || this.ball.lastTouchRole === 'spike';
+
+    const calc = computeReceiveStaminaCost({
+      ballSpeed: incomingSpeed,
+      isSpike,
+      isServe,
+      isFloater,
+      floaterLateralMag: this.ball.lastLateralSway || 0.5,
+      isPerfectTiming,
+      defenseLevel: defStat.level,
+    });
+
+    const deducted = this.player.consumeStamina(calc.finalCost, { skipStaminaCostMult: true });
+
+    if (deducted > 8.0) {
+      this._triggerHeavyStaminaImpactFeedback(deducted);
+    }
+
+    return { ...calc, deducted };
+  }
+
+  _triggerHeavyStaminaImpactFeedback(deducted) {
+    // 1. Orange-red shockwave flash on the bottom-left Stamina Bar & Portrait Box!
+    const els = [this.hud.staminaBar, this.hud.staminaFill, this.hud.portraitBox].filter(Boolean);
+    els.forEach((el) => {
+      el.classList.remove('stamina-heavy-hit');
+      void el.offsetWidth;
+      el.classList.add('stamina-heavy-hit');
+    });
+    if (this._heavyStaminaTimer) clearTimeout(this._heavyStaminaTimer);
+    this._heavyStaminaTimer = setTimeout(() => {
+      els.forEach((el) => el.classList.remove('stamina-heavy-hit'));
+    }, 580);
+
+    // 2. Crisp forearm shudder vibration + subtle gasp sound ("這一球很重！")
+    const intensity = THREE.MathUtils.clamp((deducted - 8.0) / 6.0, 0.25, 1.0);
+    this.rig.triggerRecoilJolt(0.65 + intensity * 0.55);
+    this.player.triggerShake(0.035 + intensity * 0.032, 0.16, 0.02 + intensity * 0.02);
+    this.audio.playBreathingGasp(0.55 + intensity * 0.4);
   }
 
   _triggerBodyHitShank(label = '打中身體') {

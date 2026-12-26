@@ -1081,8 +1081,8 @@ function formatCurrentStatReadout(key, eff, compact = false) {
     const s = eff.defense;
     const winSign = s.receiveWindowBonusPct >= 0 ? '+' : '';
     return compact
-      ? `失誤率 <b>~${s.displayErrorPct.toFixed(0)}%</b> ｜ 容錯 <b>${winSign}${s.receiveWindowBonusPct.toFixed(0)}%</b>`
-      : `重扣失誤率 <b>~${s.displayErrorPct.toFixed(0)}%</b> ｜ 光圈容錯 <b>${winSign}${s.receiveWindowBonusPct.toFixed(0)}%</b> ｜ 移速 <b>+${s.moveBonusPct.toFixed(1)}%</b>`;
+      ? `失誤 <b>~${s.displayErrorPct.toFixed(0)}%</b> ｜ 容錯 <b>${winSign}${s.receiveWindowBonusPct.toFixed(0)}%</b> ｜ 卸力 <b>-${s.receiveStaminaSavePct.toFixed(0)}%</b>`
+      : `重扣失誤率 <b>~${s.displayErrorPct.toFixed(0)}%</b> ｜ 光圈容錯 <b>${winSign}${s.receiveWindowBonusPct.toFixed(0)}%</b> ｜ 接扣減耗 <b>-${s.receiveStaminaSavePct.toFixed(0)}%</b>`;
   }
   if (key === 'jump') {
     const s = eff.jump;

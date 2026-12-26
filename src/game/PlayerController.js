@@ -425,9 +425,12 @@ export class PlayerController {
     }
   }
 
-  consumeStamina(amount) {
-    if (!amount || amount <= 0) return;
-    this.stamina = Math.max(0, this.stamina - amount * this.statStaminaCostMult);
+  consumeStamina(amount, options = null) {
+    if (!amount || amount <= 0) return 0;
+    const mult = options?.skipStaminaCostMult ? 1.0 : this.statStaminaCostMult;
+    const deducted = amount * mult;
+    this.stamina = Math.max(0, this.stamina - deducted);
+    return deducted;
   }
 
   recoverStamina(amount) {
