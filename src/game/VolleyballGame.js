@@ -161,6 +161,7 @@ export class VolleyballGame {
       lastY: 0,
     };
     this.studioDemo = null; // { type: 'attack'|'defense'|'jump'|'stamina', t, duration, level, peakJumpH, swung, landed, prevExpr }
+    this.menuReturnState = FLOW_STATE.TITLE;
     this._bindShowcaseOrbitControls();
 
     this.mvpCameraState = {
@@ -363,7 +364,7 @@ export class VolleyballGame {
       target instanceof Element &&
       Boolean(
         target.closest(
-          '.anime-side-panel, .studio-panel, .studio-topbar, .venue-panel, .venue-topbar, .free-match-card, .main-menu-stack, .main-menu-footer, #pause-overlay, #result-overlay, #story-select-overlay, #story-dialogue-overlay, #story-epilogue-overlay, #upgrade-modal-overlay, #vrm-error-banner, button, input, select, label'
+          '.anime-side-panel, .studio-panel, .studio-topbar, .venue-panel, .venue-topbar, .free-match-card, .story-hub-card, .story-chapter-shell, .main-menu-stack, .main-menu-footer, #pause-overlay, #result-overlay, #story-select-overlay, #story-dialogue-overlay, #story-epilogue-overlay, #upgrade-modal-overlay, #vrm-error-banner, button, input, select, label'
         )
       );
 
@@ -1435,6 +1436,11 @@ export class VolleyballGame {
   openFreeMatch() {
     this._resetStoryRuntime();
     this.studioDemo = null;
+    if (this.studioVfx) {
+      this.studioVfx.spotlight.intensity = 0;
+      this.studioVfx.slashArc.visible = false;
+      this.studioVfx.auraGroup.visible = false;
+    }
     this.paused = false;
     this.mode = 'menu';
     this.phase = 'IDLE';
@@ -1451,7 +1457,51 @@ export class VolleyballGame {
     this.flow.toFreeMatch();
   }
 
-  openCharacterStudio() {
+  openStoryHub() {
+    this._resetStoryRuntime();
+    this.studioDemo = null;
+    if (this.studioVfx) {
+      this.studioVfx.spotlight.intensity = 0;
+      this.studioVfx.slashArc.visible = false;
+      this.studioVfx.auraGroup.visible = false;
+    }
+    this.paused = false;
+    this.mode = 'menu';
+    this.phase = 'IDLE';
+    this.player.isGameActive = false;
+    this.player.unlockPointer();
+    this.mvpCameraState.active = false;
+    this.hud.root.classList.add('hidden');
+    this.rig.root.visible = false;
+    this.ball.mesh.visible = false;
+    this.ball.shadowMesh.visible = false;
+    this.ai?.setAllHidden?.();
+    this.heroShowcase.root.visible = true;
+    this.showcaseBall.visible = true;
+    this.flow.toStoryHub();
+  }
+
+  openStoryChapters() {
+    this._resetStoryRuntime();
+    this.studioDemo = null;
+    this.paused = false;
+    this.mode = 'menu';
+    this.phase = 'IDLE';
+    this.player.isGameActive = false;
+    this.player.unlockPointer();
+    this.mvpCameraState.active = false;
+    this.hud.root.classList.add('hidden');
+    this.rig.root.visible = false;
+    this.ball.mesh.visible = false;
+    this.ball.shadowMesh.visible = false;
+    this.ai?.setAllHidden?.();
+    this.heroShowcase.root.visible = true;
+    this.showcaseBall.visible = true;
+    this.flow.toStoryChapters();
+  }
+
+  openCharacterStudio(returnState = FLOW_STATE.FREE_MATCH) {
+    this.menuReturnState = returnState || FLOW_STATE.TITLE;
     this._resetStoryRuntime();
     this.studioDemo = null;
     this.paused = false;
@@ -1476,7 +1526,8 @@ export class VolleyballGame {
     this.flow.toCharacterStudio();
   }
 
-  openVenueShowcase() {
+  openVenueShowcase(returnState = FLOW_STATE.FREE_MATCH) {
+    this.menuReturnState = returnState || FLOW_STATE.FREE_MATCH;
     this._resetStoryRuntime();
     this.studioDemo = null;
     this.paused = false;
@@ -1500,9 +1551,19 @@ export class VolleyballGame {
     this.flow.toVenueShowcase();
   }
 
+  returnFromSubScreen() {
+    if (this.menuReturnState === FLOW_STATE.FREE_MATCH) {
+      this.openFreeMatch();
+    } else if (this.menuReturnState === FLOW_STATE.STORY_HUB) {
+      this.openStoryHub();
+    } else {
+      this.returnToTitle();
+    }
+  }
+
   confirmVenueFromShowcase() {
     this._savedFreeplayVenue = this.court.venueId;
-    this.returnToTitle();
+    this.returnFromSubScreen();
   }
 
   triggerStudioStatDemo(statKey, levelOverride = null) {

@@ -326,7 +326,7 @@
     </div>
   </div>
 
-  <!-- ==================== 1. CLEAN MAIN MENU OVERLAY (4 PRIMARY BUTTONS + OPEN STADIUM HERO) ==================== -->
+  <!-- ==================== 1. CLEAN MAIN MENU OVERLAY (ONLY 2 MODES: STORY MODE & FREE MATCH!) ==================== -->
   <div id="title-screen">
     <!-- Top Anime Speed Header -->
     <header class="anime-title-header">
@@ -336,51 +336,32 @@
       <div class="title-speed-bar"></div>
     </header>
 
-    <!-- Clean 4-Button Main Menu (Left-Anchored so Open Center-Right 3D Hero & Stadium Shine!) -->
+    <!-- Ultra-Clean 2-Mode Main Menu (Left-Anchored so Open Center-Right 3D Hero & Stadium Shine!) -->
     <div class="main-menu-body">
-      <nav class="main-menu-stack" aria-label="主選單">
-        <button type="button" id="btn-story-mode" class="menu-hero-btn is-story">
+      <nav class="main-menu-stack is-two-mode" aria-label="主選單">
+        <button type="button" id="btn-story-mode" class="menu-hero-btn is-story is-tall">
           <span class="mhb-index">01</span>
           <span class="mhb-text">
-            <strong>📖 劇情模式 <small>STORY MODE</small></strong>
-            <em>第一章：排球猴的一生（1.1 ~ 1.11・1.0★→3.5★）</em>
+            <strong>
+              📖 劇情模式 <small>STORY MODE</small>
+              <span id="title-upgrade-pts-badge" class="upgrade-pts-badge hidden">+0</span>
+            </strong>
+            <em>進入調整角色（能力配點）與劇情章節選擇</em>
           </span>
           <span class="mhb-arrow">▶</span>
         </button>
 
-        <button type="button" id="btn-open-free-match" class="menu-hero-btn is-match">
+        <button type="button" id="btn-open-free-match" class="menu-hero-btn is-match is-tall">
           <span class="mhb-index">02</span>
           <span class="mhb-text">
             <strong>🏐 自由對戰 <small>FREE MATCH</small></strong>
-            <em>選擇已解鎖星級難度與球場開打 15 分制</em>
+            <em>選擇星級難度、調整角色與場地立即開打</em>
           </span>
           <span class="mhb-arrow">▶</span>
         </button>
 
-        <button type="button" id="btn-open-char-studio" class="menu-hero-btn is-studio">
-          <span class="mhb-index">03</span>
-          <span class="mhb-text">
-            <strong>
-              🎨 調整角色 <small>CHARACTER STUDIO</small>
-              <span id="title-upgrade-pts-badge" class="upgrade-pts-badge hidden">+0</span>
-            </strong>
-            <em>360° 角色展示間・外觀造型＆能力配點 Lv.15</em>
-          </span>
-          <span class="mhb-arrow">▶</span>
-        </button>
-
-        <button type="button" id="btn-open-venue-showcase" class="menu-hero-btn is-venue">
-          <span class="mhb-index">04</span>
-          <span class="mhb-text">
-            <strong>🏟️ 場地一覽 <small>VENUE SHOWCASE</small></strong>
-            <em>360° 環繞欣賞室內／半室內／室外球場與天氣</em>
-          </span>
-          <span class="mhb-arrow">▶</span>
-        </button>
-
-        <div class="main-menu-utils">
-          <button type="button" id="btn-play-practice" class="menu-util-btn">🏐 自由訓練場</button>
-          <button type="button" id="btn-toggle-guide" class="menu-util-btn">📖 操作指南</button>
+        <div class="main-menu-utils is-single">
+          <button type="button" id="btn-toggle-guide" class="menu-util-btn">📖 操作按鍵指南</button>
         </div>
 
         <!-- Collapsible Compact Controls Guide -->
@@ -402,19 +383,19 @@
     </div>
   </div>
 
-  <!-- ==================== 1B. FREE MATCH SETUP OVERLAY (STORY-GATED 1.0★~6.0★) ==================== -->
-  <div id="free-match-overlay" class="hidden" aria-label="自由對戰設定">
+  <!-- ==================== 1B. FREE MATCH HUB (3 BUTTONS: 調整角色 / 調整場地 / 開始遊戲) ==================== -->
+  <div id="free-match-overlay" class="hidden" aria-label="自由對戰">
     <div class="studio-topbar">
       <div class="studio-title-group">
         <span class="studio-kicker">FREE MATCH • 3V3 15-POINT DEUCE</span>
-        <h2 class="studio-heading">🏐 自由對戰設定</h2>
+        <h2 class="studio-heading">🏐 自由對戰</h2>
       </div>
       <button type="button" id="btn-free-match-back" class="btn-back-main">← 返回主選單</button>
     </div>
 
     <div class="free-match-layout">
       <aside class="anime-side-panel free-match-card">
-        <div class="panel-heading"><span>01</span> 對手星級 &amp; 開賽設定</div>
+        <div class="panel-heading"><span>01</span> 賽事設定 &amp; 準備出賽</div>
 
         <div class="custom-section">
           <div class="custom-label">
@@ -425,17 +406,6 @@
           <div class="diff-tier-detail" id="diff-tier-detail">1.0★ 野場入門：保底 Lv.1 ＋ 隨機 2 點</div>
         </div>
 
-        <div class="custom-section fm-venue-box">
-          <div class="custom-label">
-            比賽場地 <span id="fm-venue-cat-tag">🏠 室內場</span>
-          </div>
-          <div class="fm-venue-select-row">
-            <select id="fm-venue-quick-select" aria-label="快速切換場地"></select>
-            <button type="button" id="btn-fm-goto-venue" class="btn-reroll" title="前往 360° 場地一覽預覽與調整天氣">🏟️ 360°預覽</button>
-          </div>
-          <div id="fm-venue-summary" class="fm-venue-summary">🏆 全國大賽體育館・無窗零眩光</div>
-        </div>
-
         <div class="custom-section team-row-compact">
           <label for="opt-team-mode">隊伍組成</label>
           <select id="opt-team-mode">
@@ -443,17 +413,128 @@
             <option value="male">男子排球</option>
             <option value="female">女子排球</option>
           </select>
-          <button type="button" id="btn-reroll-team" class="btn-reroll" title="重新隨機隊友外觀與背號">🎲 隨機隊友</button>
         </div>
 
-        <div class="start-cta-stack">
-          <button type="button" id="btn-play-match" class="btn-anime-start">
-            <span class="cta-main">START MATCH</span>
-            <span class="cta-sub">開始 3v3 正式比賽（15分制・14:14 Deuce）</span>
+        <div id="fm-venue-summary" class="fm-venue-summary">目前場地：🏆 全國大賽體育館・無窗零眩光</div>
+
+        <!-- EXACTLY 3 PRIMARY ACTION BUTTONS FOR FREE MATCH -->
+        <div class="hub-action-stack">
+          <button type="button" id="btn-fm-char-studio" class="hub-action-btn is-studio">
+            <span class="hab-icon">🎨</span>
+            <span class="hab-text">
+              <b>調整角色 <span id="fm-char-pts-badge" class="upgrade-pts-badge hidden">+0</span></b>
+              <small>360° 角色展示間・外觀造型＆能力配點 Lv.15</small>
+            </span>
+            <span class="hab-arrow">▶</span>
           </button>
-          <button type="button" id="btn-fm-practice" class="btn-anime-sec">🏐 進入自由訓練場</button>
+
+          <button type="button" id="btn-fm-venue-showcase" class="hub-action-btn is-venue">
+            <span class="hab-icon">🏟️</span>
+            <span class="hab-text">
+              <b>調整場地</b>
+              <small id="fm-venue-btn-sub">360° 環繞預覽全系列球場與天氣光影</small>
+            </span>
+            <span class="hab-arrow">▶</span>
+          </button>
+
+          <button type="button" id="btn-play-match" class="btn-anime-start">
+            <span class="cta-main">🔥 開始遊戲</span>
+            <span class="cta-sub">START MATCH（3v3・15分制・14:14 Deuce）</span>
+          </button>
         </div>
       </aside>
+    </div>
+  </div>
+
+  <!-- ==================== 1B-2. STORY MODE HUB (2 BUTTONS: 調整角色 / 劇情章節) ==================== -->
+  <div id="story-hub-overlay" class="hidden" aria-label="劇情模式">
+    <div class="studio-topbar">
+      <div class="studio-title-group">
+        <span class="studio-kicker">STORY MODE • CAREER CAMPAIGN</span>
+        <h2 class="studio-heading">📖 劇情模式</h2>
+      </div>
+      <button type="button" id="btn-story-hub-back" class="btn-back-main">← 返回主選單</button>
+    </div>
+
+    <div class="free-match-layout">
+      <aside class="anime-side-panel story-hub-card">
+        <div class="panel-heading"><span>01</span> 劇情模式選單</div>
+
+        <div class="story-hub-status-row">
+          <span class="story-progress-pill" id="story-hub-progress-pill">第一章進度：0 / 11</span>
+          <span class="story-title-chip hidden" id="story-hub-title-chip">🏆 永遠的猴哥</span>
+        </div>
+
+        <!-- EXACTLY 2 PRIMARY ACTION BUTTONS FOR STORY MODE -->
+        <div class="hub-action-stack">
+          <button type="button" id="btn-story-hub-char" class="hub-action-btn is-studio is-large">
+            <span class="hab-icon">🎨</span>
+            <span class="hab-text">
+              <b>調整角色 <span id="story-hub-pts-badge" class="upgrade-pts-badge hidden">+0</span></b>
+              <small>360° 角色展示間・外觀造型＆能力配點 Lv.15</small>
+            </span>
+            <span class="hab-arrow">▶</span>
+          </button>
+
+          <button type="button" id="btn-story-hub-chapters" class="hub-action-btn is-story is-large">
+            <span class="hab-icon">📚</span>
+            <span class="hab-text">
+              <b>劇情章節</b>
+              <small>選擇要遊玩的章節（第一章：排球猴的一生）</small>
+            </span>
+            <span class="hab-arrow">▶</span>
+          </button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ==================== 1B-3. STORY CHAPTER SELECTION (選擇第幾章) ==================== -->
+  <div id="story-chapter-overlay" class="hidden" aria-label="選擇劇情章節">
+    <div class="story-chapter-shell">
+      <header class="story-select-header">
+        <button type="button" id="btn-chapter-back" class="btn-anime-sec story-back-btn">← 返回劇情模式</button>
+        <div class="story-header-center">
+          <div class="story-kicker">STORY MODE • CHAPTER SELECT</div>
+          <h2 class="story-chapter-title">選擇劇情章節</h2>
+          <p class="story-chapter-sub">選擇你想挑戰的篇章進入關卡列表</p>
+        </div>
+        <div class="story-header-meta">
+          <div class="story-title-chip hidden" id="chapter-select-title-chip">🏆 永遠的猴哥</div>
+        </div>
+      </header>
+
+      <div class="chapter-cards-grid">
+        <button type="button" id="btn-enter-ch1" class="chapter-select-card is-open">
+          <div class="ch-card-top">
+            <span class="ch-num-badge">CHAPTER 01</span>
+            <span class="ch-progress-badge" id="ch1-progress-pill">通關進度：0 / 11</span>
+          </div>
+          <h3 class="ch-card-title">第一章：排球猴的一生</h3>
+          <p class="ch-card-desc">
+            從高中野場（1.1）一路打進大學系隊、系際盃四強與大四最終決賽（1.11）！完整體驗青春熱血與四維能力成長。
+          </p>
+          <div class="ch-card-bottom">
+            <span class="ch-star-range">難度範圍：1.0★ → 3.5★（共 11 小節）</span>
+            <span class="ch-enter-cta">▶ 進入第一章</span>
+          </div>
+        </button>
+
+        <div class="chapter-select-card is-locked" aria-disabled="true">
+          <div class="ch-card-top">
+            <span class="ch-num-badge is-locked">CHAPTER 02</span>
+            <span class="ch-progress-badge is-locked">🔒 敬請期待</span>
+          </div>
+          <h3 class="ch-card-title">第二章：全國大賽・烈焰新章</h3>
+          <p class="ch-card-desc">
+            踏上全國大賽舞台，迎戰 4.0★ ～ 6.0★ 全國頂尖強敵！敬請期待後續章節更新。
+          </p>
+          <div class="ch-card-bottom">
+            <span class="ch-star-range">難度範圍：4.0★ → 6.0★</span>
+            <span class="ch-enter-cta is-locked">COMING SOON</span>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -652,7 +733,7 @@
         </div>
 
         <button type="button" id="btn-venue-confirm" class="btn-anime-start small-cta">
-          ✔ 選定此場地並返回主選單
+          ✔ 選定此場地並返回
         </button>
       </aside>
     </div>
@@ -828,7 +909,7 @@
   <div id="story-select-overlay" class="hidden">
     <div class="story-select-shell">
       <header class="story-select-header">
-        <button type="button" id="btn-story-back" class="btn-anime-sec story-back-btn">← 返回主選單</button>
+        <button type="button" id="btn-story-back" class="btn-anime-sec story-back-btn">← 返回章節選擇</button>
         <div class="story-header-center">
           <div class="story-kicker">STORY MODE • CHAPTER 01 • 6.0★ SCALE</div>
           <h2 class="story-chapter-title">【第一章：排球猴的一生】</h2>

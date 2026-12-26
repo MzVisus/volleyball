@@ -5542,6 +5542,7 @@ body.is-orbit-dragging {
 
 /* Shared Fullscreen Showcase Overlays (pointer-events: none on shell so 360° canvas drag works smoothly!) */
 #free-match-overlay,
+#story-hub-overlay,
 #character-studio-overlay,
 #venue-showcase-overlay {
   position: fixed;
@@ -5552,6 +5553,270 @@ body.is-orbit-dragging {
   justify-content: space-between;
   padding: 16px 22px 20px;
   pointer-events: none;
+}
+
+.main-menu-stack.is-two-mode {
+  gap: 14px;
+}
+
+.menu-hero-btn.is-tall {
+  padding: 18px 20px;
+}
+
+.menu-hero-btn.is-tall .mhb-text strong {
+  font-size: 19px;
+}
+
+.main-menu-utils.is-single {
+  grid-template-columns: 1fr;
+}
+
+.story-hub-card {
+  width: min(370px, 92vw);
+}
+
+.story-hub-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.hub-action-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.hub-action-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 2.5px solid #090d16;
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 4px 4px 0 #090d16;
+  transition: transform 0.13s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.hub-action-btn.is-large {
+  padding: 16px 16px;
+}
+
+.hub-action-btn:hover {
+  transform: translateY(-2px);
+  border-color: #facc15;
+  box-shadow: 5px 6px 0 #090d16, 0 0 18px rgba(250, 204, 21, 0.35);
+}
+
+.hub-action-btn.is-studio {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(217, 119, 6, 0.42));
+  border-color: rgba(250, 204, 21, 0.65);
+}
+
+.hub-action-btn.is-venue {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(16, 185, 129, 0.38));
+  border-color: rgba(52, 211, 153, 0.65);
+}
+
+.hub-action-btn.is-story {
+  background: linear-gradient(135deg, rgba(124, 45, 18, 0.92), rgba(234, 88, 12, 0.85));
+  border-color: #fde047;
+}
+
+.hab-icon {
+  font-size: 22px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.hab-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hab-text b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.hab-text small {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.hab-arrow {
+  font-size: 14px;
+  font-weight: 900;
+  color: #facc15;
+}
+
+/* ==================== CHAPTER SELECTION OVERLAY (選擇第幾章) ==================== */
+#story-chapter-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 36;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 35%, rgba(15, 23, 42, 0.72), rgba(5, 8, 18, 0.92));
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+.story-chapter-shell {
+  width: min(920px, 95vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 24px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(23, 33, 58, 0.94));
+  border: 3px solid #090d16;
+  outline: 2px solid rgba(250, 204, 21, 0.35);
+  box-shadow: 10px 10px 0 #090d16, 0 28px 60px rgba(0, 0, 0, 0.72);
+}
+
+.chapter-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.chapter-select-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 20px 18px;
+  border-radius: 14px;
+  border: 2.5px solid #090d16;
+  text-align: left;
+  color: #f8fafc;
+  box-shadow: 6px 6px 0 #090d16;
+  transition: transform 0.14s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chapter-select-card.is-open {
+  background: linear-gradient(145deg, rgba(124, 45, 18, 0.88), rgba(30, 41, 59, 0.94) 68%);
+  border-color: #facc15;
+  cursor: pointer;
+}
+
+.chapter-select-card.is-open:hover {
+  transform: translateY(-4px);
+  box-shadow: 8px 10px 0 #090d16, 0 0 26px rgba(249, 115, 22, 0.5);
+}
+
+.chapter-select-card.is-locked {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(100, 116, 139, 0.4);
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.ch-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ch-num-badge {
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: #f97316;
+  color: #090d16;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  transform: skewX(-10deg);
+}
+
+.ch-num-badge.is-locked {
+  background: #334155;
+  color: #94a3b8;
+}
+
+.ch-progress-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+  color: #fde047;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.ch-progress-badge.is-locked {
+  border-color: rgba(148, 163, 184, 0.35);
+  color: #94a3b8;
+}
+
+.ch-card-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 900;
+  font-style: italic;
+  color: #ffffff;
+  text-shadow: 3px 3px 0 #090d16;
+}
+
+.ch-card-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #e2e8f0;
+  flex: 1;
+}
+
+.ch-card-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.ch-star-range {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.ch-enter-cta {
+  padding: 5px 12px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #f97316, #facc15);
+  color: #090d16;
+  font-size: 12px;
+  font-weight: 900;
+  box-shadow: 2px 2px 0 #090d16;
+}
+
+.ch-enter-cta.is-locked {
+  background: #1e293b;
+  color: #64748b;
+  box-shadow: none;
 }
 
 .studio-topbar,

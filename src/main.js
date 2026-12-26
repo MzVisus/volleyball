@@ -20,6 +20,8 @@ const game = new VolleyballGame(container);
 // === Flow Overlays ===
 const titleScreen = document.getElementById('title-screen');
 const freeMatchOverlay = document.getElementById('free-match-overlay');
+const storyHubOverlay = document.getElementById('story-hub-overlay');
+const storyChapterOverlay = document.getElementById('story-chapter-overlay');
 const characterStudioOverlay = document.getElementById('character-studio-overlay');
 const venueShowcaseOverlay = document.getElementById('venue-showcase-overlay');
 const storySelectOverlay = document.getElementById('story-select-overlay');
@@ -27,19 +29,27 @@ const pauseOverlay = document.getElementById('pause-overlay');
 const resultOverlay = document.getElementById('result-overlay');
 const resultPanel = document.getElementById('result-panel');
 
-// === Clean Main Menu & Independent Studio / Venue Showcase Navigation ===
+// === Clean 2-Mode Main Menu, Free Match (3 btns) & Story Hub (2 btns + Chapters) Navigation ===
 const btnOpenFreeMatch = document.getElementById('btn-open-free-match');
-const btnOpenCharStudio = document.getElementById('btn-open-char-studio');
-const btnOpenVenueShowcase = document.getElementById('btn-open-venue-showcase');
 const btnFreeMatchBack = document.getElementById('btn-free-match-back');
+const btnFmCharStudio = document.getElementById('btn-fm-char-studio');
+const btnFmVenueShowcase = document.getElementById('btn-fm-venue-showcase');
+const btnStoryHubBack = document.getElementById('btn-story-hub-back');
+const btnStoryHubChar = document.getElementById('btn-story-hub-char');
+const btnStoryHubChapters = document.getElementById('btn-story-hub-chapters');
+const btnChapterBack = document.getElementById('btn-chapter-back');
+const btnEnterCh1 = document.getElementById('btn-enter-ch1');
 const btnStudioBack = document.getElementById('btn-studio-back');
 const btnVenueBack = document.getElementById('btn-venue-back');
 const btnVenueConfirm = document.getElementById('btn-venue-confirm');
-const btnFmGotoVenue = document.getElementById('btn-fm-goto-venue');
-const btnFmPractice = document.getElementById('btn-fm-practice');
-const fmVenueQuickSelect = document.getElementById('fm-venue-quick-select');
-const fmVenueCatTag = document.getElementById('fm-venue-cat-tag');
 const fmVenueSummary = document.getElementById('fm-venue-summary');
+const fmVenueBtnSub = document.getElementById('fm-venue-btn-sub');
+const fmCharPtsBadge = document.getElementById('fm-char-pts-badge');
+const storyHubPtsBadge = document.getElementById('story-hub-pts-badge');
+const storyHubProgressPill = document.getElementById('story-hub-progress-pill');
+const storyHubTitleChip = document.getElementById('story-hub-title-chip');
+const chapterSelectTitleChip = document.getElementById('chapter-select-title-chip');
+const ch1ProgressPill = document.getElementById('ch1-progress-pill');
 const mainMenuVenuePill = document.getElementById('main-menu-venue-pill');
 const vsVenueTitle = document.getElementById('vs-venue-title');
 
@@ -325,8 +335,20 @@ function renderStorySelectUI() {
   if (storyProgressPill) {
     storyProgressPill.textContent = `通關進度：${clearedCount} / ${CHAPTER_1_STAGES.length}`;
   }
+  if (storyHubProgressPill) {
+    storyHubProgressPill.textContent = `第一章進度：${clearedCount} / ${CHAPTER_1_STAGES.length}`;
+  }
+  if (ch1ProgressPill) {
+    ch1ProgressPill.textContent = `通關進度：${clearedCount} / ${CHAPTER_1_STAGES.length}`;
+  }
   if (storySelectTitleChip) {
     storySelectTitleChip.classList.toggle('hidden', !hasMonkeyTitle);
+  }
+  if (storyHubTitleChip) {
+    storyHubTitleChip.classList.toggle('hidden', !hasMonkeyTitle);
+  }
+  if (chapterSelectTitleChip) {
+    chapterSelectTitleChip.classList.toggle('hidden', !hasMonkeyTitle);
   }
   renderFreeMatchStarSelector();
   if (!storyStagesGrid) return;
@@ -404,14 +426,28 @@ game.onStoryProgressChange = () => {
 function applyFlowUI(state, payload = {}) {
   titleScreen?.classList.toggle('hidden', state !== FLOW_STATE.TITLE);
   freeMatchOverlay?.classList.toggle('hidden', state !== FLOW_STATE.FREE_MATCH);
+  storyHubOverlay?.classList.toggle('hidden', state !== FLOW_STATE.STORY_HUB);
+  storyChapterOverlay?.classList.toggle('hidden', state !== FLOW_STATE.STORY_CHAPTERS);
   characterStudioOverlay?.classList.toggle('hidden', state !== FLOW_STATE.CHARACTER_STUDIO);
   venueShowcaseOverlay?.classList.toggle('hidden', state !== FLOW_STATE.VENUE_SHOWCASE);
   storySelectOverlay?.classList.toggle('hidden', state !== FLOW_STATE.STORY_SELECT);
   pauseOverlay?.classList.toggle('hidden', state !== FLOW_STATE.PAUSED);
 
+  // Sync context-aware back button label inside 360° Character Studio & 360° Venue Showcase
+  const backLabel =
+    game.menuReturnState === FLOW_STATE.FREE_MATCH
+      ? '← 返回自由對戰'
+      : game.menuReturnState === FLOW_STATE.STORY_HUB
+      ? '← 返回劇情模式'
+      : '← 返回主選單';
+  if (btnStudioBack) btnStudioBack.textContent = backLabel;
+  if (btnVenueBack) btnVenueBack.textContent = backLabel;
+
   if (
     state === FLOW_STATE.TITLE ||
     state === FLOW_STATE.FREE_MATCH ||
+    state === FLOW_STATE.STORY_HUB ||
+    state === FLOW_STATE.STORY_CHAPTERS ||
     state === FLOW_STATE.CHARACTER_STUDIO ||
     state === FLOW_STATE.VENUE_SHOWCASE ||
     state === FLOW_STATE.STORY_SELECT
@@ -726,39 +762,13 @@ function syncEnvironmentControlsUI() {
   }
 }
 
-function populateFreeMatchVenueSelect() {
-  if (!fmVenueQuickSelect) return;
-  fmVenueQuickSelect.innerHTML = '';
-  VENUE_CATEGORIES.forEach((cat) => {
-    const grp = document.createElement('optgroup');
-    grp.label = `${cat.emoji} ${cat.label}`;
-    cat.venueIds.forEach((vid) => {
-      const m = VENUE_REGISTRY[vid];
-      if (!m) return;
-      const opt = document.createElement('option');
-      opt.value = m.id;
-      opt.textContent = `${m.emoji} ${m.name}`;
-      grp.appendChild(opt);
-    });
-    fmVenueQuickSelect.appendChild(grp);
-  });
-}
-
-populateFreeMatchVenueSelect();
-fmVenueQuickSelect?.addEventListener('change', () => {
-  syncVenueSelection(fmVenueQuickSelect.value);
-  game.setVenue(fmVenueQuickSelect.value);
-});
-
 function syncVenueSelection(venueId) {
   const meta = VENUE_REGISTRY[venueId] || VENUE_REGISTRY.anime_gym;
   selectedVenueId = meta.id;
   renderVenuePillsForCategory(meta.category);
   if (optPauseVenue) optPauseVenue.value = meta.id;
-  if (fmVenueQuickSelect) fmVenueQuickSelect.value = meta.id;
-  const catObj = VENUE_CATEGORIES.find((c) => c.id === meta.category);
-  if (fmVenueCatTag && catObj) fmVenueCatTag.textContent = `${catObj.emoji} ${catObj.label}`;
-  if (fmVenueSummary) fmVenueSummary.textContent = `${meta.emoji} ${meta.name}・${meta.subtitle}`;
+  if (fmVenueSummary) fmVenueSummary.textContent = `目前場地：${meta.emoji} ${meta.name}・${meta.subtitle}`;
+  if (fmVenueBtnSub) fmVenueBtnSub.textContent = `目前：${meta.emoji} ${meta.name}（點擊 360° 預覽切換）`;
   if (mainMenuVenuePill) mainMenuVenuePill.textContent = `目前選定場地：${meta.emoji} ${meta.name}`;
   if (vsVenueTitle) vsVenueTitle.textContent = `${meta.emoji} ${meta.name}`;
   syncEnvironmentControlsUI();
@@ -907,7 +917,7 @@ btnToggleGuide?.addEventListener('click', () => {
 
 btnStoryMode?.addEventListener('click', () => {
   blurActive();
-  game.openStorySelect();
+  game.openStoryHub();
 });
 
 btnOpenFreeMatch?.addEventListener('click', () => {
@@ -915,29 +925,54 @@ btnOpenFreeMatch?.addEventListener('click', () => {
   game.openFreeMatch();
 });
 
-btnOpenCharStudio?.addEventListener('click', () => {
-  blurActive();
-  game.openCharacterStudio();
-});
-
-btnOpenVenueShowcase?.addEventListener('click', () => {
-  blurActive();
-  game.openVenueShowcase();
-});
-
 btnFreeMatchBack?.addEventListener('click', () => {
   blurActive();
   game.returnToTitle();
 });
 
-btnStudioBack?.addEventListener('click', () => {
+btnFmCharStudio?.addEventListener('click', () => {
+  blurActive();
+  game.openCharacterStudio(FLOW_STATE.FREE_MATCH);
+});
+
+btnFmVenueShowcase?.addEventListener('click', () => {
+  blurActive();
+  game.openVenueShowcase(FLOW_STATE.FREE_MATCH);
+});
+
+btnStoryHubBack?.addEventListener('click', () => {
   blurActive();
   game.returnToTitle();
 });
 
+btnStoryHubChar?.addEventListener('click', () => {
+  blurActive();
+  game.openCharacterStudio(FLOW_STATE.STORY_HUB);
+});
+
+btnStoryHubChapters?.addEventListener('click', () => {
+  blurActive();
+  game.openStoryChapters();
+});
+
+btnChapterBack?.addEventListener('click', () => {
+  blurActive();
+  game.openStoryHub();
+});
+
+btnEnterCh1?.addEventListener('click', () => {
+  blurActive();
+  game.openStorySelect();
+});
+
+btnStudioBack?.addEventListener('click', () => {
+  blurActive();
+  game.returnFromSubScreen();
+});
+
 btnVenueBack?.addEventListener('click', () => {
   blurActive();
-  game.returnToTitle();
+  game.returnFromSubScreen();
 });
 
 btnVenueConfirm?.addEventListener('click', () => {
@@ -945,19 +980,9 @@ btnVenueConfirm?.addEventListener('click', () => {
   game.confirmVenueFromShowcase();
 });
 
-btnFmGotoVenue?.addEventListener('click', () => {
-  blurActive();
-  game.openVenueShowcase();
-});
-
-btnFmPractice?.addEventListener('click', () => {
-  blurActive();
-  game.startPractice('spike');
-});
-
 btnStoryBack?.addEventListener('click', () => {
   blurActive();
-  game.returnToTitle();
+  game.openStoryChapters();
 });
 
 btnStoryUnlockAll?.addEventListener('click', () => {
@@ -1042,7 +1067,7 @@ function formatCurrentStatReadout(key, eff, compact = false) {
 
 function syncUpgradeBadges() {
   const avail = game.heroStats.getAvailablePoints();
-  [titleUpgradePtsBadge, storyUpgradePtsBadge, leftTabPtsBadge].forEach((badge) => {
+  [titleUpgradePtsBadge, storyUpgradePtsBadge, leftTabPtsBadge, fmCharPtsBadge, storyHubPtsBadge].forEach((badge) => {
     if (!badge) return;
     badge.textContent = `+${avail}`;
     badge.classList.toggle('hidden', avail <= 0);
