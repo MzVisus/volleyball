@@ -714,21 +714,22 @@
         <div id="char-tab-stats" class="char-tab-pane hidden">
           <div class="left-stats-summary-bar">
             <div class="left-stats-pts">
-              <span>剩餘可用點數</span>
+              <span id="left-stats-mode-label">剩餘可用點數</span>
               <strong id="left-upgrade-avail-pts">0</strong>
             </div>
             <span id="left-upgrade-power" class="upgrade-power-pill">綜合戰力：30</span>
           </div>
 
-          <div class="upgrade-curve-note is-compact">
+          <div class="upgrade-curve-note is-compact" id="left-stats-curve-note">
             ⚡ 動能遞減曲線 <code>((Lv-1)/14)^0.55</code>（上限 Lv.15）<br />
-            🎬 點擊 <b>＋</b> 升級或 <b>▶</b> 可立即觀賞主角專屬演示動作！
+            🎬 點擊 <b>− / ＋</b> 自由加減點數，點 <b>＋</b> 或 <b>▶</b> 觀賞專屬演示動作！
           </div>
 
           <div id="left-upgrade-stats-list" class="upgrade-stats-list is-compact"></div>
 
           <div class="left-stats-footer">
-            <button type="button" id="btn-left-upgrade-reset" class="btn-upgrade-reset">↺ 重置配點（Reset Points）</button>
+            <button type="button" id="btn-left-free-max" class="btn-free-max-all hidden">🔥 一鍵全滿 Lv.15</button>
+            <button type="button" id="btn-left-upgrade-reset" class="btn-upgrade-reset">↺ 重置配點（Reset）</button>
           </div>
         </div>
       </aside>

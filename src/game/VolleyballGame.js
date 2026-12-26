@@ -1592,7 +1592,7 @@ export class VolleyballGame {
 
   triggerStudioStatDemo(statKey, levelOverride = null) {
     if (this.mode !== 'menu' || this.flow.state !== FLOW_STATE.CHARACTER_STUDIO) return;
-    const lv = levelOverride ?? this.heroStats.getLevel(statKey);
+    const lv = levelOverride ?? this.heroStats.getLevel(statKey, this.getStudioStatProfile());
     const heroOrigin = new THREE.Vector3(0, 0, 1.5);
     const prevExpr = this.heroProfile.faceStyle || 'confident';
 
@@ -1623,12 +1623,18 @@ export class VolleyballGame {
     this.showcaseBall.visible = false;
   }
 
-  getActiveHeroStats() {
-    return this.heroStats.getEffectiveStats();
+  getStudioStatProfile() {
+    return this.menuReturnState === FLOW_STATE.FREE_MATCH ? 'free' : 'story';
   }
 
-  upgradeHeroStat(statKey) {
-    const res = this.heroStats.upgradeStat(statKey);
+  getActiveHeroStats() {
+    // Story mode uses Story earned build; Free Match & Practice use Free Match full-points build!
+    const profile = this.mode === 'story' ? 'story' : 'free';
+    return this.heroStats.getEffectiveStats(profile);
+  }
+
+  upgradeHeroStat(statKey, profile = 'story') {
+    const res = this.heroStats.upgradeStat(statKey, profile);
     if (res.ok) {
       this.audio.playUpgradeChime(res.newLevel);
       this.triggerStudioStatDemo(statKey, res.newLevel);
@@ -1636,8 +1642,25 @@ export class VolleyballGame {
     return res;
   }
 
-  resetHeroStatPoints() {
-    const ok = this.heroStats.resetPoints();
+  downgradeHeroStat(statKey, profile = 'story') {
+    const res = this.heroStats.downgradeStat(statKey, profile);
+    if (res.ok) {
+      this.audio.playResetChime();
+    }
+    return res;
+  }
+
+  maxAllFreeHeroStats() {
+    const changed = this.heroStats.maxAllFreeStats();
+    if (changed) {
+      this.audio.playUpgradeChime(15);
+      this.triggerStudioStatDemo('stamina', 15);
+    }
+    return changed;
+  }
+
+  resetHeroStatPoints(profile = 'story') {
+    const ok = this.heroStats.resetPoints(profile);
     if (ok) {
       this.audio.playResetChime();
     }

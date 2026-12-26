@@ -107,8 +107,11 @@ const leftTabPtsBadge = document.getElementById('left-tab-pts-badge');
 const charTabAppearance = document.getElementById('char-tab-appearance');
 const charTabStats = document.getElementById('char-tab-stats');
 const leftUpgradeAvailPtsEl = document.getElementById('left-upgrade-avail-pts');
+const leftStatsModeLabelEl = document.getElementById('left-stats-mode-label');
+const leftStatsCurveNoteEl = document.getElementById('left-stats-curve-note');
 const leftUpgradePowerEl = document.getElementById('left-upgrade-power');
 const leftUpgradeStatsListEl = document.getElementById('left-upgrade-stats-list');
+const btnLeftFreeMax = document.getElementById('btn-left-free-max');
 const btnLeftUpgradeReset = document.getElementById('btn-left-upgrade-reset');
 
 const diffCardsEl = document.getElementById('diff-cards');
@@ -1009,15 +1012,21 @@ btnStoryBack?.addEventListener('click', () => {
 
 btnStoryUnlockAll?.addEventListener('click', () => {
   game.storyProgress.unlockAllStages();
+  const awarded = game.heroStats.awardStagesBatch(CHAPTER_1_STAGES.map((s) => s.id));
   renderStorySelectUI();
+  renderFreeMatchStarSelector();
+  renderHeroUpgradeUI();
   game.storyUI.showEventBanner(
     {
       kicker: 'QA TEST HELPER',
       title: '🔓 已解鎖第一章全部小節（1.1 ~ 1.11）',
-      subtitle: '可自由點選 1.1 至 1.11 任一張關卡卡片進行驗收！',
+      subtitle:
+        awarded > 0
+          ? `同時補發全部劇情獎勵能力點數 +${awarded} 點（目前可用 ${game.heroStats.getAvailablePoints('story')} 點）！`
+          : '全部小節與劇情獎勵點數皆已解鎖！',
       stats: ['階段一 1.1~1.3', '階段二 1.4~1.6', '階段三 1.7~1.8', '階段四 1.9~1.11'],
     },
-    1800
+    2200
   );
 });
 
@@ -1088,23 +1097,37 @@ function formatCurrentStatReadout(key, eff, compact = false) {
 }
 
 function syncUpgradeBadges() {
-  const avail = game.heroStats.getAvailablePoints();
-  [titleUpgradePtsBadge, storyUpgradePtsBadge, leftTabPtsBadge, fmCharPtsBadge, storyHubPtsBadge].forEach((badge) => {
+  const storyAvail = game.heroStats.getAvailablePoints('story');
+  const studioProfile = game.getStudioStatProfile();
+  const studioAvail = game.heroStats.getAvailablePoints(studioProfile);
+  [titleUpgradePtsBadge, storyUpgradePtsBadge, storyHubPtsBadge].forEach((badge) => {
     if (!badge) return;
-    badge.textContent = `+${avail}`;
-    badge.classList.toggle('hidden', avail <= 0);
+    badge.textContent = `+${storyAvail}`;
+    badge.classList.toggle('hidden', storyAvail <= 0);
   });
+  if (fmCharPtsBadge) {
+    fmCharPtsBadge.textContent = '滿點';
+    fmCharPtsBadge.classList.remove('hidden');
+  }
+  if (leftTabPtsBadge) {
+    leftTabPtsBadge.textContent = studioProfile === 'free' ? '滿點' : `+${studioAvail}`;
+    leftTabPtsBadge.classList.toggle('hidden', studioProfile !== 'free' && studioAvail <= 0);
+  }
 }
 
-function renderStatRowsInto(containerEl, snap, compact = false) {
+function renderStatRowsInto(containerEl, snap, compact = false, profile = 'story') {
   if (!containerEl) return;
   containerEl.innerHTML = '';
+
+  const minLv = snap.minEditableLevel ?? 2;
 
   UPGRADE_STAT_META.forEach((meta) => {
     const lv = snap.levels[meta.key];
     const isMax = lv >= MAX_STAT_LEVEL;
-    const canUpgrade = snap.availablePoints > 0 && !isMax;
-    const preview = game.heroStats.getNextLevelPreview(meta.key);
+    const isMin = lv <= minLv;
+    const canUpgrade = (profile === 'free' || snap.availablePoints > 0) && !isMax;
+    const canDowngrade = !isMin;
+    const preview = game.heroStats.getNextLevelPreview(meta.key, profile);
     const isHovering = hoveredUpgradeStatKey === meta.key && !isMax;
 
     const row = document.createElement('div');
@@ -1138,6 +1161,7 @@ function renderStatRowsInto(containerEl, snap, compact = false) {
         <span class="upg-lv-badge${isMax ? ' is-max' : ''}">${isMax ? `Lv.${MAX_STAT_LEVEL} MAX` : `Lv.${lv} / ${MAX_STAT_LEVEL}`}</span>
       </div>
       <div class="upg-bar-and-btn">
+        <button type="button" class="upgrade-minus-btn" data-stat-dec="${meta.key}" title="${canDowngrade ? '減少 1 格並退回 1 點' : `已達最低 Lv.${minLv}`}" ${canDowngrade ? '' : 'disabled'}>−</button>
         <div class="energy-blocks-track">${blocksHtml}</div>
         <div class="upg-action-btns">
           ${compact ? `<button type="button" class="upgrade-demo-btn" data-demo-stat="${meta.key}" title="預覽${meta.title}帥氣動作演示">▶</button>` : ''}
@@ -1149,11 +1173,22 @@ function renderStatRowsInto(containerEl, snap, compact = false) {
       <div class="upg-row-metrics">${metricsHtml}</div>
     `;
 
+    const minusBtn = row.querySelector('.upgrade-minus-btn');
     const plusWrap = row.querySelector('.upgrade-plus-wrap');
     const plusBtn = row.querySelector('.upgrade-plus-btn');
     const demoBtn = row.querySelector('.upgrade-demo-btn');
     const metricsEl = row.querySelector('.upg-row-metrics');
     const blocks = row.querySelectorAll('.energy-block');
+
+    if (minusBtn && canDowngrade) {
+      minusBtn.addEventListener('click', () => {
+        const res = game.downgradeHeroStat(meta.key, profile);
+        if (res.ok) {
+          lastUpgradedStatKey = null;
+          renderHeroUpgradeUI();
+        }
+      });
+    }
 
     if (demoBtn) {
       demoBtn.addEventListener('click', () => {
@@ -1186,7 +1221,7 @@ function renderStatRowsInto(containerEl, snap, compact = false) {
 
     if (plusBtn && !isMax) {
       plusBtn.addEventListener('click', () => {
-        const res = game.upgradeHeroStat(meta.key);
+        const res = game.upgradeHeroStat(meta.key, profile);
         if (res.ok) {
           lastUpgradedStatKey = meta.key;
           hoveredUpgradeStatKey = res.newLevel >= MAX_STAT_LEVEL ? null : meta.key;
@@ -1210,32 +1245,49 @@ function renderStatRowsInto(containerEl, snap, compact = false) {
 
 function renderHeroUpgradeUI() {
   syncUpgradeBadges();
-  const snap = game.heroStats.getSnapshot();
+  const storySnap = game.heroStats.getSnapshot('story');
+  const studioProfile = game.getStudioStatProfile();
+  const studioSnap = game.heroStats.getSnapshot(studioProfile);
 
   if (upgradePortraitCanvas) {
     drawHeroPortrait(upgradePortraitCanvas, game.heroProfile, game.heroProfile.faceStyle || 'confident');
   }
   if (upgradeAvailPtsEl) {
-    upgradeAvailPtsEl.textContent = String(snap.availablePoints);
-  }
-  if (leftUpgradeAvailPtsEl) {
-    leftUpgradeAvailPtsEl.textContent = String(snap.availablePoints);
+    upgradeAvailPtsEl.textContent = String(storySnap.availablePoints);
   }
   if (upgradePowerRatingEl) {
-    upgradePowerRatingEl.textContent = `綜合戰力：${snap.powerRating}`;
-  }
-  if (leftUpgradePowerEl) {
-    leftUpgradePowerEl.textContent = `綜合戰力：${snap.powerRating}`;
+    upgradePowerRatingEl.textContent = `綜合戰力：${storySnap.powerRating}`;
   }
   if (btnUpgradeReset) {
-    btnUpgradeReset.disabled = snap.spentPoints <= 0;
-  }
-  if (btnLeftUpgradeReset) {
-    btnLeftUpgradeReset.disabled = snap.spentPoints <= 0;
+    btnUpgradeReset.disabled = storySnap.spentPoints <= 0;
   }
 
-  renderStatRowsInto(leftUpgradeStatsListEl, snap, true);
-  renderStatRowsInto(upgradeStatsListEl, snap, false);
+  // Left Character Studio Panel adapts automatically to Story Mode vs Free Match (Full Points)!
+  if (leftStatsModeLabelEl) {
+    leftStatsModeLabelEl.textContent =
+      studioProfile === 'free' ? '自由對戰點數（可全滿）' : '劇情剩餘可用點數';
+  }
+  if (leftStatsCurveNoteEl) {
+    leftStatsCurveNoteEl.innerHTML =
+      studioProfile === 'free'
+        ? '🔥 <b>自由對戰滿點模式</b>：四維皆可自由 <b>− / ＋</b> 調至 Lv.15！點 <b>＋</b> 或 <b>▶</b> 立即觀賞演示動作。'
+        : '⚡ <b>劇情養成模式</b>（<code>((Lv-1)/14)^0.55</code>）：可隨時 <b>− / ＋</b> 調整已獲得點數，通關小節持續變強！';
+  }
+  if (leftUpgradeAvailPtsEl) {
+    leftUpgradeAvailPtsEl.textContent = String(studioSnap.availablePoints);
+  }
+  if (leftUpgradePowerEl) {
+    leftUpgradePowerEl.textContent = `綜合戰力：${studioSnap.powerRating}`;
+  }
+  if (btnLeftFreeMax) {
+    btnLeftFreeMax.classList.toggle('hidden', studioProfile !== 'free');
+  }
+  if (btnLeftUpgradeReset) {
+    btnLeftUpgradeReset.disabled = studioSnap.spentPoints <= 0;
+  }
+
+  renderStatRowsInto(leftUpgradeStatsListEl, studioSnap, true, studioProfile);
+  renderStatRowsInto(upgradeStatsListEl, storySnap, false, 'story');
 }
 
 function openUpgradeModal() {
@@ -1267,16 +1319,30 @@ btnUpgradeClose?.addEventListener('click', () => {
   blurActive();
   closeUpgradeModal();
 });
-const handleResetStatPoints = () => {
+btnUpgradeReset?.addEventListener('click', () => {
   blurActive();
-  if (game.resetHeroStatPoints()) {
+  if (game.resetHeroStatPoints('story')) {
     lastUpgradedStatKey = null;
     hoveredUpgradeStatKey = null;
     renderHeroUpgradeUI();
   }
-};
-btnUpgradeReset?.addEventListener('click', handleResetStatPoints);
-btnLeftUpgradeReset?.addEventListener('click', handleResetStatPoints);
+});
+btnLeftUpgradeReset?.addEventListener('click', () => {
+  blurActive();
+  if (game.resetHeroStatPoints(game.getStudioStatProfile())) {
+    lastUpgradedStatKey = null;
+    hoveredUpgradeStatKey = null;
+    renderHeroUpgradeUI();
+  }
+});
+btnLeftFreeMax?.addEventListener('click', () => {
+  blurActive();
+  if (game.maxAllFreeHeroStats()) {
+    lastUpgradedStatKey = null;
+    hoveredUpgradeStatKey = null;
+    renderHeroUpgradeUI();
+  }
+});
 upgradeModalOverlay?.addEventListener('click', (e) => {
   if (e.target === upgradeModalOverlay) closeUpgradeModal();
 });

@@ -384,6 +384,12 @@ export class HeroStatsManager {
         jump: DEFAULT_STAT_LEVEL,
         stamina: DEFAULT_STAT_LEVEL,
       },
+      freeLevels: {
+        attack: DEFAULT_STAT_LEVEL,
+        defense: DEFAULT_STAT_LEVEL,
+        jump: DEFAULT_STAT_LEVEL,
+        stamina: DEFAULT_STAT_LEVEL,
+      },
       availablePoints: 0,
       totalEarnedPoints: 0,
       rewardedStages: [],
@@ -404,6 +410,12 @@ export class HeroStatsManager {
         jump: clampLv(p?.levels?.jump),
         stamina: clampLv(p?.levels?.stamina),
       };
+      const freeLevels = {
+        attack: clampLv(p?.freeLevels?.attack),
+        defense: clampLv(p?.freeLevels?.defense),
+        jump: clampLv(p?.freeLevels?.jump),
+        stamina: clampLv(p?.freeLevels?.stamina),
+      };
       const spent =
         Math.max(0, levels.attack - DEFAULT_STAT_LEVEL) +
         Math.max(0, levels.defense - DEFAULT_STAT_LEVEL) +
@@ -420,6 +432,7 @@ export class HeroStatsManager {
       );
       return {
         levels,
+        freeLevels,
         availablePoints,
         totalEarnedPoints: Math.max(totalEarnedPoints, spent + availablePoints),
         rewardedStages,
@@ -442,37 +455,56 @@ export class HeroStatsManager {
   }
 
   _emit() {
-    const snap = this.getSnapshot();
+    const snap = this.getSnapshot('story');
     this._listeners.forEach((cb) => cb(snap));
   }
 
-  getLevel(statKey) {
-    return this.data.levels[statKey] ?? DEFAULT_STAT_LEVEL;
+  _getLevelsMap(profile = 'story') {
+    return profile === 'free' ? this.data.freeLevels : this.data.levels;
   }
 
-  getAvailablePoints() {
+  getLevel(statKey, profile = 'story') {
+    return this._getLevelsMap(profile)[statKey] ?? DEFAULT_STAT_LEVEL;
+  }
+
+  getAvailablePoints(profile = 'story') {
+    if (profile === 'free') {
+      // Free Match grants FULL points to max all 4 attributes to Lv.15!
+      return STAT_KEYS.reduce(
+        (sum, k) => sum + Math.max(0, MAX_STAT_LEVEL - (this.data.freeLevels[k] ?? DEFAULT_STAT_LEVEL)),
+        0
+      );
+    }
     return this.data.availablePoints;
   }
 
-  getTotalEarnedPoints() {
+  getTotalEarnedPoints(profile = 'story') {
+    if (profile === 'free') {
+      return STAT_KEYS.length * (MAX_STAT_LEVEL - DEFAULT_STAT_LEVEL); // 52 pts to max all 4 from Lv.2 -> Lv.15!
+    }
     return this.data.totalEarnedPoints;
   }
 
-  getSpentPoints() {
-    return STAT_KEYS.reduce((sum, k) => sum + Math.max(0, (this.data.levels[k] ?? DEFAULT_STAT_LEVEL) - DEFAULT_STAT_LEVEL), 0);
+  getSpentPoints(profile = 'story') {
+    const map = this._getLevelsMap(profile);
+    if (profile === 'free') {
+      return STAT_KEYS.reduce((sum, k) => sum + Math.abs((map[k] ?? DEFAULT_STAT_LEVEL) - DEFAULT_STAT_LEVEL), 0);
+    }
+    return STAT_KEYS.reduce((sum, k) => sum + Math.max(0, (map[k] ?? DEFAULT_STAT_LEVEL) - DEFAULT_STAT_LEVEL), 0);
   }
 
-  getEffectiveStats() {
+  getEffectiveStats(profile = 'story') {
+    const map = this._getLevelsMap(profile);
     return {
-      attack: computeSingleStatValues('attack', this.data.levels.attack),
-      defense: computeSingleStatValues('defense', this.data.levels.defense),
-      jump: computeSingleStatValues('jump', this.data.levels.jump),
-      stamina: computeSingleStatValues('stamina', this.data.levels.stamina),
+      attack: computeSingleStatValues('attack', map.attack),
+      defense: computeSingleStatValues('defense', map.defense),
+      jump: computeSingleStatValues('jump', map.jump),
+      stamina: computeSingleStatValues('stamina', map.stamina),
     };
   }
 
-  getNextLevelPreview(statKey) {
-    const curLv = this.getLevel(statKey);
+  getNextLevelPreview(statKey, profile = 'story') {
+    const curLv = this.getLevel(statKey, profile);
     if (curLv >= MAX_STAT_LEVEL) {
       return { isMax: true, curLv, nextLv: curLv };
     }
@@ -529,16 +561,19 @@ export class HeroStatsManager {
     };
   }
 
-  getSnapshot() {
-    const eff = this.getEffectiveStats();
+  getSnapshot(profile = 'story') {
+    const map = this._getLevelsMap(profile);
+    const eff = this.getEffectiveStats(profile);
     const powerRating = Math.round(
       ((eff.attack.curve + eff.defense.curve + eff.jump.curve + eff.stamina.curve) / 4) * 100
     );
     return {
-      levels: { ...this.data.levels },
-      availablePoints: this.data.availablePoints,
-      totalEarnedPoints: this.data.totalEarnedPoints,
-      spentPoints: this.getSpentPoints(),
+      profile,
+      levels: { ...map },
+      availablePoints: this.getAvailablePoints(profile),
+      totalEarnedPoints: this.getTotalEarnedPoints(profile),
+      spentPoints: this.getSpentPoints(profile),
+      minEditableLevel: profile === 'free' ? MIN_STAT_LEVEL : DEFAULT_STAT_LEVEL,
       rewardedStages: [...this.data.rewardedStages],
       effective: eff,
       powerRating,
@@ -559,32 +594,87 @@ export class HeroStatsManager {
     return pts;
   }
 
-  upgradeStat(statKey) {
-    if (!STAT_KEYS.includes(statKey)) return { ok: false, reason: 'invalid' };
-    if (this.data.availablePoints <= 0) return { ok: false, reason: 'no_points' };
-    if (this.data.levels[statKey] >= MAX_STAT_LEVEL) return { ok: false, reason: 'max' };
-
-    this.data.levels[statKey] += 1;
-    this.data.availablePoints -= 1;
-    this._save();
-    this._emit();
-    return { ok: true, newLevel: this.data.levels[statKey] };
+  awardStagesBatch(stageIds = []) {
+    let added = 0;
+    for (const sid of stageIds) {
+      if (!sid || this.data.rewardedStages.includes(sid)) continue;
+      const pts = getStageRewardPoints(sid);
+      this.data.rewardedStages.push(sid);
+      this.data.availablePoints += pts;
+      this.data.totalEarnedPoints += pts;
+      added += pts;
+    }
+    if (added > 0) {
+      this._save();
+      this._emit();
+    }
+    return added;
   }
 
-  resetPoints() {
-    const spent = this.getSpentPoints();
-    if (spent <= 0) return false;
+  upgradeStat(statKey, profile = 'story') {
+    if (!STAT_KEYS.includes(statKey)) return { ok: false, reason: 'invalid' };
+    const map = this._getLevelsMap(profile);
+    if (map[statKey] >= MAX_STAT_LEVEL) return { ok: false, reason: 'max' };
+    if (profile !== 'free' && this.data.availablePoints <= 0) return { ok: false, reason: 'no_points' };
+
+    map[statKey] += 1;
+    if (profile !== 'free') {
+      this.data.availablePoints -= 1;
+    }
+    this._save();
+    this._emit();
+    return { ok: true, newLevel: map[statKey], profile };
+  }
+
+  downgradeStat(statKey, profile = 'story') {
+    if (!STAT_KEYS.includes(statKey)) return { ok: false, reason: 'invalid' };
+    const map = this._getLevelsMap(profile);
+    const minLv = profile === 'free' ? MIN_STAT_LEVEL : DEFAULT_STAT_LEVEL;
+    if (map[statKey] <= minLv) return { ok: false, reason: 'min' };
+
+    map[statKey] -= 1;
+    if (profile !== 'free') {
+      this.data.availablePoints += 1;
+    }
+    this._save();
+    this._emit();
+    return { ok: true, newLevel: map[statKey], profile };
+  }
+
+  maxAllFreeStats() {
+    let changed = false;
     STAT_KEYS.forEach((k) => {
-      this.data.levels[k] = DEFAULT_STAT_LEVEL;
+      if (this.data.freeLevels[k] !== MAX_STAT_LEVEL) {
+        this.data.freeLevels[k] = MAX_STAT_LEVEL;
+        changed = true;
+      }
     });
-    this.data.availablePoints = this.data.totalEarnedPoints;
+    if (changed) {
+      this._save();
+      this._emit();
+    }
+    return changed;
+  }
+
+  resetPoints(profile = 'story') {
+    const map = this._getLevelsMap(profile);
+    const anyNonDefault = STAT_KEYS.some((k) => map[k] !== DEFAULT_STAT_LEVEL);
+    if (!anyNonDefault) return false;
+    STAT_KEYS.forEach((k) => {
+      map[k] = DEFAULT_STAT_LEVEL;
+    });
+    if (profile !== 'free') {
+      this.data.availablePoints = this.data.totalEarnedPoints;
+    }
     this._save();
     this._emit();
     return true;
   }
 
   resetAllProgress() {
+    const keepFree = { ...this.data.freeLevels };
     this.data = this._defaultData();
+    this.data.freeLevels = keepFree;
     this._save();
     this._emit();
   }

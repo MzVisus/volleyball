@@ -1474,6 +1474,9 @@ export class StoryProgressStore {
       if (!this.data.unlockedStages.includes(s.id)) {
         this.data.unlockedStages.push(s.id);
       }
+      if (typeof s.difficultyStars === 'number') {
+        this.data.highestClearedStar = Math.max(this.data.highestClearedStar || 1.0, s.difficultyStars);
+      }
     });
     this._save();
   }
