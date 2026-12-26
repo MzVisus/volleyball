@@ -21,6 +21,7 @@ import { drawHeroPortrait, drawAnimeCutIn, EXPRESSION_META } from './AnimePortra
 import { StoryDialogueUI } from './StoryDialogueUI.js';
 import { StoryProgressStore, getStageById, getNextStageId, STORY_TITLES } from './StoryData.js';
 import { HeroStatsManager, getStoryAIStatTier } from './HeroStatsManager.js';
+import { RetinalGlareOverlay } from './RetinalGlareOverlay.js';
 
 export class VolleyballGame {
   constructor(container) {
@@ -238,15 +239,9 @@ export class VolleyballGame {
       kneePct: document.getElementById('knee-status-pct'),
       kneePainVignette: document.getElementById('knee-pain-vignette'),
       envStatusPill: document.getElementById('env-status-pill'),
-      lightingGlare: document.getElementById('lighting-glare-overlay'),
-      glareEyeAdapt: document.getElementById('glare-eye-adapt'),
-      glareCoreWash: document.getElementById('glare-core-wash'),
-      glareStarburst: document.getElementById('glare-starburst'),
-      glareFlare1: document.getElementById('glare-flare-1'),
-      glareFlare2: document.getElementById('glare-flare-2'),
-      glareFlare3: document.getElementById('glare-flare-3'),
       lightingDim: document.getElementById('lighting-dim-vignette'),
     };
+    this.retinalGlare = new RetinalGlareOverlay(document.getElementById('retinal-glare-canvas'));
     this._updateEnvHud();
     this._renderHeroPortrait();
 
@@ -675,6 +670,7 @@ export class VolleyballGame {
     this.audio.init();
     this.audio.startAmbience();
     this.audio.startBGM();
+    this.retinalGlare?.clear();
     this.audio.setMatchPoint(false);
     this.flow.resetStats();
 
@@ -1115,6 +1111,7 @@ export class VolleyballGame {
     if (this.mode !== 'story' || this.storyStage?.id !== stageId) return;
 
     // Phase 4: Fade to Black + Ambulance Siren & Hospital Monitor Beeps!
+    this.retinalGlare?.clear();
     this.audio.setMatchPoint(false);
     this.audio.setBgmPhase('intro');
     this.audio.stopBGM();
@@ -1295,6 +1292,7 @@ export class VolleyballGame {
     this.audio.init();
     this.audio.startAmbience();
     this.audio.startBGM();
+    this.retinalGlare?.clear();
     this.audio.setMatchPoint(false);
     this.flow.resetStats();
     this.mode = 'match';
@@ -1341,6 +1339,7 @@ export class VolleyballGame {
     this.audio.init();
     this.audio.startAmbience();
     this.audio.startBGM();
+    this.retinalGlare?.clear();
     this.audio.setMatchPoint(false);
     this.mode = 'practice';
     this.paused = false;
@@ -1398,6 +1397,7 @@ export class VolleyballGame {
     this.portraitMoodTimer = 0;
     this._renderHeroPortrait();
     this.showcaseBall.visible = true;
+    this.retinalGlare?.clear();
     this.audio.setMatchPoint(false);
     this.audio.setBgmPhase('intro');
     this.flow.toTitle();
@@ -1619,6 +1619,7 @@ export class VolleyballGame {
 
   _syncVenueEnvironment(resetNormalLighting = false) {
     if (!this.env || !this.court.venue) return;
+    this.retinalGlare?.clear();
     this.env.bindVenue(this.court.venue, this.court.venueMeta);
     if (resetNormalLighting) {
       this.env.rollMatchConditions(true);
@@ -1656,7 +1657,7 @@ export class VolleyballGame {
     }
   }
 
-  _updateLightingOverlays() {
+  _updateLightingOverlays(dt = 0.016) {
     if (!this.hud || !this.env) return;
     const post = this.env.getPostProcessingSettings();
     if (this.hud.lightingDim) {
@@ -1664,64 +1665,15 @@ export class VolleyballGame {
       this.hud.lightingDim.classList.toggle('hidden', !showDim);
       this.hud.lightingDim.style.opacity = showDim ? String(post.dimVignette) : '0';
     }
-    if (this.hud.lightingGlare) {
-      const flare = this.mode !== 'menu' ? this.env.glareFlare || 0 : 0;
-      const core = this.mode !== 'menu' ? this.env.glareCore || 0 : 0;
-      const adapt = this.mode !== 'menu' ? this.env.glareEyeAdapt || 0 : 0;
-      const kind = this.env.glareKind || 'none';
-      const showGlare = flare > 0.015 || core > 0.015 || adapt > 0.015;
-      this.hud.lightingGlare.classList.toggle('hidden', !showGlare);
-
-      if (showGlare) {
-        const px = this.env.glareScreenPos.x * 100;
-        const py = this.env.glareScreenPos.y * 100;
-        const isWarmWindow = kind === 'window';
-
-        // === LAYER A (< 25°): Dynamic Cross Starburst + 3 Chromatic Optical Lens Flare Rings ===
-        if (this.hud.glareStarburst) {
-          this.hud.glareStarburst.style.opacity = Math.min(1, flare * 1.15).toFixed(3);
-          this.hud.glareStarburst.style.left = `${px.toFixed(1)}%`;
-          this.hud.glareStarburst.style.top = `${py.toFixed(1)}%`;
-          const sbScale = 0.45 + flare * 0.95 + core * 0.55;
-          const sbRot = (px - 50) * 0.45 + (py - 50) * 0.25;
-          this.hud.glareStarburst.style.transform = `translate(-50%, -50%) scale(${sbScale.toFixed(3)}) rotate(${sbRot.toFixed(1)}deg)`;
-        }
-
-        // Optical flare rings aligned along the axis from the lamp through screen center (50%, 50%)!
-        const placeFlareRing = (el, tAxis, scaleBase, alphaMult) => {
-          if (!el) return;
-          const rx = 50 + (50 - px) * tAxis;
-          const ry = 50 + (50 - py) * tAxis;
-          el.style.left = `${rx.toFixed(1)}%`;
-          el.style.top = `${ry.toFixed(1)}%`;
-          el.style.opacity = Math.min(0.95, flare * alphaMult).toFixed(3);
-          const sc = scaleBase * (0.75 + flare * 0.55);
-          el.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(3)})`;
-        };
-        placeFlareRing(this.hud.glareFlare1, 0.42, 0.95, 0.92);
-        placeFlareRing(this.hud.glareFlare2, 0.85, 1.05, 0.85);
-        placeFlareRing(this.hud.glareFlare3, 1.32, 1.0, 0.78);
-
-        // === LAYER B (< 12° or Ball-Lamp Overlap): Localized Intense Radial White-Out Wash ===
-        if (this.hud.glareCoreWash) {
-          const coreAlpha = Math.min(0.96, core * 1.05 + flare * 0.22);
-          this.hud.glareCoreWash.style.opacity = coreAlpha.toFixed(3);
-          if (isWarmWindow) {
-            this.hud.glareCoreWash.style.background = `radial-gradient(circle at ${px.toFixed(1)}% ${py.toFixed(1)}%, rgba(255,253,240,0.96) 0%, rgba(255,238,185,0.72) 18%, rgba(254,215,120,0.28) 40%, rgba(255,255,255,0) 68%)`;
-          } else {
-            this.hud.glareCoreWash.style.background = `radial-gradient(circle at ${px.toFixed(1)}% ${py.toFixed(1)}%, rgba(255,255,255,1.0) 0%, rgba(242,249,255,0.88) 16%, rgba(212,236,255,0.44) 36%, rgba(255,255,255,0) 66%)`;
-          }
-        }
-
-        // === LAYER C (Eye Adaptation Recovery): 0.6s~1.0s Lingering Upper-Biased White Veil ===
-        if (this.hud.glareEyeAdapt) {
-          const adaptAlpha = Math.min(0.54, adapt * (isWarmWindow ? 0.38 : 0.52));
-          this.hud.glareEyeAdapt.style.opacity = adaptAlpha.toFixed(3);
-          this.hud.glareEyeAdapt.style.background = isWarmWindow
-            ? 'radial-gradient(ellipse at 50% 28%, rgba(255,248,225,0.95) 0%, rgba(255,242,205,0.58) 52%, rgba(255,255,255,0.18) 100%)'
-            : 'radial-gradient(ellipse at 50% 26%, rgba(255,255,255,0.98) 0%, rgba(236,246,255,0.68) 48%, rgba(224,242,254,0.22) 100%)';
-        }
-      }
+    if (this.retinalGlare) {
+      this.retinalGlare.updateAndRender(dt, {
+        active: this.mode !== 'menu' && !this.paused && !this.storyCutsceneActive && !this.mvpCameraState.active,
+        camera: this.camera,
+        venue: this.court.venue,
+        venueMeta: this.court.venueMeta,
+        ballPos: this.ball.pos,
+        ballActive: this.ball.active && !this.ball.heldBy,
+      });
     }
   }
 
@@ -3766,7 +3718,7 @@ export class VolleyballGame {
       }
 
       this.env.update(dt, this.camera, this.ball.active && !this.ball.heldBy ? this.ball.pos : null);
-      this._updateLightingOverlays();
+      this._updateLightingOverlays(dt);
       this.court.update(dt, this.env.getPhysicsEnv());
       this._updateSparks(dt);
       return;
@@ -3798,7 +3750,7 @@ export class VolleyballGame {
       this.showcaseBall.rotation.y += dt * 0.45;
 
       this.env.update(dt, this.camera, this.ball.active && !this.ball.heldBy ? this.ball.pos : null);
-      this._updateLightingOverlays();
+      this._updateLightingOverlays(dt);
       this.court.update(dt, this.env.getPhysicsEnv());
       this.ai.update(dt, {
         rallyActive: false,
@@ -4041,7 +3993,7 @@ export class VolleyballGame {
     }
 
     this.env.update(dt, this.camera, this.ball.active && !this.ball.heldBy ? this.ball.pos : null);
-    this._updateLightingOverlays();
+    this._updateLightingOverlays(dt);
     this.court.update(dt, this.env.getPhysicsEnv(), {
       pos: this.ball.pos,
       vel: this.ball.vel,
@@ -4303,5 +4255,6 @@ export class VolleyballGame {
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
     this.bloomPass.setSize(w, h);
+    this.retinalGlare?.resize();
   }
 }

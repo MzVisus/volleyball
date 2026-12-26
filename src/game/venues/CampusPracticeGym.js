@@ -129,20 +129,10 @@ export class CampusPracticeGym {
     fill.position.set(14, 12, -8);
     this.group.add(fill);
 
-    // 4 High-Bay Mercury / Fluorescent Ceiling Lamps (dim aging tungsten on sunset_dim, crisp glowing tubes on glare modes!)
+    // 4 Clean, crisp high-brightness ceiling fluorescent tubes (ZERO foggy 3D halo meshes!)
     const lampColor = this.isSunsetDim ? 0xd9a962 : this.isNight ? 0xffffff : 0xfffef2;
     const lampMat = new THREE.MeshBasicMaterial({ color: lampColor });
     const frameMat = createCelMaterial({ color: 0x293548, bands: 2 });
-    const glowHaloMat = this.enableLampGlare
-      ? new THREE.MeshBasicMaterial({
-          color: this.isNight ? 0xe0f2fe : 0xfffbeb,
-          transparent: true,
-          opacity: this.isNight ? 0.24 : 0.15,
-          blending: THREE.AdditiveBlending,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        })
-      : null;
 
     [-5.5, 5.5].forEach((z) => {
       [-3.8, 3.8].forEach((x) => {
@@ -155,13 +145,6 @@ export class CampusPracticeGym {
         tube.rotation.x = Math.PI / 2;
         tube.position.set(x, 10.62, z);
         this.group.add(body, tube);
-
-        if (glowHaloMat) {
-          const halo = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.35), glowHaloMat);
-          halo.rotation.x = Math.PI / 2;
-          halo.position.set(x, 10.58, z);
-          this.group.add(halo);
-        }
       });
     });
   }
