@@ -92,11 +92,11 @@ export class AnimeVolleyballGym {
     this.scene.background = new THREE.Color(0x162238);
     this.scene.fog = new THREE.Fog(0x18253d, 48, 105);
 
-    // Bright, high-contrast enclosed Nationals championship lighting (ZERO windows, ZERO blinding glare!)
-    const hemi = new THREE.HemisphereLight(0xf8fbff, 0x26354d, 1.24);
+    // Balanced, comfortable enclosed Nationals arena lighting (normal brightness, ZERO windows, ZERO glare!)
+    const hemi = new THREE.HemisphereLight(0xeef4ff, 0x1e293b, 0.72);
     this.group.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff9ee, 2.28);
+    const keyLight = new THREE.DirectionalLight(0xfff8ec, 1.32);
     keyLight.position.set(11, 21, 9);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
@@ -109,44 +109,28 @@ export class AnimeVolleyballGym {
     keyLight.shadow.bias = -0.0005;
     this.group.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xcfe5ff, 0.96);
+    const fillLight = new THREE.DirectionalLight(0xc7defa, 0.36);
     fillLight.position.set(-14, 16, -12);
     this.group.add(fillLight);
 
-    // Overhead high-bay arena spotlight banks + crisp volumetric spotlight beams!
-    const lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    // Clean, minimal 4-fixture overhead stadium ceiling lights (no blinding spotlight cones!)
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xe2ecfa });
     const housingMat = createCelMaterial({ color: 0x1e293b, bands: 2 });
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: 0xf0f9ff,
-      transparent: true,
-      opacity: 0.055,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
 
     const fixtureCoords = [
-      [-8.5, 15.8, -10.5],
-      [8.5, 15.8, -10.5],
-      [-8.5, 15.8, 0],
-      [8.5, 15.8, 0],
-      [-8.5, 15.8, 10.5],
-      [8.5, 15.8, 10.5],
+      [-7.5, 16.0, -7.5],
+      [7.5, 16.0, -7.5],
+      [-7.5, 16.0, 7.5],
+      [7.5, 16.0, 7.5],
     ];
     fixtureCoords.forEach(([fx, fy, fz]) => {
       this.lightFixturePositions.push(new THREE.Vector3(fx, fy, fz));
-      const box = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.34, 0.9), housingMat);
-      box.position.set(fx, fy + 0.16, fz);
-      const lens = new THREE.Mesh(new THREE.PlaneGeometry(1.95, 0.7), lampMat);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.30, 0.78), housingMat);
+      box.position.set(fx, fy + 0.15, fz);
+      const lens = new THREE.Mesh(new THREE.PlaneGeometry(1.65, 0.56), lampMat);
       lens.rotation.x = Math.PI / 2;
       lens.position.set(fx, fy - 0.02, fz);
       this.group.add(box, lens);
-
-      // Dramatic Nationals Arena Spotlight Beam angling toward the court!
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(4.4, 15.6, 14, 1, true), beamMat);
-      cone.position.set(fx * 0.65, fy * 0.5, fz * 0.72);
-      cone.rotation.z = fx > 0 ? -0.22 : 0.22;
-      this.group.add(cone);
     });
   }
 

@@ -29,7 +29,7 @@ export const VENUE_CATEGORIES = [
     en: 'INDOOR',
     desc: '無風雨干擾・啟用隨機燈光',
     emoji: '🏠',
-    venueIds: ['anime_gym', 'royal_castle', 'campus_practice_gym', 'warehouse_court', 'private_club_gym'],
+    venueIds: ['anime_gym', 'campus_practice_gym', 'royal_castle', 'warehouse_court', 'private_club_gym'],
   },
   {
     id: 'semi_indoor',
@@ -83,8 +83,8 @@ export const VENUE_REGISTRY = {
   },
   campus_practice_gym: {
     id: 'campus_practice_gym',
-    name: '學校室內體育館',
-    subtitle: '深色木地板・白天高窗眩光＋燈光直射',
+    name: '學校體育館',
+    subtitle: '深木地板・白天高窗＋頂燈刺眼眩光',
     emoji: '🏫',
     category: 'indoor',
     hasArtificialLighting: true,

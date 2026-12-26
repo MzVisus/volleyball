@@ -60,7 +60,7 @@ function createWornWoodTexture() {
 export class CampusPracticeGym {
   constructor(scene) {
     this.id = 'campus_practice_gym';
-    this.displayName = '學校室內體育館';
+    this.displayName = '學校體育館';
     this.scene = scene;
     this.group = new THREE.Group();
     scene.add(this.group);
@@ -80,15 +80,14 @@ export class CampusPracticeGym {
   }
 
   _buildLighting() {
-    this.scene.background = new THREE.Color(0x283546);
-    this.scene.fog = new THREE.Fog(0x283546, 40, 86);
+    this.scene.background = new THREE.Color(0x243040);
+    this.scene.fog = new THREE.Fog(0x243040, 40, 86);
 
-    // High-contrast School Gym Lighting: warm afternoon sky bounce vs deep mahogany floor shadow!
-    const hemi = new THREE.HemisphereLight(0xfff6dc, 0x3b271a, 1.12);
+    // Comfortable, natural School Gym room brightness (NOT overexposed — glare comes from looking directly at lamps/windows!)
+    const hemi = new THREE.HemisphereLight(0xfff4dc, 0x342317, 0.72);
     this.group.add(hemi);
 
-    // Strong warm afternoon sunlight slanting sharply through left high clerestory windows!
-    const key = new THREE.DirectionalLight(0xffe0a3, 2.38);
+    const key = new THREE.DirectionalLight(0xffdfab, 1.32);
     key.position.set(-16.5, 11.2, 5.5);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
@@ -101,20 +100,19 @@ export class CampusPracticeGym {
     key.shadow.bias = -0.0005;
     this.group.add(key);
 
-    // Crisp cool-blue opposite fill so white-yellow-blue volleyball has rich 3D cel shading in shadow!
-    const fill = new THREE.DirectionalLight(0xc7e2ff, 0.72);
+    const fill = new THREE.DirectionalLight(0xc2dcf8, 0.34);
     fill.position.set(14, 12, -8);
     this.group.add(fill);
 
-    // Classic school gym caged fluorescent ceiling fixtures
-    const lampMat = new THREE.MeshBasicMaterial({ color: 0xfffef0 });
+    // Minimal 4-fixture school gym ceiling fluorescent lamps (clean count, triggers stinging glare when looked directly at!)
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xfffef2 });
     const frameMat = createCelMaterial({ color: 0x334155, bands: 2 });
-    [-8, 0, 8].forEach((z) => {
-      [-4.2, 4.2].forEach((x) => {
+    [-5.5, 5.5].forEach((z) => {
+      [-3.8, 3.8].forEach((x) => {
         this.lightFixturePositions.push(new THREE.Vector3(x, 10.6, z));
-        const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.22, 0.62), frameMat);
-        body.position.set(x, 10.75, z);
-        const tube = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.45), lampMat);
+        const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.20, 0.56), frameMat);
+        body.position.set(x, 10.74, z);
+        const tube = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.40), lampMat);
         tube.rotation.x = Math.PI / 2;
         tube.position.set(x, 10.62, z);
         this.group.add(body, tube);
@@ -170,7 +168,7 @@ export class CampusPracticeGym {
     const rayMat = new THREE.MeshBasicMaterial({
       color: 0xffebb8,
       transparent: true,
-      opacity: 0.115,
+      opacity: 0.055,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
@@ -178,7 +176,7 @@ export class CampusPracticeGym {
     const floorPatchMat = new THREE.MeshBasicMaterial({
       color: 0xffe8b0,
       transparent: true,
-      opacity: 0.13,
+      opacity: 0.055,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
