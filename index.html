@@ -409,18 +409,40 @@
         <div class="panel-heading"><span>02</span> 賽事難度 &amp; 場地選擇</div>
 
         <div class="custom-section">
-          <div class="custom-label">賽事難度 <span>DIFFICULTY</span></div>
-          <div class="diff-cards" id="diff-cards">
-            <button type="button" class="diff-btn" data-diff="casual">
-              <b>新手</b><small>ROOKIE</small>
+          <div class="custom-label">對手難度（1.0★ ～ 3.5★ 曲線對齊）<span>AI TIER</span></div>
+          <div class="diff-star-grid" id="diff-cards">
+            <button type="button" class="diff-btn" data-diff="star_1_0" title="高中野場 Lv.1~2・反應0.45s・無攔網">
+              <b>1.0★</b><small>高中野場</small>
             </button>
-            <button type="button" class="diff-btn active" data-diff="normal">
-              <b>校隊</b><small>VARSITY</small>
+            <button type="button" class="diff-btn" data-diff="star_1_5" title="野場進階 Lv.2~3・反應0.38s">
+              <b>1.5★</b><small>野場進階</small>
             </button>
-            <button type="button" class="diff-btn" data-diff="pro">
-              <b>全國大賽</b><small>NATIONALS</small>
+            <button type="button" class="diff-btn" data-diff="star_2_0" title="大學系隊 Lv.3~4・反應0.32s・單人攔網">
+              <b>2.0★</b><small>大學系隊</small>
+            </button>
+            <button type="button" class="diff-btn active" data-diff="star_2_5" title="系際強校 Lv.5~6・反應0.24s・移位攔網">
+              <b>2.5★</b><small>系際強校</small>
+            </button>
+            <button type="button" class="diff-btn" data-diff="star_3_0" title="系際盃強敵 Lv.6~7・2.40m高打點・斜線變線">
+              <b>3.0★</b><small>系際強敵</small>
+            </button>
+            <button type="button" class="diff-btn is-boss-tier" data-diff="star_3_5" title="最終魔王 Lv.7~8・反應0.16s・雙人併跳攔網＋強跳發">
+              <b>3.5★</b><small>魔王雙攔</small>
             </button>
           </div>
+          <div class="diff-tier-detail" id="diff-tier-detail">Lv.5~6・高打點・反應 0.24s・移位攔網</div>
+        </div>
+
+        <!-- Free Match Unlimited Sandbox 3D Stat Allocation (Attack / Defense / Jump 1~10) -->
+        <div class="custom-section sandbox-stats-box">
+          <div class="sandbox-head-row">
+            <div class="custom-label" style="margin:0">自由對戰能力配點 <span>SANDBOX</span></div>
+            <div class="sandbox-quick-btns">
+              <button type="button" id="btn-sandbox-max" class="btn-sandbox-max" title="將攻擊、防守、跳躍全部拉滿至 Lv.10！">🔥 一鍵全滿 Lv.10</button>
+              <button type="button" id="btn-sandbox-sync" class="btn-sandbox-sync" title="套用目前劇情模式的配點等級">↺ 同步劇情</button>
+            </div>
+          </div>
+          <div id="sandbox-stats-rows" class="sandbox-stats-rows"></div>
         </div>
 
         <div class="custom-section">
@@ -580,7 +602,7 @@
             <optgroup label="🏠 室內場（無風雨・隨機燈光）">
               <option value="anime_gym">🏆 全國大賽體育館</option>
               <option value="royal_castle">🏰 歐式古堡大廳排球場</option>
-              <option value="campus_practice_gym">🏫 一般校園練習場</option>
+              <option value="campus_practice_gym">🏫 學校室內體育館（高窗眩光）</option>
               <option value="warehouse_court">🏭 倉庫改建排球場</option>
               <option value="private_club_gym">🏐 鐵皮鋼構排球館</option>
             </optgroup>

@@ -3,6 +3,7 @@ import { COURT, DIFFICULTY, PHYSICS, PLAYER, TACTICS } from './constants.js';
 import { BallPhysics } from './BallPhysics.js';
 import { CharacterMesh } from './CharacterMesh.js';
 import { ANIME_HAIR_COLORS, ANIME_EYE_COLORS } from './CharacterModelLibrary.js';
+import { AI_STAR_TIERS, computeAIStatsFromLevels } from './HeroStatsManager.js';
 
 class AIAgent {
   constructor(scene, config) {
@@ -227,7 +228,22 @@ export class AIController {
     };
     this.lastFirstTouchQuality = 'good'; // 'perfect' | 'good' | 'poor'
 
+    // === 3D Nonlinear Stat Profiles for Opponent & Ally AI (Same E = 1/2 mv^2 curve as Protagonist!) ===
+    this.oppAIStats = computeAIStatsFromLevels(AI_STAR_TIERS.star_2_5.oppLevels);
+    this.allyAIStats = computeAIStatsFromLevels(AI_STAR_TIERS.star_2_5.allyLevels);
+    this.allowDoubleBlock = false;
+
     this.onAITouch = null; // (team, role, actionLabel) => void
+  }
+
+  /**
+   * Aligns both Opponent AI and Ally AI to the shared nonlinear 3D Stat Curve (Attack/Defense/Jump Lv.1~10)!
+   */
+  setAIStatTier(tier = null) {
+    const t = tier || AI_STAR_TIERS.star_2_5;
+    this.oppAIStats = computeAIStatsFromLevels(t.oppLevels);
+    this.allyAIStats = computeAIStatsFromLevels(t.allyLevels);
+    this.allowDoubleBlock = Boolean(t.allowDoubleBlock);
   }
 
   /**
@@ -295,12 +311,55 @@ export class AIController {
   }
 
   setDifficulty(key) {
-    this.difficultyKey = DIFFICULTY[key] ? key : 'normal';
+    const resolved = DIFFICULTY[key] ? key : 'star_2_5';
+    this.difficultyKey = resolved;
     this.customDifficultyOverride = null;
+    const tierMap = {
+      casual: AI_STAR_TIERS.star_1_5,
+      normal: AI_STAR_TIERS.star_2_5,
+      pro: AI_STAR_TIERS.star_3_5,
+    };
+    const tier = AI_STAR_TIERS[resolved] || tierMap[resolved] || AI_STAR_TIERS.star_2_5;
+    this.setAIStatTier(tier);
   }
 
-  setCustomDifficulty(cfg = null) {
-    this.customDifficultyOverride = cfg ? { ...DIFFICULTY.casual, ...cfg } : null;
+  setCustomDifficulty(cfg = null, statTier = null) {
+    if (statTier) {
+      this.setAIStatTier(statTier);
+    }
+    if (!cfg) {
+      this.customDifficultyOverride = null;
+      return;
+    }
+    const base = statTier
+      ? {
+          aiMoveSpeed: this.oppAIStats.aiMoveSpeed,
+          aiServePower: this.oppAIStats.aiServeSpeed,
+          aiSpikePower: this.oppAIStats.aiSpikeSpeed,
+          aiBlockChance: statTier.aiBlockChance,
+          aiBlockReactDelay: statTier.aiBlockReactDelay,
+          allowDoubleBlock: statTier.allowDoubleBlock,
+          aiErrorMargin: statTier.aiErrorMargin,
+          aiFloatChance: statTier.aiFloatChance,
+          aiDiveChance: statTier.aiDiveChance,
+          aiWristCutChance: statTier.aiWristCutChance,
+          aiJumpServeChance: statTier.aiJumpServeChance,
+        }
+      : DIFFICULTY.star_1_5;
+    this.customDifficultyOverride = {
+      ...base,
+      ...cfg,
+      // Enforce stat-curve aligned speeds, reaction delay & double-block flags when Story tier is provided!
+      ...(statTier
+        ? {
+            aiMoveSpeed: this.oppAIStats.aiMoveSpeed,
+            aiServePower: this.oppAIStats.aiServeSpeed,
+            aiSpikePower: this.oppAIStats.aiSpikeSpeed,
+            aiBlockReactDelay: statTier.aiBlockReactDelay,
+            allowDoubleBlock: statTier.allowDoubleBlock,
+          }
+        : {}),
+    };
   }
 
   /**
@@ -690,8 +749,9 @@ export class AIController {
 
     this.all.forEach((a) => {
       if (!a.mesh.root.visible) return;
-      let spd = diff.aiMoveSpeed;
-      if (a.team === 'player' && allyChasing) spd *= 1.5;
+      const teamStats = a.team === 'player' ? this.allyAIStats : this.oppAIStats;
+      let spd = teamStats ? teamStats.aiMoveSpeed : diff.aiMoveSpeed;
+      if (a.team === 'player' && allyChasing) spd *= 1.48;
       if (a.team === 'opp' && oppChasing) spd *= 1.42;
       a.updatePhysics(dt, spd, ballPos, playerPos, time);
     });
@@ -868,8 +928,9 @@ export class AIController {
       }
 
       const dist = Math.hypot(ball.pos.x - spiker.pos.x, ball.pos.z - spiker.pos.z);
+      const allyJumpVel = this.allyAIStats ? this.allyAIStats.aiJumpVel : 5.85;
       if (spiker.isGrounded && dist < 2.25 && arrival && arrival.time < 0.50 && ball.pos.y > 2.15) {
-        spiker.jump(6.15);
+        spiker.jump(allyJumpVel);
         spiker.vel.z = Math.min(spiker.vel.z, -2.35);
         spiker.mesh.setExpression('fierce');
         spiker.mesh.triggerPose('spike_charge', 0.65);
@@ -897,8 +958,9 @@ export class AIController {
         const targetPt = new THREE.Vector3(aimX, 0.2, aimZ);
         const horizDist = Math.hypot(aimX - ball.pos.x, aimZ - ball.pos.z);
 
-        const approachBonus = !spiker.isGrounded ? 1.14 : 1.0;
-        const spikeSpeed = (14.4 + Math.random() * 1.6) * approachBonus;
+        const approachBonus = !spiker.isGrounded ? 1.12 : 1.0;
+        const baseAllySpike = this.allyAIStats ? this.allyAIStats.aiSpikeSpeed : 14.4;
+        const spikeSpeed = (baseAllySpike + Math.random() * 1.2) * approachBonus;
         const flightTime = THREE.MathUtils.clamp(horizDist / spikeSpeed, 0.45, 0.88);
         const vel = BallPhysics.computeArcVelocity(ball.pos, targetPt, flightTime);
 
@@ -1339,7 +1401,11 @@ export class AIController {
     const ball = this.ball;
     const land = ball.predictedLanding;
 
-    // --- 1. OPPONENT SETTER (#10) DISCIPLINED READ-BLOCKING (NO MORE RANDOM EARLY JUMPS!) ---
+    // --- 1. OPPONENT NET BLOCKING (Single Read-Block on 1.5★~3.0★, Synchronized 2-MAN DOUBLE BLOCK on 3.5★ Bosses!) ---
+    const isDoubleBlockActive = Boolean(diff.allowDoubleBlock || this.allowDoubleBlock) && this.oppBlocker.mesh.root.visible && !practiceDrill;
+    const oppJumpVel = this.oppAIStats ? this.oppAIStats.aiJumpVel : 5.65;
+    const oppBlockReachOffset = this.oppAIStats ? Math.max(2.0, this.oppAIStats.aiMaxReachY) : 2.35;
+
     if (this.oppSetter.mesh.root.visible && activeTeamSide === 'player' && teamTouches === 2) {
       if (this.oppSetter.blockDelayTimer > 0) {
         this.oppSetter.blockDelayTimer -= dt;
@@ -1351,12 +1417,17 @@ export class AIController {
 
         const arrival = ball.predictArrivalAtHeight(3.1, true);
         const trackX = arrival
-          ? THREE.MathUtils.clamp(arrival.pos.x * 0.75 + activeAllyPos.x * 0.25, -4.35, 4.35)
-          : THREE.MathUtils.clamp(ball.pos.x, -4.35, 4.35);
-        this.oppSetter.targetPos.set(trackX, 0, -0.74);
+          ? THREE.MathUtils.clamp(arrival.pos.x * 0.75 + activeAllyPos.x * 0.25, -4.15, 4.15)
+          : THREE.MathUtils.clamp(ball.pos.x, -4.15, 4.15);
 
-        // Disciplined jump rule: ONLY jump when the active attacker actually jumps near the attack zone
-        // AND the ball is descending/arriving near the hitting window!
+        if (isDoubleBlockActive) {
+          // 2-Man Synchronized Double Block Wall (#10 + #4 side-by-side sealing cross & line!)
+          this.oppSetter.targetPos.set(THREE.MathUtils.clamp(trackX - 0.56, -4.3, 3.8), 0, -0.74);
+          this.oppBlocker.targetPos.set(THREE.MathUtils.clamp(trackX + 0.56, -3.8, 4.3), 0, -0.74);
+        } else {
+          this.oppSetter.targetPos.set(trackX, 0, -0.74);
+        }
+
         const attackerAirAttacking = activeAllyAirborne && activeAllyPos.z < 4.8;
         const attackerNearBall = Math.hypot(ball.pos.x - activeAllyPos.x, ball.pos.z - activeAllyPos.z) < 2.6;
         const ballReadyToHit = arrival ? arrival.time < 0.48 : ball.vel.y < 1.2 && ball.pos.y > 2.25;
@@ -1367,37 +1438,50 @@ export class AIController {
           attackerAirAttacking &&
           attackerNearBall &&
           ballReadyToHit &&
-          Math.abs(this.oppSetter.pos.x - trackX) < 1.45
+          Math.abs(this.oppSetter.pos.x - trackX) < 1.65
         ) {
-          this.oppSetter.jump(5.85);
-          this.oppSetter.mesh.triggerPose('block', 0.78);
-          this.oppSetter.mesh.showCallout('敵舉球攔網！✋', 0.9, 'rgba(244, 63, 94, 0.94)');
+          this.oppSetter.jump(oppJumpVel);
+          this.oppSetter.mesh.triggerPose('block', 0.80);
+
+          if (isDoubleBlockActive && this.oppBlocker.isGrounded && Math.abs(this.oppBlocker.pos.x - trackX) < 2.35) {
+            this.oppBlocker.jump(oppJumpVel * 1.03);
+            this.oppBlocker.mesh.triggerPose('block', 0.82);
+            this.oppSetter.mesh.showCallout('雙人併跳鐵壁攔網！！✋✋', 1.05, 'rgba(225, 29, 72, 0.98)');
+            this.oppBlocker.mesh.showCallout('封死路線！！✋', 0.95, 'rgba(244, 63, 94, 0.96)');
+          } else {
+            this.oppSetter.mesh.showCallout('敵方起跳攔網！✋', 0.9, 'rgba(244, 63, 94, 0.94)');
+          }
         }
       }
 
-      if (!this.oppSetter.isGrounded && this.oppSetter.touchCooldown <= 0 && ball.vel.z < -4.0) {
-        const blockCenter = new THREE.Vector3(this.oppSetter.pos.x, this.oppSetter.pos.y + 2.38, -0.45);
-        const dx = Math.abs(ball.pos.x - blockCenter.x);
-        const signedDy = ball.pos.y - blockCenter.y;
-        const dz = Math.abs(ball.pos.z - blockCenter.z);
-        if (dx < 0.78 && signedDy >= -0.76 && signedDy <= 0.70 && dz < 0.68) {
-          this.oppSetter.touchCooldown = 0.65;
-          const res = BallPhysics.computeBlockDeflection(ball.pos, blockCenter, ball.vel, 'opp');
-          const badgeBg = res.isCleanStuff
-            ? 'rgba(244, 63, 94, 0.98)'
-            : res.kind === 'head'
-            ? 'rgba(251, 146, 60, 0.98)'
-            : 'rgba(168, 85, 247, 0.96)';
-          this.oppSetter.mesh.showCallout(res.callout, 1.25, badgeBg);
-          ball.lastTouchTeam = 'opp';
-          ball.lastTouchRole = res.role;
-          ball.launch(res.vel, res.omega, res.colorHex, 'normal');
-          this.audio.playHit('block', res.audioQuality, 0);
-          if (res.kind === 'head' || res.kind === 'outside_hand') {
-            this.audio.playCrowdGasp();
+      // Check mid-air block collision on BOTH active blockers (single or synchronized 2-man double wall!)
+      const activeBlockers = isDoubleBlockActive ? [this.oppSetter, this.oppBlocker] : [this.oppSetter];
+      for (const blk of activeBlockers) {
+        if (!blk.isGrounded && blk.touchCooldown <= 0 && ball.vel.z < -4.0) {
+          const blockCenter = new THREE.Vector3(blk.pos.x, blk.pos.y + oppBlockReachOffset, -0.45);
+          const dx = Math.abs(ball.pos.x - blockCenter.x);
+          const signedDy = ball.pos.y - blockCenter.y;
+          const dz = Math.abs(ball.pos.z - blockCenter.z);
+          if (dx < 0.78 && signedDy >= -0.76 && signedDy <= 0.70 && dz < 0.68) {
+            this.oppSetter.touchCooldown = 0.65;
+            this.oppBlocker.touchCooldown = 0.65;
+            const res = BallPhysics.computeBlockDeflection(ball.pos, blockCenter, ball.vel, 'opp');
+            const badgeBg = res.isCleanStuff
+              ? 'rgba(244, 63, 94, 0.98)'
+              : res.kind === 'head'
+              ? 'rgba(251, 146, 60, 0.98)'
+              : 'rgba(168, 85, 247, 0.96)';
+            blk.mesh.showCallout(isDoubleBlockActive && res.isCleanStuff ? '雙人鐵壁封殺！！✋✋' : res.callout, 1.25, badgeBg);
+            ball.lastTouchTeam = 'opp';
+            ball.lastTouchRole = res.role;
+            ball.launch(res.vel, res.omega, res.colorHex, 'normal');
+            this.audio.playHit('block', res.audioQuality, 0);
+            if (res.kind === 'head' || res.kind === 'outside_hand') {
+              this.audio.playCrowdGasp();
+            }
+            if (this.onAITouch) this.onAITouch('opp', 'block', isDoubleBlockActive && res.isCleanStuff ? '敵方雙人併跳鐵壁封殺！！' : res.status);
+            return;
           }
-          if (this.onAITouch) this.onAITouch('opp', 'block', res.status);
-          return;
         }
       }
     }
@@ -1410,9 +1494,11 @@ export class AIController {
       if (this.oppSetter.mesh.root.visible && !(activeTeamSide === 'player' && teamTouches === 2)) {
         this.oppSetter.targetPos.set(THREE.MathUtils.clamp(playerPos.x * 0.6, -3.2, 3.2), 0, -0.85);
       }
-      // Both #11 and #4 cover backcourt defense while #10 blocks at the net!
+      // #11 covers right backcourt; #4 covers left backcourt UNLESS sliding up for 2-man Double Block!
       if (this.oppSpiker.mesh.root.visible) this.oppSpiker.targetPos.set(2.3, 0, -5.2);
-      if (this.oppBlocker.mesh.root.visible) this.oppBlocker.targetPos.set(-2.3, 0, -5.0);
+      if (this.oppBlocker.mesh.root.visible && !(isDoubleBlockActive && activeTeamSide === 'player' && teamTouches === 2)) {
+        this.oppBlocker.targetPos.set(-2.3, 0, -5.0);
+      }
       return;
     }
 
@@ -1648,8 +1734,8 @@ export class AIController {
 
       const dist = Math.hypot(ball.pos.x - attacker.pos.x, ball.pos.z - attacker.pos.z);
       if (attacker.isGrounded && dist < 2.2 && arrival && arrival.time < 0.52 && ball.pos.y > 2.2) {
-        // Athletic forward approach leap -> Full Airborne Bow-and-Arrow Cock!
-        attacker.jump(6.05);
+        // Athletic forward approach leap scaled by Opponent Jump Stat (Lv.1~2 low ~1.98m -> Lv.7~8 high ~2.47m)!
+        attacker.jump(oppJumpVel);
         attacker.vel.z = Math.max(attacker.vel.z, 2.4);
         attacker.mesh.triggerPose('spike_charge', 0.65);
         attacker.mesh.showCallout('助跑重扣！！', 0.9, 'rgba(225, 29, 72, 0.96)');

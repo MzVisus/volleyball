@@ -20,7 +20,7 @@ import { GameFlowManager, FLOW_STATE } from './GameFlowManager.js';
 import { drawHeroPortrait, drawAnimeCutIn, EXPRESSION_META } from './AnimePortraitRenderer.js';
 import { StoryDialogueUI } from './StoryDialogueUI.js';
 import { StoryProgressStore, getStageById, getNextStageId, STORY_TITLES } from './StoryData.js';
-import { HeroStatsManager } from './HeroStatsManager.js';
+import { HeroStatsManager, getStoryAIStatTier } from './HeroStatsManager.js';
 
 export class VolleyballGame {
   constructor(container) {
@@ -163,11 +163,11 @@ export class VolleyballGame {
     this.phaseTimer = 0;
     this.elapsed = 0;
 
-    // Protagonist 3D Attribute Allocation System (Attack / Defense / Jump — Nonlinear Kinetic-Energy Curve!)
+    // Protagonist 3D Attribute Allocation System (Story earned levels vs Free Match unlimited sandbox!)
     this.heroStats = new HeroStatsManager();
-    this.player.applyHeroStats(this.heroStats.getEffectiveStats());
-    this.heroStats.onChange((snap) => {
-      this.player.applyHeroStats(snap.effective);
+    this.player.applyHeroStats(this.getActiveHeroStats());
+    this.heroStats.onChange(() => {
+      this.player.applyHeroStats(this.getActiveHeroStats());
     });
 
     // Charged Serve Toss State
@@ -709,8 +709,9 @@ export class VolleyballGame {
 
     this.ai.regenerateTeamRoster(this.teamMode);
     this.ai.setAllVisible();
-    this.ai.setCustomDifficulty(stage.aiConfig);
+    this.ai.setCustomDifficulty(stage.aiConfig, getStoryAIStatTier(stage.id));
     this.ai.setSetterAccuracyProfile(this._getStorySetterProfile(stage));
+    this.player.applyHeroStats(this.getActiveHeroStats());
     this.player.stamina = PLAYER.MAX_STAMINA;
 
     // Apply Initial Buffs / Debuffs & Permanent 1.6 Cut-Spin Mastery Bonus (for stages 1.7+)
@@ -1232,6 +1233,17 @@ export class VolleyballGame {
   }
 
   // === Public API for Menus & GameFlowManager ===
+  /**
+   * Returns active 3D Hero Stats:
+   * - Story Mode: earned progression stats (Lv.2 base + earned clear points)
+   * - Free Match & Practice: unlimited sandbox stats so players can freely test builds (including Lv.10 Max!)
+   */
+  getActiveHeroStats() {
+    return this.mode === 'story'
+      ? this.heroStats.getEffectiveStats()
+      : this.heroStats.getSandboxEffectiveStats();
+  }
+
   upgradeHeroStat(statKey) {
     const res = this.heroStats.upgradeStat(statKey);
     if (res.ok) {
@@ -1246,6 +1258,25 @@ export class VolleyballGame {
       this.audio.playResetChime();
     }
     return ok;
+  }
+
+  adjustSandboxHeroStat(statKey, delta) {
+    const res = this.heroStats.adjustSandboxStat(statKey, delta);
+    if (res.ok) {
+      if (delta > 0) this.audio.playUpgradeChime(res.newLevel);
+      else this.audio.playResetChime();
+    }
+    return res;
+  }
+
+  setSandboxHeroMaxAll() {
+    this.heroStats.setSandboxMaxAll();
+    this.audio.playUpgradeChime(10);
+  }
+
+  syncSandboxHeroFromStory() {
+    this.heroStats.syncSandboxFromStory();
+    this.audio.playResetChime();
   }
 
   startMatch() {
@@ -1282,6 +1313,7 @@ export class VolleyballGame {
       overNetProb: 0.015,
       disableOverNet: false,
     });
+    this.player.applyHeroStats(this.getActiveHeroStats());
     this.player.stamina = PLAYER.MAX_STAMINA;
     this.hud.root.classList.remove('hidden');
     this.hud.practiceBar.classList.add('hidden');
@@ -1316,6 +1348,7 @@ export class VolleyballGame {
     this.playerScore = 0;
     this.oppScore = 0;
     this.lastHumanHitRole = null;
+    this.player.applyHeroStats(this.getActiveHeroStats());
     this.player.stamina = PLAYER.MAX_STAMINA;
     this.ai.setSetterAccuracyProfile({
       tier: 'official',
@@ -1627,13 +1660,34 @@ export class VolleyballGame {
     }
     if (this.hud.lightingGlare) {
       const g = this.mode !== 'menu' ? this.env.glareStrength : 0;
-      const showGlare = g > 0.03;
+      const kind = this.env.glareKind || 'none';
+      const showGlare = g > 0.025 && kind !== 'none';
       this.hud.lightingGlare.classList.toggle('hidden', !showGlare);
       if (showGlare) {
         const px = Math.round(this.env.glareScreenPos.x * 100);
         const py = Math.round(this.env.glareScreenPos.y * 100);
-        this.hud.lightingGlare.style.opacity = Math.min(0.92, g * 0.92).toFixed(3);
-        this.hud.lightingGlare.style.background = `radial-gradient(circle at ${px}% ${py}%, rgba(255,255,245,0.96) 0%, rgba(255,245,200,0.68) 18%, rgba(254,240,138,0.24) 44%, rgba(255,255,255,0) 72%)`;
+        // Mirror secondary optical Lens Flare halo across screen center (50%, 50%)!
+        const fx1 = Math.round(100 - px * 0.72 - 14);
+        const fy1 = Math.round(100 - py * 0.72 - 14);
+        const fx2 = Math.round(50 + (50 - px) * 0.48);
+        const fy2 = Math.round(50 + (50 - py) * 0.48);
+
+        if (kind === 'window') {
+          // Warm Daytime High Clerestory Window Sun Glare + Golden Optical Lens Flare Rings (never blinds central reticle!)
+          this.hud.lightingGlare.style.opacity = Math.min(0.66, g * 1.02).toFixed(3);
+          this.hud.lightingGlare.style.background = [
+            `radial-gradient(circle at ${px}% ${py}%, rgba(255,252,235,0.88) 0%, rgba(255,236,179,0.52) 15%, rgba(254,215,120,0.22) 34%, rgba(255,255,255,0) 60%)`,
+            `radial-gradient(circle at ${fx2}% ${fy2}%, rgba(254,240,138,0.28) 0%, rgba(251,146,60,0.12) 9%, rgba(255,255,255,0) 18%)`,
+            `radial-gradient(circle at ${fx1}% ${fy1}%, rgba(186,230,253,0.18) 0%, rgba(254,240,138,0.12) 7%, rgba(255,255,255,0) 15%)`,
+          ].join(', ');
+        } else {
+          // Crisp Overhead Ceiling Fixture Direct Lamp Glare + Soft Cool-White Lens Halo!
+          this.hud.lightingGlare.style.opacity = Math.min(0.62, g * 0.94).toFixed(3);
+          this.hud.lightingGlare.style.background = [
+            `radial-gradient(circle at ${px}% ${py}%, rgba(255,255,255,0.86) 0%, rgba(224,242,254,0.48) 14%, rgba(186,230,253,0.18) 32%, rgba(255,255,255,0) 56%)`,
+            `radial-gradient(circle at ${fx2}% ${fy2}%, rgba(224,242,254,0.22) 0%, rgba(147,197,253,0.09) 8%, rgba(255,255,255,0) 16%)`,
+          ].join(', ');
+        }
       }
     }
   }
@@ -2092,7 +2146,7 @@ export class VolleyballGame {
     const storyPowerMult = this.mode === 'story' ? this.storyState.spikePowerMult : 1.0;
     const cutSpinMult = this.mode === 'story' ? this.storyState.cutSpinMult : 1.0;
     const fatigue = this.player.getFatigueMetrics();
-    const atkStat = this.heroStats.getEffectiveStats().attack;
+    const atkStat = this.getActiveHeroStats().attack;
 
     const rawSideSpin = spin.sideSpin + wristDir * 22;
     const rawTopSpin = spin.topSpin + (wristDown ? 22 : 0);
@@ -2314,7 +2368,7 @@ export class VolleyballGame {
       label = isDownRoll ? '⬇ 往下搓短發球' : '⬆ 往上搓高吊發球';
     } else {
       // Swapped pro Jump-Serve rocket speed scaled by Attack Stat (18.0 -> 24.0 m/s nonlinear curve)!
-      const atkStat = this.heroStats.getEffectiveStats().attack;
+      const atkStat = this.getActiveHeroStats().attack;
       const leftTossSpeedMult = this.lastTossWasLeftClick ? 1.15 : 0.92;
       const baseServeSpeed = isJumpServe ? 14.8 : 13.0;
       const horizDist = Math.hypot(targetX - this.ball.pos.x, targetZ - this.ball.pos.z);
@@ -2523,7 +2577,7 @@ export class VolleyballGame {
     ) {
       return;
     }
-    const defStat = this.heroStats.getEffectiveStats().defense;
+    const defStat = this.getActiveHeroStats().defense;
     const horizDist = Math.hypot(this.ball.pos.x - this.player.pos.x, this.ball.pos.z - this.player.pos.z);
     if (horizDist <= PLAYER.DIVE_REACH + defStat.diveReachBonusM && this.ball.pos.y <= 1.95) {
       this.player.diveCatchActive = false;
@@ -2702,7 +2756,7 @@ export class VolleyballGame {
       }
     }
 
-    const defStat = this.heroStats.getEffectiveStats().defense;
+    const defStat = this.getActiveHeroStats().defense;
     const lockAcc = this.reticle.receiveLockAccuracy;
     const pciBonus = lockAcc * PLAYER.RECEIVE_LATERAL_REACH;
     const crouchBonus = this.player.isCrouching && kind === 'underhand' ? PLAYER.RECEIVE_CROUCH_BONUS : 0;
@@ -3832,7 +3886,7 @@ export class VolleyballGame {
     const reticleCtx = this._computeReticleContext();
     // Apply Defense Stat receive timing-ring tolerance bonus (up to +35%!) during Receive windows!
     const defWindowBonus =
-      reticleCtx.mode === 'receive' ? this.heroStats.getEffectiveStats().defense.receiveWindowMult : 1.0;
+      reticleCtx.mode === 'receive' ? this.getActiveHeroStats().defense.receiveWindowMult : 1.0;
     this.reticle.setTimingWindowScale(
       this._baseTimingWindowScale * fatigue.timingWindowMult * defWindowBonus
     );

@@ -208,6 +208,7 @@ export class EnvironmentSystem {
 
     this.elapsed = 0;
     this.glareStrength = 0;
+    this.glareKind = 'none'; // 'window' (warm daytime high-window sun flare) | 'lamp' (overhead ceiling light flare) | 'none'
     this.glareScreenPos = { x: 0.5, y: 0.35 };
 
     this._baseLights = []; // Snapshot of venue's original light intensities & colors
@@ -783,7 +784,7 @@ export class EnvironmentSystem {
     this.windAngle = angles[Math.floor(Math.random() * angles.length)] + (Math.random() - 0.5) * 0.25;
     this._recomputeWindVector();
 
-    if (forceNormalLighting || !this.venueMeta.hasArtificialLighting) {
+    if (forceNormalLighting || !this.venueMeta.hasArtificialLighting || this.venueMeta.allowRandomGlare === false) {
       this.lightingProfile = LIGHTING_PROFILES.normal;
     } else {
       const r = Math.random();
@@ -1142,46 +1143,100 @@ export class EnvironmentSystem {
   }
 
   /**
-   * Computes real-time Lens Glare intensity when camera looks upward toward bright overhead light fixtures
-   * during '過亮眩光' (bright_glare) lighting mode!
+   * Computes real-time View-Dependent Glare & Lens Flare:
+   * - Nationwide Championship Arena ('anime_gym', windowless): ZERO glare (100% clean enclosed venue!)
+   * - School Indoor Gym ('campus_practice_gym', hasClerestoryWindows):
+   *     1. Daytime High-Window Sun Glare (warm golden lens flare when looking up toward sunlit side windows — Daytime ONLY!)
+   *     2. Direct Overhead Ceiling Lamp Glare (crisp soft white halo when staring directly into overhead fixtures!)
+   * - Tastefully capped so the volleyball and central aiming reticle ALWAYS remain crisp & readable!
    */
   _updateCameraGlare(camera, dt) {
-    const lp = this.venueMeta.hasArtificialLighting ? this.lightingProfile : LIGHTING_PROFILES.normal;
-    if (!lp.glareEnabled || !camera || !this.activeVenue?.lightFixturePositions?.length) {
+    const allowWindowGlare =
+      Boolean(this.venueMeta?.hasClerestoryWindows) &&
+      this.timeOfDay !== 'night' &&
+      !this.venueMeta?.isNightVenue &&
+      Boolean(this.activeVenue?.windowGlareSources?.length);
+
+    // Sync daytime sun shafts visibility on venues that support it (e.g. School Gym)
+    if (typeof this.activeVenue?.setDaylightActive === 'function') {
+      this.activeVenue.setDaylightActive(this.timeOfDay !== 'night');
+    }
+
+    const allowLampGlare =
+      Boolean(this.venueMeta?.hasDirectLampGlare) &&
+      Boolean(this.activeVenue?.lightFixturePositions?.length);
+
+    if ((!allowWindowGlare && !allowLampGlare) || !camera) {
       this.glareStrength = THREE.MathUtils.lerp(this.glareStrength, 0, Math.min(1, dt * 8));
+      if (this.glareStrength < 0.01) this.glareKind = 'none';
       return;
     }
 
+    const lp = this.venueMeta.hasArtificialLighting ? this.lightingProfile : LIGHTING_PROFILES.normal;
     const camPos = camera.position;
     const camFwd = new THREE.Vector3();
     camera.getWorldDirection(camFwd);
 
-    let maxAlign = 0;
-    let bestFixture = null;
-    const toFixture = new THREE.Vector3();
+    let bestStrength = 0;
+    let bestSource = null;
+    let bestKind = 'none';
+    const toSrc = new THREE.Vector3();
 
-    for (const pos of this.activeVenue.lightFixturePositions) {
-      toFixture.subVectors(pos, camPos);
-      const dist = toFixture.length();
-      if (dist < 1.0) continue;
-      toFixture.divideScalar(dist);
-      const dot = camFwd.dot(toFixture);
-      if (dot > 0.72) {
-        const align = Math.pow((dot - 0.72) / 0.28, 1.65) * THREE.MathUtils.clamp(22 / Math.max(6, dist), 0.55, 1.25);
-        if (align > maxAlign) {
-          maxAlign = align;
-          bestFixture = pos;
+    // 1. Daytime High Clerestory Window Sun Glare (only when looking upward toward side sunlit windows!)
+    if (allowWindowGlare && camFwd.y > 0.02) {
+      const lookUpFactor = THREE.MathUtils.smoothstep(camFwd.y, 0.02, 0.36);
+      for (const pos of this.activeVenue.windowGlareSources) {
+        toSrc.subVectors(pos, camPos);
+        const dist = toSrc.length();
+        if (dist < 1.5) continue;
+        toSrc.divideScalar(dist);
+        const dot = camFwd.dot(toSrc);
+        if (dot > 0.64) {
+          const rawAlign = Math.pow((dot - 0.64) / 0.36, 1.45);
+          const distScale = THREE.MathUtils.clamp(24 / Math.max(8, dist), 0.65, 1.15);
+          // Warm sunlit glare capped gracefully at 0.62 so the ball & reticle stay clearly visible!
+          const val = THREE.MathUtils.clamp(rawAlign * distScale * (0.45 + 0.55 * lookUpFactor) * 0.68, 0, 0.62);
+          if (val > bestStrength) {
+            bestStrength = val;
+            bestSource = pos;
+            bestKind = 'window';
+          }
         }
       }
     }
 
-    const targetGlare = THREE.MathUtils.clamp(maxAlign, 0, 1.0);
-    this.glareStrength = THREE.MathUtils.lerp(this.glareStrength, targetGlare, Math.min(1, dt * 10));
+    // 2. Direct Overhead Ceiling Lamp Glare (stronger in bright_glare mode, subtle & realistic in normal lighting!)
+    if (allowLampGlare && camFwd.y > 0.18) {
+      const dotThreshold = lp.glareEnabled ? 0.72 : 0.83;
+      const capMax = lp.glareEnabled ? 0.68 : 0.44;
+      for (const pos of this.activeVenue.lightFixturePositions) {
+        toSrc.subVectors(pos, camPos);
+        const dist = toSrc.length();
+        if (dist < 1.2) continue;
+        toSrc.divideScalar(dist);
+        const dot = camFwd.dot(toSrc);
+        if (dot > dotThreshold) {
+          const align =
+            Math.pow((dot - dotThreshold) / (1 - dotThreshold), 1.55) *
+            THREE.MathUtils.clamp(20 / Math.max(6, dist), 0.55, 1.15);
+          const val = THREE.MathUtils.clamp(align * capMax, 0, capMax);
+          if (val > bestStrength) {
+            bestStrength = val;
+            bestSource = pos;
+            bestKind = 'lamp';
+          }
+        }
+      }
+    }
 
-    if (bestFixture && this.glareStrength > 0.02) {
-      const proj = bestFixture.clone().project(camera);
-      this.glareScreenPos.x = THREE.MathUtils.clamp((proj.x + 1) * 0.5, 0.08, 0.92);
-      this.glareScreenPos.y = THREE.MathUtils.clamp((1 - proj.y) * 0.5, 0.06, 0.78);
+    this.glareStrength = THREE.MathUtils.lerp(this.glareStrength, bestStrength, Math.min(1, dt * 10));
+    if (bestSource && this.glareStrength > 0.02) {
+      this.glareKind = bestKind;
+      const proj = bestSource.clone().project(camera);
+      this.glareScreenPos.x = THREE.MathUtils.clamp((proj.x + 1) * 0.5, 0.06, 0.94);
+      this.glareScreenPos.y = THREE.MathUtils.clamp((1 - proj.y) * 0.5, 0.05, 0.78);
+    } else if (this.glareStrength < 0.015) {
+      this.glareKind = 'none';
     }
   }
 

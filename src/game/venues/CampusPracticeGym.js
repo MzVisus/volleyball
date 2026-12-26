@@ -23,29 +23,30 @@ function createWornWoodTexture() {
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#cf8c46';
+  // Richer deep honey-amber hardwood tone so warm angled sunlight & white-yellow-blue ball pop with crisp 3D contrast!
+  ctx.fillStyle = '#a8652d';
   ctx.fillRect(0, 0, 512, 512);
 
   const plankH = 18;
   for (let y = 0; y < 512; y += plankH) {
     for (let x = 0; x < 512; x += 128) {
-      const shade = (Math.random() - 0.5) * 28;
-      const r = Math.min(255, Math.max(0, 210 + shade));
-      const g = Math.min(255, Math.max(0, 146 + shade * 0.8));
-      const b = Math.min(255, Math.max(0, 74 + shade * 0.55));
+      const shade = (Math.random() - 0.5) * 30;
+      const r = Math.min(255, Math.max(0, 176 + shade));
+      const g = Math.min(255, Math.max(0, 110 + shade * 0.78));
+      const b = Math.min(255, Math.max(0, 52 + shade * 0.52));
       ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
       const off = ((y / plankH) % 2) * 64;
       ctx.fillRect((x + off) % 512, y, 128, plankH - 1);
-      ctx.fillStyle = 'rgba(110, 62, 22, 0.25)';
+      ctx.fillStyle = 'rgba(72, 38, 14, 0.34)';
       ctx.fillRect((x + off) % 512, y, 2, plankH);
     }
-    ctx.fillStyle = 'rgba(92, 50, 18, 0.30)';
+    ctx.fillStyle = 'rgba(58, 30, 10, 0.36)';
     ctx.fillRect(0, y + plankH - 1.5, 512, 1.5);
   }
-  // Subtle worn sneaker scuff arcs & matte wear patches
-  for (let i = 0; i < 48; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,244,224,0.08)' : 'rgba(60,36,16,0.09)';
-    ctx.fillRect(Math.random() * 512, Math.random() * 512, 14 + Math.random() * 24, 3 + Math.random() * 6);
+  // Subtle polished varnish streaks & sneaker scuff marks
+  for (let i = 0; i < 52; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,240,210,0.09)' : 'rgba(42,22,8,0.11)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 18 + Math.random() * 28, 3 + Math.random() * 6);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -59,13 +60,15 @@ function createWornWoodTexture() {
 export class CampusPracticeGym {
   constructor(scene) {
     this.id = 'campus_practice_gym';
-    this.displayName = '一般校園練習場';
+    this.displayName = '學校室內體育館';
     this.scene = scene;
     this.group = new THREE.Group();
     scene.add(this.group);
 
     this.elapsed = 0;
     this.lightFixturePositions = [];
+    this.windowGlareSources = []; // High side clerestory sunlit window emitters (Daytime ONLY!)
+    this._daytimeSunObjects = []; // Sun shafts & floor sunlit patches toggled off at night!
 
     this._buildLighting();
     this._buildSchoolGymShell();
@@ -77,26 +80,29 @@ export class CampusPracticeGym {
   }
 
   _buildLighting() {
-    this.scene.background = new THREE.Color(0x2d3a4b);
-    this.scene.fog = new THREE.Fog(0x2d3a4b, 38, 82);
+    this.scene.background = new THREE.Color(0x283546);
+    this.scene.fog = new THREE.Fog(0x283546, 40, 86);
 
-    const hemi = new THREE.HemisphereLight(0xfff5db, 0x4b5563, 1.05);
+    // High-contrast School Gym Lighting: warm afternoon sky bounce vs deep mahogany floor shadow!
+    const hemi = new THREE.HemisphereLight(0xfff6dc, 0x3b271a, 1.12);
     this.group.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xffe7ba, 1.95);
-    key.position.set(-14, 13, 6);
+    // Strong warm afternoon sunlight slanting sharply through left high clerestory windows!
+    const key = new THREE.DirectionalLight(0xffe0a3, 2.38);
+    key.position.set(-16.5, 11.2, 5.5);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.near = 2;
-    key.shadow.camera.far = 48;
-    key.shadow.camera.left = -15;
-    key.shadow.camera.right = 15;
-    key.shadow.camera.top = 16;
-    key.shadow.camera.bottom = -16;
+    key.shadow.camera.far = 50;
+    key.shadow.camera.left = -16;
+    key.shadow.camera.right = 16;
+    key.shadow.camera.top = 18;
+    key.shadow.camera.bottom = -18;
     key.shadow.bias = -0.0005;
     this.group.add(key);
 
-    const fill = new THREE.DirectionalLight(0xdbeafe, 0.68);
+    // Crisp cool-blue opposite fill so white-yellow-blue volleyball has rich 3D cel shading in shadow!
+    const fill = new THREE.DirectionalLight(0xc7e2ff, 0.72);
     fill.position.set(14, 12, -8);
     this.group.add(fill);
 
@@ -158,35 +164,52 @@ export class CampusPracticeGym {
       this.group.add(beam);
     }
 
-    // High Sunlit Windows on BOTH Left & Right Walls + Soft Afternoon Sunlight Shafts!
-    const winMat = new THREE.MeshBasicMaterial({ color: 0xfff4d2 });
+    // High Sunlit Clerestory Windows on Left & Right Walls + Diagonal Afternoon Sun Shafts + Floor Light Patches!
+    const winMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
     const mullionMat = createCelMaterial({ color: 0x334155, bands: 2 });
     const rayMat = new THREE.MeshBasicMaterial({
-      color: 0xffe9b5,
+      color: 0xffebb8,
       transparent: true,
-      opacity: 0.08,
+      opacity: 0.115,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const floorPatchMat = new THREE.MeshBasicMaterial({
+      color: 0xffe8b0,
+      transparent: true,
+      opacity: 0.13,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
 
     [-1, 1].forEach((side) => {
       [-12, -6, 0, 6, 12].forEach((z) => {
-        const win = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.3, 4.2), winMat);
-        win.position.set(side * 14.18, 7.6, z);
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.35, 4.3), winMat);
+        win.position.set(side * 14.18, 7.65, z);
         const sill = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 4.4), mullionMat);
-        sill.position.set(side * 14.1, 6.4, z);
-        const midBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.35, 0.1), mullionMat);
-        midBar.position.set(side * 14.1, 7.6, z);
+        sill.position.set(side * 14.1, 6.45, z);
+        const midBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.4, 0.1), mullionMat);
+        midBar.position.set(side * 14.1, 7.65, z);
         this.group.add(win, sill, midBar);
 
-        // Soft angled sunlight rays from left windows
+        // Strong sunlit glare emitter on the sun-facing left high clerestory windows (Daytime ONLY!)
         if (side < 0) {
-          const ray = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 16), rayMat);
-          ray.position.set(-8.5, 4.1, z + 0.6);
+          this.windowGlareSources.push(new THREE.Vector3(-14.0, 7.7, z));
+
+          const ray = new THREE.Mesh(new THREE.PlaneGeometry(4.1, 17.2), rayMat);
+          ray.position.set(-7.8, 4.0, z + 0.5);
           ray.rotation.y = Math.PI / 2;
-          ray.rotation.x = -0.78;
+          ray.rotation.x = -0.82;
           this.group.add(ray);
+          this._daytimeSunObjects.push(ray);
+
+          // Soft angled warm sunlight projection patch glowing across the dark hardwood floor!
+          const patch = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 3.8), floorPatchMat);
+          patch.rotation.x = -Math.PI / 2;
+          patch.position.set(-2.6, 0.002, z + 0.6);
+          this.group.add(patch);
+          this._daytimeSunObjects.push(patch);
         }
       });
     });
@@ -203,14 +226,15 @@ export class CampusPracticeGym {
 
   _buildFloor() {
     const woodTex = createWornWoodTexture();
+    // Deeper warm hardwood floor with polished soft-gloss sheen so high-contrast shadows & volleyball stand out!
     const fullFloorMat = createCelMaterial({
       map: woodTex,
       bands: 3,
-      shadowTint: 0x5c4230,
-      highlightBoost: 1.1,
+      shadowTint: 0x3a2416,
+      highlightBoost: 1.18,
       rimStrength: 0.0,
-      specStrength: 0.16,
-      specThreshold: 0.92,
+      specStrength: 0.25,
+      specThreshold: 0.84,
     });
     const fullFloor = new THREE.Mesh(new THREE.PlaneGeometry(29, 38), fullFloorMat);
     fullFloor.rotation.x = -Math.PI / 2;
@@ -317,6 +341,13 @@ export class CampusPracticeGym {
 
   triggerCrowdCheer(intensity = 1.0, triggerWave = false) {
     this.crowd.triggerCheer(intensity, triggerWave);
+  }
+
+  setDaylightActive(isDaytime = true) {
+    if (!this._daytimeSunObjects) return;
+    this._daytimeSunObjects.forEach((obj) => {
+      obj.visible = Boolean(isDaytime);
+    });
   }
 
   update(dt) {

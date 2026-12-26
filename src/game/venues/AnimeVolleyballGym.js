@@ -92,12 +92,12 @@ export class AnimeVolleyballGym {
     this.scene.background = new THREE.Color(0x162238);
     this.scene.fog = new THREE.Fog(0x18253d, 48, 105);
 
-    // Bright, crisp broadcast-grade indoor nationals lighting (zero dark muddiness!)
-    const hemi = new THREE.HemisphereLight(0xf8fbff, 0x334155, 1.18);
+    // Bright, high-contrast enclosed Nationals championship lighting (ZERO windows, ZERO blinding glare!)
+    const hemi = new THREE.HemisphereLight(0xf8fbff, 0x26354d, 1.24);
     this.group.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfffaf0, 2.15);
-    keyLight.position.set(10, 21, 9);
+    const keyLight = new THREE.DirectionalLight(0xfff9ee, 2.28);
+    keyLight.position.set(11, 21, 9);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
     keyLight.shadow.camera.near = 2;
@@ -109,7 +109,7 @@ export class AnimeVolleyballGym {
     keyLight.shadow.bias = -0.0005;
     this.group.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.92);
+    const fillLight = new THREE.DirectionalLight(0xcfe5ff, 0.96);
     fillLight.position.set(-14, 16, -12);
     this.group.add(fillLight);
 

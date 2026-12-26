@@ -18,9 +18,15 @@ export const FLOW_STATE = {
 };
 
 export const DIFFICULTY_META = {
-  casual: { id: 'casual', label: '新手', badge: 'ROOKIE' },
-  normal: { id: 'normal', label: '校隊', badge: 'VARSITY' },
-  pro: { id: 'pro', label: '全國大賽', badge: 'NATIONALS' },
+  star_1_0: { id: 'star_1_0', label: '1.0★ 高中野場', badge: 'LV.1~2' },
+  star_1_5: { id: 'star_1_5', label: '1.5★ 野場進階', badge: 'LV.2~3' },
+  star_2_0: { id: 'star_2_0', label: '2.0★ 大學系隊', badge: 'LV.3~4' },
+  star_2_5: { id: 'star_2_5', label: '2.5★ 系際強校', badge: 'LV.5~6' },
+  star_3_0: { id: 'star_3_0', label: '3.0★ 系際盃強敵', badge: 'LV.6~7' },
+  star_3_5: { id: 'star_3_5', label: '3.5★ 系際魔王戰', badge: 'LV.7~8' },
+  casual: { id: 'casual', label: '1.5★ 新手', badge: 'ROOKIE' },
+  normal: { id: 'normal', label: '2.5★ 校隊', badge: 'VARSITY' },
+  pro: { id: 'pro', label: '3.5★ 魔王戰', badge: 'BOSS' },
 };
 
 export class GameFlowManager {
@@ -29,7 +35,7 @@ export class GameFlowManager {
     this.playMode = 'match'; // 'match' | 'practice' | 'story'
     this.targetScore = 15;
     this.winByTwo = true;
-    this.difficulty = 'normal';
+    this.difficulty = 'star_2_5';
     this.listeners = new Set();
 
     this.stats = this._createEmptyStats();

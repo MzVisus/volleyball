@@ -10,11 +10,192 @@
  */
 
 const STATS_STORAGE_KEY = 'ace_point_3d_hero_stats_v1';
+const SANDBOX_STORAGE_KEY = 'ace_point_3d_sandbox_stats_v1';
 
 export const STAT_KEYS = ['attack', 'defense', 'jump'];
 export const MIN_STAT_LEVEL = 1;
 export const DEFAULT_STAT_LEVEL = 2;
 export const MAX_STAT_LEVEL = 10;
+
+/**
+ * Shared 3D AI Stat & Difficulty Star Tier Table (1.0★ ~ 3.5★)
+ * All opponent & ally AI agents use the EXACT same E = 1/2 m v^2 nonlinear stat curve as the player!
+ * (Capped at Lv.7~8 for 3.5★ boss ceiling — realistic human peak, zero cheating Lv.10!)
+ */
+export const AI_STAR_TIERS = {
+  star_1_0: {
+    id: 'star_1_0',
+    stars: 1.0,
+    label: '1.0★ 高中野場',
+    shortLabel: '1.0★',
+    desc: 'Lv.1~2・反應 0.45s・無攔網',
+    oppLevels: { attack: 1.3, defense: 1.3, jump: 1.2 }, // ~18.5 m/s, ~1.98m reach
+    allyLevels: { attack: 2.0, defense: 2.2, jump: 2.0 },
+    aiBlockReactDelay: 0.45,
+    aiBlockChance: 0.08,
+    allowDoubleBlock: false,
+    aiErrorMargin: 0.44,
+    aiFloatChance: 0.16,
+    aiDiveChance: 0.16,
+    aiWristCutChance: 0.04,
+    aiJumpServeChance: 0.05,
+  },
+  star_1_5: {
+    id: 'star_1_5',
+    stars: 1.5,
+    label: '1.5★ 野場進階',
+    shortLabel: '1.5★',
+    desc: 'Lv.2~3・反應 0.38s・初學單攔',
+    oppLevels: { attack: 2.2, defense: 2.2, jump: 2.0 },
+    allyLevels: { attack: 2.6, defense: 2.8, jump: 2.6 },
+    aiBlockReactDelay: 0.38,
+    aiBlockChance: 0.28,
+    allowDoubleBlock: false,
+    aiErrorMargin: 0.36,
+    aiFloatChance: 0.22,
+    aiDiveChance: 0.28,
+    aiWristCutChance: 0.10,
+    aiJumpServeChance: 0.18,
+  },
+  star_2_0: {
+    id: 'star_2_0',
+    stars: 2.0,
+    label: '2.0★ 大學系隊',
+    shortLabel: '2.0★',
+    desc: 'Lv.3~4・20.8m/s・反應 0.32s・單攔',
+    oppLevels: { attack: 3.3, defense: 3.3, jump: 3.2 }, // ~20.8 m/s
+    allyLevels: { attack: 3.5, defense: 3.8, jump: 3.5 },
+    aiBlockReactDelay: 0.32,
+    aiBlockChance: 0.46,
+    allowDoubleBlock: false,
+    aiErrorMargin: 0.28,
+    aiFloatChance: 0.28,
+    aiDiveChance: 0.42,
+    aiWristCutChance: 0.18,
+    aiJumpServeChance: 0.35,
+  },
+  star_2_5: {
+    id: 'star_2_5',
+    stars: 2.5,
+    label: '2.5★ 系際強校',
+    shortLabel: '2.5★',
+    desc: 'Lv.5~6・高打點・反應 0.24s・移位攔',
+    oppLevels: { attack: 5.2, defense: 5.2, jump: 5.5 },
+    allyLevels: { attack: 5.0, defense: 5.4, jump: 5.2 },
+    aiBlockReactDelay: 0.24,
+    aiBlockChance: 0.62,
+    allowDoubleBlock: false,
+    aiErrorMargin: 0.20,
+    aiFloatChance: 0.34,
+    aiDiveChance: 0.56,
+    aiWristCutChance: 0.30,
+    aiJumpServeChance: 0.56,
+  },
+  star_3_0: {
+    id: 'star_3_0',
+    stars: 3.0,
+    label: '3.0★ 系際盃強敵',
+    shortLabel: '3.0★',
+    desc: 'Lv.6~7・2.40m打點・反應 0.22s・變線',
+    oppLevels: { attack: 6.4, defense: 6.2, jump: 6.6 }, // ~2.40m reach
+    allyLevels: { attack: 6.0, defense: 6.4, jump: 6.2 },
+    aiBlockReactDelay: 0.22,
+    aiBlockChance: 0.74,
+    allowDoubleBlock: false,
+    aiErrorMargin: 0.15,
+    aiFloatChance: 0.36,
+    aiDiveChance: 0.68,
+    aiWristCutChance: 0.44,
+    aiJumpServeChance: 0.72,
+  },
+  star_3_5: {
+    id: 'star_3_5',
+    stars: 3.5,
+    label: '3.5★ 系際魔王戰',
+    shortLabel: '3.5★',
+    desc: 'Lv.7~8・反應 0.16s・雙人併跳攔網',
+    oppLevels: { attack: 7.7, defense: 7.5, jump: 7.8 }, // Human ceiling Lv.7~8 (no cheating Lv.10!)
+    allyLevels: { attack: 6.8, defense: 7.2, jump: 7.0 },
+    aiBlockReactDelay: 0.16,
+    aiBlockChance: 0.86,
+    allowDoubleBlock: true, // Synchronized 2-Man Double Block Wall!
+    aiErrorMargin: 0.10,
+    aiFloatChance: 0.38,
+    aiDiveChance: 0.78,
+    aiWristCutChance: 0.56,
+    aiJumpServeChance: 0.86,
+  },
+};
+
+/**
+ * Maps a Story Stage ID (1-1 .. 1-11) cleanly onto the aligned 3D AI Stat Curve
+ */
+export function getStoryAIStatTier(stageId) {
+  if (stageId === '1-1') return AI_STAR_TIERS.star_1_0;
+  if (stageId === '1-2') return {
+    ...AI_STAR_TIERS.star_1_0,
+    oppLevels: { attack: 1.7, defense: 1.7, jump: 1.5 },
+    aiBlockReactDelay: 0.45,
+    allowDoubleBlock: false,
+  };
+  if (stageId === '1-3' || stageId === '1-4' || stageId === '1-5') {
+    const step = stageId === '1-3' ? 3.0 : stageId === '1-4' ? 3.4 : 3.9;
+    return {
+      ...AI_STAR_TIERS.star_2_0,
+      oppLevels: { attack: step, defense: step, jump: step - 0.1 },
+      aiBlockReactDelay: 0.32,
+      allowDoubleBlock: false,
+    };
+  }
+  if (stageId === '1-6' || stageId === '1-7') {
+    return {
+      ...AI_STAR_TIERS.star_2_5,
+      oppLevels: { attack: 5.4, defense: 5.4, jump: 5.8 },
+      aiBlockReactDelay: 0.22,
+      allowDoubleBlock: false,
+    };
+  }
+  if (stageId === '1-8' || stageId === '1-9') {
+    return {
+      ...AI_STAR_TIERS.star_3_0,
+      oppLevels: { attack: 6.5, defense: 6.4, jump: 6.7 },
+      aiBlockReactDelay: 0.22,
+      allowDoubleBlock: false,
+    };
+  }
+  // Senior Finals Bosses (1.10 ~ 1.11, 3.5★): Lv.7~8 + 0.16s reaction + 2-Man Double Block + Strong Jump Serves!
+  return {
+    ...AI_STAR_TIERS.star_3_5,
+    oppLevels: stageId === '1-11'
+      ? { attack: 7.9, defense: 7.8, jump: 8.0 }
+      : { attack: 7.4, defense: 7.2, jump: 7.5 },
+    aiBlockReactDelay: 0.16,
+    allowDoubleBlock: true,
+  };
+}
+
+/**
+ * Computes exact AI runtime physics multipliers from { attack, defense, jump } levels (1..10)
+ * using the SAME E = 1/2 m v^2 nonlinear stat curve as the player!
+ */
+export function computeAIStatsFromLevels(levels = { attack: 3, defense: 3, jump: 3 }) {
+  const atk = computeSingleStatValues('attack', levels.attack ?? 3);
+  const def = computeSingleStatValues('defense', levels.defense ?? 3);
+  const jmp = computeSingleStatValues('jump', levels.jump ?? 3);
+  // Translate Attack baseSpeedMs (18.0..24.0) to AI court flight speeds + Jump reach (1.95..2.55m) to AI vertical jump vel!
+  return {
+    levels: { attack: levels.attack ?? 3, defense: levels.defense ?? 3, jump: levels.jump ?? 3 },
+    attack: atk,
+    defense: def,
+    jump: jmp,
+    aiMoveSpeed: 4.9 * def.moveSpeedMult,             // 4.9 m/s (Lv.1) -> 5.88 m/s (Lv.10)
+    aiSpikeSpeed: 12.2 + atk.curve * 4.8,             // scales smoothly with 18.0 -> 24.0 m/s peak!
+    aiServeSpeed: 13.6 + atk.curve * 5.6,             // scales smoothly with 18.0 -> 24.0 m/s peak!
+    aiJumpVel: 5.05 * jmp.jumpVelMult,                // 4.78 (Lv.1 ~1.95m) -> 6.08 (Lv.8 ~2.47m) -> 6.32 (Lv.10)
+    aiMaxReachY: jmp.maxReachHeightM,                 // 1.95m (Lv.1) -> 2.55m (Lv.10)
+    aiSpinMult: atk.spinMult,
+  };
+}
 
 // Story Stage clear rewards: 1 pt normally, 2 pts on special training / milestone stages (1.3, 1.6, 1.7)
 const BONUS_TWO_POINT_STAGES = new Set(['1-3', '1-6', '1-7']);
@@ -107,7 +288,74 @@ export function computeSingleStatValues(statKey, level) {
 export class HeroStatsManager {
   constructor() {
     this.data = this._load();
+    this.sandboxLevels = this._loadSandbox();
     this._listeners = [];
+  }
+
+  _loadSandbox() {
+    try {
+      const raw = localStorage.getItem(SANDBOX_STORAGE_KEY);
+      if (!raw) {
+        return { attack: 4, defense: 4, jump: 4 };
+      }
+      const p = JSON.parse(raw);
+      const clampLv = (v) =>
+        Math.max(MIN_STAT_LEVEL, Math.min(MAX_STAT_LEVEL, Number.isFinite(v) ? Math.round(v) : 4));
+      return {
+        attack: clampLv(p?.attack),
+        defense: clampLv(p?.defense),
+        jump: clampLv(p?.jump),
+      };
+    } catch {
+      return { attack: 4, defense: 4, jump: 4 };
+    }
+  }
+
+  _saveSandbox() {
+    try {
+      localStorage.setItem(SANDBOX_STORAGE_KEY, JSON.stringify(this.sandboxLevels));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  getSandboxLevels() {
+    return { ...this.sandboxLevels };
+  }
+
+  getSandboxEffectiveStats() {
+    return {
+      attack: computeSingleStatValues('attack', this.sandboxLevels.attack),
+      defense: computeSingleStatValues('defense', this.sandboxLevels.defense),
+      jump: computeSingleStatValues('jump', this.sandboxLevels.jump),
+    };
+  }
+
+  adjustSandboxStat(statKey, delta) {
+    if (!STAT_KEYS.includes(statKey)) return { ok: false };
+    const cur = this.sandboxLevels[statKey];
+    const next = Math.max(MIN_STAT_LEVEL, Math.min(MAX_STAT_LEVEL, cur + delta));
+    if (next === cur) return { ok: false, level: cur };
+    this.sandboxLevels[statKey] = next;
+    this._saveSandbox();
+    this._emit();
+    return { ok: true, newLevel: next };
+  }
+
+  setSandboxMaxAll() {
+    this.sandboxLevels.attack = MAX_STAT_LEVEL;
+    this.sandboxLevels.defense = MAX_STAT_LEVEL;
+    this.sandboxLevels.jump = MAX_STAT_LEVEL;
+    this._saveSandbox();
+    this._emit();
+  }
+
+  syncSandboxFromStory() {
+    this.sandboxLevels.attack = this.data.levels.attack;
+    this.sandboxLevels.defense = this.data.levels.defense;
+    this.sandboxLevels.jump = this.data.levels.jump;
+    this._saveSandbox();
+    this._emit();
   }
 
   _defaultData() {
@@ -267,11 +515,13 @@ export class HeroStatsManager {
     );
     return {
       levels: { ...this.data.levels },
+      sandboxLevels: { ...this.sandboxLevels },
       availablePoints: this.data.availablePoints,
       totalEarnedPoints: this.data.totalEarnedPoints,
       spentPoints: this.getSpentPoints(),
       rewardedStages: [...this.data.rewardedStages],
       effective: eff,
+      sandboxEffective: this.getSandboxEffectiveStats(),
       powerRating,
     };
   }

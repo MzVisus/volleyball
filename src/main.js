@@ -3,7 +3,7 @@ import { VENUE_CATEGORIES, VENUE_REGISTRY } from './game/CourtBuilder.js';
 import { FLOW_STATE } from './game/GameFlowManager.js';
 import { drawHeroPortrait } from './game/AnimePortraitRenderer.js';
 import { CHAPTER_1_STAGES, CHAPTER_1_ACTS, MAX_DIFFICULTY_STARS } from './game/StoryData.js';
-import { MAX_STAT_LEVEL } from './game/HeroStatsManager.js';
+import { AI_STAR_TIERS, MAX_STAT_LEVEL, MIN_STAT_LEVEL } from './game/HeroStatsManager.js';
 import {
   ANIME_EYE_COLORS,
   ANIME_HAIR_COLORS,
@@ -68,6 +68,10 @@ const btnNumDown = document.getElementById('btn-num-down');
 const btnNumUp = document.getElementById('btn-num-up');
 
 const diffBtns = document.querySelectorAll('.diff-btn');
+const diffTierDetailEl = document.getElementById('diff-tier-detail');
+const sandboxStatsRowsEl = document.getElementById('sandbox-stats-rows');
+const btnSandboxMax = document.getElementById('btn-sandbox-max');
+const btnSandboxSync = document.getElementById('btn-sandbox-sync');
 const venueCatTabs = document.querySelectorAll('.venue-cat-tab');
 const venueCatNote = document.getElementById('venue-cat-note');
 const venuePillsContainer = document.getElementById('venue-pills');
@@ -466,14 +470,92 @@ game.flow.onStateChange((nextState, _prev, payload) => {
   applyFlowUI(nextState, payload);
 });
 
-// ==================== 3. DIFFICULTY, VENUE, TEAM & START BUTTONS ====================
+// ==================== 3. DIFFICULTY (1.0★ ~ 3.5★), FREE MATCH SANDBOX STATS & VENUES ====================
+function syncDifficultyTierUI(diffKey) {
+  const tier = AI_STAR_TIERS[diffKey] || AI_STAR_TIERS.star_2_5;
+  diffBtns.forEach((b) => b.classList.toggle('active', b.dataset.diff === tier.id));
+  if (diffTierDetailEl) {
+    diffTierDetailEl.textContent = `${tier.label}：${tier.desc}`;
+  }
+}
+
 diffBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
     const diff = btn.dataset.diff;
-    diffBtns.forEach((b) => b.classList.toggle('active', b === btn));
+    syncDifficultyTierUI(diff);
     game.setDifficulty(diff);
   });
 });
+syncDifficultyTierUI('star_2_5');
+game.setDifficulty('star_2_5');
+
+function renderFreeMatchSandboxStatsUI() {
+  if (!sandboxStatsRowsEl) return;
+  const snap = game.heroStats.getSnapshot();
+  const lvMap = snap.sandboxLevels;
+  const eff = snap.sandboxEffective;
+
+  const rows = [
+    {
+      key: 'attack',
+      label: '🔥 攻擊',
+      readout: `${eff.attack.baseSpeedMs.toFixed(1)} m/s`,
+      sub: `旋轉 ${(eff.attack.spinMult * 100).toFixed(0)}%`,
+    },
+    {
+      key: 'defense',
+      label: '🛡️ 防守',
+      readout: `移速 +${eff.defense.moveBonusPct.toFixed(0)}%`,
+      sub: `容錯 +${eff.defense.receiveWindowBonusPct.toFixed(0)}%`,
+    },
+    {
+      key: 'jump',
+      label: '🚀 跳躍',
+      readout: `打點 ${eff.jump.maxReachHeightM.toFixed(2)}m`,
+      sub: `省力 -${eff.jump.jumpStaminaSavePct.toFixed(0)}%`,
+    },
+  ];
+
+  sandboxStatsRowsEl.innerHTML = '';
+  rows.forEach((r) => {
+    const lv = lvMap[r.key];
+    let miniBlocks = '';
+    for (let i = 1; i <= MAX_STAT_LEVEL; i++) {
+      miniBlocks += `<div class="sb-mini-block${i <= lv ? ' is-lit' : ''}"></div>`;
+    }
+    const rowEl = document.createElement('div');
+    rowEl.className = 'sb-stat-row';
+    rowEl.innerHTML = `
+      <div class="sb-row-main">
+        <span class="sb-stat-name">${r.label}</span>
+        <button type="button" class="sb-step-btn" data-act="dec" ${lv <= MIN_STAT_LEVEL ? 'disabled' : ''}>−</button>
+        <div class="sb-mini-blocks">${miniBlocks}</div>
+        <button type="button" class="sb-step-btn is-plus" data-act="inc" ${lv >= MAX_STAT_LEVEL ? 'disabled' : ''}>＋</button>
+      </div>
+      <div class="sb-stat-val">
+        <span>Lv.${lv} ・ ${r.readout}</span>
+        <span>${r.sub}</span>
+      </div>
+    `;
+    rowEl.querySelector('[data-act="dec"]')?.addEventListener('click', () => {
+      game.adjustSandboxHeroStat(r.key, -1);
+    });
+    rowEl.querySelector('[data-act="inc"]')?.addEventListener('click', () => {
+      game.adjustSandboxHeroStat(r.key, 1);
+    });
+    sandboxStatsRowsEl.appendChild(rowEl);
+  });
+}
+
+btnSandboxMax?.addEventListener('click', () => {
+  game.setSandboxHeroMaxAll();
+});
+
+btnSandboxSync?.addEventListener('click', () => {
+  game.syncSandboxHeroFromStory();
+});
+
+renderFreeMatchSandboxStatsUI();
 
 let activeVenueCat = 'indoor';
 let selectedVenueId = 'anime_gym';
@@ -514,19 +596,33 @@ function syncEnvironmentControlsUI() {
   const isIndoor = meta.category === 'indoor';
   const isSemi = meta.category === 'semi_indoor';
 
+  const hasWindowSun = Boolean(meta.hasClerestoryWindows);
   if (envLockBadge) {
     envLockBadge.textContent = isIndoor
-      ? '🏠 室內無風雨'
+      ? meta.id === 'anime_gym'
+        ? '🏆 無窗零眩光館'
+        : hasWindowSun
+        ? '☀️ 白天高窗眩光'
+        : '🏠 室內無風雨'
       : isSemi
       ? '⛱️ 遮雨乾地・可調風速'
       : '🌤️ 開放天氣 & 風速';
   }
   envIndoorLockMsg?.classList.toggle('hidden', !isIndoor);
+  if (envIndoorLockMsg && isIndoor) {
+    if (meta.id === 'anime_gym') {
+      envIndoorLockMsg.textContent = '🏆 全國大賽體育館：全室內無窗設計・高對比專業照明（完全無眩光干擾）';
+    } else if (hasWindowSun) {
+      envIndoorLockMsg.textContent = '🏫 學校室內體育館：白天抬頭看高球將觸發「高窗斜射眩光」與「頂燈直射光暈」（暫停選單切夜晚可關閉窗光）';
+    } else {
+      envIndoorLockMsg.textContent = '🔒 室內場不受天氣與風速影響（抬頭直視頂燈具微幅光暈效果）';
+    }
+  }
   envSelectorsWrap?.classList.toggle('hidden', isIndoor);
 
   todBtns.forEach((b) => {
     b.classList.toggle('active', b.dataset.tod === selectedTod);
-    b.disabled = isIndoor;
+    b.disabled = isIndoor && !hasWindowSun;
   });
   weatherBtns.forEach((b) => {
     b.classList.toggle('active', b.dataset.weather === selectedWeather);
@@ -539,7 +635,7 @@ function syncEnvironmentControlsUI() {
 
   if (optPauseTod) {
     optPauseTod.value = selectedTod;
-    optPauseTod.disabled = isIndoor;
+    optPauseTod.disabled = isIndoor && !hasWindowSun;
   }
   if (optPauseWeather) {
     optPauseWeather.value = selectedWeather;
@@ -959,6 +1055,7 @@ upgradeModalOverlay?.addEventListener('click', (e) => {
 
 game.heroStats.onChange(() => {
   syncUpgradeBadges();
+  renderFreeMatchSandboxStatsUI();
   if (upgradeModalOverlay && !upgradeModalOverlay.classList.contains('hidden')) {
     renderHeroUpgradeUI();
   }
