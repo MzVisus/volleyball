@@ -239,6 +239,12 @@ export class VolleyballGame {
       kneePainVignette: document.getElementById('knee-pain-vignette'),
       envStatusPill: document.getElementById('env-status-pill'),
       lightingGlare: document.getElementById('lighting-glare-overlay'),
+      glareEyeAdapt: document.getElementById('glare-eye-adapt'),
+      glareCoreWash: document.getElementById('glare-core-wash'),
+      glareStarburst: document.getElementById('glare-starburst'),
+      glareFlare1: document.getElementById('glare-flare-1'),
+      glareFlare2: document.getElementById('glare-flare-2'),
+      glareFlare3: document.getElementById('glare-flare-3'),
       lightingDim: document.getElementById('lighting-dim-vignette'),
     };
     this._updateEnvHud();
@@ -1659,35 +1665,61 @@ export class VolleyballGame {
       this.hud.lightingDim.style.opacity = showDim ? String(post.dimVignette) : '0';
     }
     if (this.hud.lightingGlare) {
-      const g = this.mode !== 'menu' ? this.env.glareStrength : 0;
+      const flare = this.mode !== 'menu' ? this.env.glareFlare || 0 : 0;
+      const core = this.mode !== 'menu' ? this.env.glareCore || 0 : 0;
+      const adapt = this.mode !== 'menu' ? this.env.glareEyeAdapt || 0 : 0;
       const kind = this.env.glareKind || 'none';
-      const showGlare = g > 0.025 && kind !== 'none';
+      const showGlare = flare > 0.015 || core > 0.015 || adapt > 0.015;
       this.hud.lightingGlare.classList.toggle('hidden', !showGlare);
-      if (showGlare) {
-        const px = Math.round(this.env.glareScreenPos.x * 100);
-        const py = Math.round(this.env.glareScreenPos.y * 100);
-        // Mirror secondary optical Lens Flare halo across screen center (50%, 50%)!
-        const fx1 = Math.round(100 - px * 0.72 - 14);
-        const fy1 = Math.round(100 - py * 0.72 - 14);
-        const fx2 = Math.round(50 + (50 - px) * 0.48);
-        const fy2 = Math.round(50 + (50 - py) * 0.48);
 
-        if (kind === 'window') {
-          // Warm Daytime High Clerestory Window Sun Glare + Golden Optical Lens Flare Rings (never blinds central reticle!)
-          this.hud.lightingGlare.style.opacity = Math.min(0.66, g * 1.02).toFixed(3);
-          this.hud.lightingGlare.style.background = [
-            `radial-gradient(circle at ${px}% ${py}%, rgba(255,252,235,0.88) 0%, rgba(255,236,179,0.52) 15%, rgba(254,215,120,0.22) 34%, rgba(255,255,255,0) 60%)`,
-            `radial-gradient(circle at ${fx2}% ${fy2}%, rgba(254,240,138,0.28) 0%, rgba(251,146,60,0.12) 9%, rgba(255,255,255,0) 18%)`,
-            `radial-gradient(circle at ${fx1}% ${fy1}%, rgba(186,230,253,0.18) 0%, rgba(254,240,138,0.12) 7%, rgba(255,255,255,0) 15%)`,
-          ].join(', ');
-        } else {
-          // Punchy Overhead Ceiling Fixture Direct Lamp Glare + Crisp Cool-White Lens Halo!
-          this.hud.lightingGlare.style.opacity = Math.min(0.78, g * 1.05).toFixed(3);
-          this.hud.lightingGlare.style.background = [
-            `radial-gradient(circle at ${px}% ${py}%, rgba(255,255,255,0.95) 0%, rgba(235,246,255,0.64) 17%, rgba(196,232,255,0.28) 38%, rgba(255,255,255,0) 64%)`,
-            `radial-gradient(circle at ${fx2}% ${fy2}%, rgba(224,242,254,0.30) 0%, rgba(147,197,253,0.13) 10%, rgba(255,255,255,0) 20%)`,
-            `radial-gradient(circle at ${fx1}% ${fy1}%, rgba(255,255,255,0.20) 0%, rgba(186,230,253,0.09) 7%, rgba(255,255,255,0) 15%)`,
-          ].join(', ');
+      if (showGlare) {
+        const px = this.env.glareScreenPos.x * 100;
+        const py = this.env.glareScreenPos.y * 100;
+        const isWarmWindow = kind === 'window';
+
+        // === LAYER A (< 25°): Dynamic Cross Starburst + 3 Chromatic Optical Lens Flare Rings ===
+        if (this.hud.glareStarburst) {
+          this.hud.glareStarburst.style.opacity = Math.min(1, flare * 1.15).toFixed(3);
+          this.hud.glareStarburst.style.left = `${px.toFixed(1)}%`;
+          this.hud.glareStarburst.style.top = `${py.toFixed(1)}%`;
+          const sbScale = 0.45 + flare * 0.95 + core * 0.55;
+          const sbRot = (px - 50) * 0.45 + (py - 50) * 0.25;
+          this.hud.glareStarburst.style.transform = `translate(-50%, -50%) scale(${sbScale.toFixed(3)}) rotate(${sbRot.toFixed(1)}deg)`;
+        }
+
+        // Optical flare rings aligned along the axis from the lamp through screen center (50%, 50%)!
+        const placeFlareRing = (el, tAxis, scaleBase, alphaMult) => {
+          if (!el) return;
+          const rx = 50 + (50 - px) * tAxis;
+          const ry = 50 + (50 - py) * tAxis;
+          el.style.left = `${rx.toFixed(1)}%`;
+          el.style.top = `${ry.toFixed(1)}%`;
+          el.style.opacity = Math.min(0.95, flare * alphaMult).toFixed(3);
+          const sc = scaleBase * (0.75 + flare * 0.55);
+          el.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(3)})`;
+        };
+        placeFlareRing(this.hud.glareFlare1, 0.42, 0.95, 0.92);
+        placeFlareRing(this.hud.glareFlare2, 0.85, 1.05, 0.85);
+        placeFlareRing(this.hud.glareFlare3, 1.32, 1.0, 0.78);
+
+        // === LAYER B (< 12° or Ball-Lamp Overlap): Localized Intense Radial White-Out Wash ===
+        if (this.hud.glareCoreWash) {
+          const coreAlpha = Math.min(0.96, core * 1.05 + flare * 0.22);
+          this.hud.glareCoreWash.style.opacity = coreAlpha.toFixed(3);
+          if (isWarmWindow) {
+            this.hud.glareCoreWash.style.background = `radial-gradient(circle at ${px.toFixed(1)}% ${py.toFixed(1)}%, rgba(255,253,240,0.96) 0%, rgba(255,238,185,0.72) 18%, rgba(254,215,120,0.28) 40%, rgba(255,255,255,0) 68%)`;
+          } else {
+            this.hud.glareCoreWash.style.background = `radial-gradient(circle at ${px.toFixed(1)}% ${py.toFixed(1)}%, rgba(255,255,255,1.0) 0%, rgba(242,249,255,0.88) 16%, rgba(212,236,255,0.44) 36%, rgba(255,255,255,0) 66%)`;
+          }
+        }
+
+        // === LAYER C (Eye Adaptation Recovery): 0.6s~1.0s Lingering Upper-Biased White Veil ===
+        if (this.hud.glareEyeAdapt) {
+          const adaptAlpha = Math.min(0.54, adapt * (isWarmWindow ? 0.38 : 0.52));
+          this.hud.glareEyeAdapt.style.opacity = adaptAlpha.toFixed(3);
+          this.hud.glareEyeAdapt.style.background = isWarmWindow
+            ? 'radial-gradient(ellipse at 50% 28%, rgba(255,248,225,0.95) 0%, rgba(255,242,205,0.58) 52%, rgba(255,255,255,0.18) 100%)'
+            : 'radial-gradient(ellipse at 50% 26%, rgba(255,255,255,0.98) 0%, rgba(236,246,255,0.68) 48%, rgba(224,242,254,0.22) 100%)';
         }
       }
     }
@@ -3733,7 +3765,7 @@ export class VolleyballGame {
         }
       }
 
-      this.env.update(dt, this.camera);
+      this.env.update(dt, this.camera, this.ball.active && !this.ball.heldBy ? this.ball.pos : null);
       this._updateLightingOverlays();
       this.court.update(dt, this.env.getPhysicsEnv());
       this._updateSparks(dt);
@@ -3765,7 +3797,7 @@ export class VolleyballGame {
       this.heroShowcase.getBallCradleWorldPos(this.showcaseBall.position, heroFaceYaw);
       this.showcaseBall.rotation.y += dt * 0.45;
 
-      this.env.update(dt, this.camera);
+      this.env.update(dt, this.camera, this.ball.active && !this.ball.heldBy ? this.ball.pos : null);
       this._updateLightingOverlays();
       this.court.update(dt, this.env.getPhysicsEnv());
       this.ai.update(dt, {
@@ -4008,7 +4040,7 @@ export class VolleyballGame {
       this.ball.shadowMesh.position.set(this.ball.pos.x, 0.012, this.ball.pos.z);
     }
 
-    this.env.update(dt, this.camera);
+    this.env.update(dt, this.camera, this.ball.active && !this.ball.heldBy ? this.ball.pos : null);
     this._updateLightingOverlays();
     this.court.update(dt, this.env.getPhysicsEnv(), {
       pos: this.ball.pos,

@@ -38,7 +38,56 @@
     <!-- Story 1.4 Right Knee Pain Vignette Overlay (Red edge pulse near climax) -->
     <div id="knee-pain-vignette" class="hidden" aria-hidden="true"></div>
     <!-- Dynamic Artificial Lighting Overlays (Bright Glare Halo & Old Dim Vignette) -->
-    <div id="lighting-glare-overlay" class="hidden" aria-hidden="true"></div>
+    <!-- 3-Layer Directional Overhead Lamp Glare & Eye Adaptation Overlay (吃燈光系統!) -->
+    <div id="lighting-glare-overlay" class="hidden" aria-hidden="true">
+      <!-- Layer C: Pupil Adaptation Recovery Veil (0.6s~1.0s smooth fade after looking away) -->
+      <div id="glare-eye-adapt"></div>
+      <!-- Layer B: Localized White-Out Radial Bloom Core (< 12° direct lamp stare / ball-lamp overlap) -->
+      <div id="glare-core-wash"></div>
+      <!-- Layer A: Dynamic Cross Starburst + Chromatic Optical Lens Flare Rings (< 25°) -->
+      <div id="glare-starburst">
+        <svg viewBox="-120 -120 240 240" width="380" height="380">
+          <defs>
+            <radialGradient id="sbCoreGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+              <stop offset="28%" stop-color="#e0f2fe" stop-opacity="0.72" />
+              <stop offset="65%" stop-color="#bae6fd" stop-opacity="0.18" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+            </radialGradient>
+            <linearGradient id="sbRayH" x1="0%" y1="50%" x2="100%" y2="50%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+              <stop offset="32%" stop-color="#e0f2fe" stop-opacity="0.55" />
+              <stop offset="50%" stop-color="#ffffff" stop-opacity="1" />
+              <stop offset="68%" stop-color="#e0f2fe" stop-opacity="0.55" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+            </linearGradient>
+            <linearGradient id="sbRayV" x1="50%" y1="0%" x2="50%" y2="100%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+              <stop offset="32%" stop-color="#fef9c3" stop-opacity="0.55" />
+              <stop offset="50%" stop-color="#ffffff" stop-opacity="1" />
+              <stop offset="68%" stop-color="#fef9c3" stop-opacity="0.55" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <!-- Intense diffraction halo -->
+          <circle cx="0" cy="0" r="52" fill="url(#sbCoreGrad)" />
+          <!-- Primary sharp Cross Starburst Spikes (horizontal + vertical) -->
+          <polygon points="-118,0 0,-4.5 118,0 0,4.5" fill="url(#sbRayH)" />
+          <polygon points="0,-112 4.2,0 0,112 -4.2,0" fill="url(#sbRayV)" />
+          <!-- Secondary 45° diagonal diffraction spikes -->
+          <g transform="rotate(45)" opacity="0.72">
+            <polygon points="-78,0 0,-2.6 78,0 0,2.6" fill="url(#sbRayH)" />
+            <polygon points="0,-78 2.6,0 0,78 -2.6,0" fill="url(#sbRayV)" />
+          </g>
+          <!-- Fine chromatic rainbow diffraction halo ring -->
+          <circle cx="0" cy="0" r="36" fill="none" stroke="rgba(125,211,252,0.42)" stroke-width="2.2" />
+          <circle cx="0" cy="0" r="41" fill="none" stroke="rgba(253,224,71,0.32)" stroke-width="1.6" />
+        </svg>
+      </div>
+      <div id="glare-flare-1" class="glare-flare-ring"></div>
+      <div id="glare-flare-2" class="glare-flare-ring"></div>
+      <div id="glare-flare-3" class="glare-flare-ring"></div>
+    </div>
     <div id="lighting-dim-vignette" class="hidden" aria-hidden="true"></div>
 
     <!-- Anime Skewed Top Scoreboard (熱血橘黑 vs 冷酷藍白・15分制 Deuce) -->
@@ -446,10 +495,10 @@
         </div>
 
         <div class="custom-section">
-          <div class="custom-label">比賽場地 <span id="venue-count-tag">18 VENUES</span></div>
+          <div class="custom-label">比賽場地 <span id="venue-count-tag">16 VENUES</span></div>
           <!-- Category Filter Tabs: Indoor / Semi-Indoor / Outdoor -->
           <div class="venue-cat-tabs" id="venue-cat-tabs">
-            <button type="button" class="venue-cat-tab active" data-cat="indoor">🏠 室內場 <small>(9)</small></button>
+            <button type="button" class="venue-cat-tab active" data-cat="indoor">🏠 室內場 <small>(7)</small></button>
             <button type="button" class="venue-cat-tab" data-cat="semi_indoor">⛱️ 半室內 <small>(2)</small></button>
             <button type="button" class="venue-cat-tab" data-cat="outdoor">🌤️ 室外場 <small>(7)</small></button>
           </div>
@@ -601,11 +650,9 @@
           <select id="opt-pause-venue" aria-label="快速切換場地">
             <optgroup label="🏠 室內場（無風雨）">
               <option value="anime_gym">🏆 全國大賽體育館（無窗零眩光）</option>
-              <option value="campus_practice_gym">🏫 學校體育館（日・陽光＋燈炫）</option>
-              <option value="campus_gym_night_glare">🌙 夜晚學校體育館（有眩光）</option>
-              <option value="campus_gym_dim">🕯️ 昏暗的學校體育館</option>
-              <option value="campus_gym_day_clean">☀️ 學校體育館（日・無眩光）</option>
-              <option value="campus_gym_night_clean">🌌 學校體育館（夜・無眩光）</option>
+              <option value="campus_practice_gym">🏫 學校體育館（白天・高窗斜陽＋頂燈眩光）</option>
+              <option value="campus_gym_night_glare">🌙 學校體育館（夜晚・強光照明＋頂燈眩光）</option>
+              <option value="campus_gym_sunset_dim">🌇 學校體育館（黃昏・老舊微暗暖燈訓練場）</option>
               <option value="royal_castle">🏰 歐式古堡大廳排球場</option>
               <option value="warehouse_court">🏭 倉庫改建排球場</option>
               <option value="private_club_gym">🏐 鐵皮鋼構排球館</option>

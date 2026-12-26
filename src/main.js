@@ -602,17 +602,13 @@ function syncEnvironmentControlsUI() {
     envLockBadge.textContent = isIndoor
       ? meta.id === 'anime_gym'
         ? '🏆 無窗零眩光館'
-        : meta.id === 'campus_gym_dim'
-        ? '🕯️ 昏暗微光老館'
-        : hasWindowSun && hasLampGlare
-        ? '☀️ 白天雙眩光'
-        : !hasWindowSun && hasLampGlare && meta.isNightVenue
-        ? '🌙 夜晚頂燈眩光'
-        : !hasWindowSun && !hasLampGlare
-        ? meta.isNightVenue
-          ? '🌌 夜晚零眩光'
-          : '☀️ 白天零眩光'
-        : '🏠 室內無風雨'
+        : meta.id === 'campus_gym_sunset_dim'
+        ? '🌇 黃昏老舊微暗暖燈'
+        : meta.id === 'campus_gym_night_glare'
+        ? '🌙 夜晚強光吃燈光'
+        : meta.id === 'campus_practice_gym'
+        ? '🏫 白天斜陽＋頂燈眩光'
+        : '🏠 室內固定照明'
       : isSemi
       ? '⛱️ 遮雨乾地・可調風速'
       : '🌤️ 開放天氣 & 風速';
@@ -620,19 +616,15 @@ function syncEnvironmentControlsUI() {
   envIndoorLockMsg?.classList.toggle('hidden', !isIndoor);
   if (envIndoorLockMsg && isIndoor) {
     if (meta.id === 'anime_gym') {
-      envIndoorLockMsg.textContent = '🏆 全國大賽體育館：全室內無窗設計・自然正常亮度（完全無眩光干擾）';
+      envIndoorLockMsg.textContent = '🏆 全國大賽體育館：全室內無窗・自然均衡照明（完全無眩光干擾，不隨機變動）';
     } else if (meta.id === 'campus_practice_gym') {
-      envIndoorLockMsg.textContent = '🏫 學校體育館（日・陽光＋燈炫）：白天高窗陽光與 4 盞頂燈皆會於抬頭直視時產生刺眼眩光';
+      envIndoorLockMsg.textContent = '🏫 白天學校體育館（固定設定）：高窗斜陽＋水銀頂燈，抬頭看球對準頂燈（<25°星芒／<12°致盲光暈＋瞳孔恢復）';
     } else if (meta.id === 'campus_gym_night_glare') {
-      envIndoorLockMsg.textContent = '🌙 夜晚學校體育館（有眩光）：夜晚暗窗，抬頭直視天花板 4 盞頂燈時會觸發刺眼眩光';
-    } else if (meta.id === 'campus_gym_dim') {
-      envIndoorLockMsg.textContent = '🕯️ 昏暗的學校體育館：偏暗老舊暖黃燈光氛圍，考驗昏暗環境下的視球反應';
-    } else if (meta.id === 'campus_gym_day_clean') {
-      envIndoorLockMsg.textContent = '☀️ 學校體育館（日・無眩光）：白天柔和採光與自然照明，完全無眩光干擾';
-    } else if (meta.id === 'campus_gym_night_clean') {
-      envIndoorLockMsg.textContent = '🌌 學校體育館（夜・無眩光）：夜晚柔和室內照明，完全無眩光干擾';
+      envIndoorLockMsg.textContent = '🌙 夜晚強光學校體育館（固定設定）：星空暗窗＋高瓦數強光，抬頭直視頂燈或高球過燈時觸發最強「吃燈光」致盲眩光！';
+    } else if (meta.id === 'campus_gym_sunset_dim') {
+      envIndoorLockMsg.textContent = '🌇 黃昏微暗暖燈學校體育館（固定設定）：傍晚餘暉＋老舊偏黃鎢絲燈，放學後懷舊練球氛圍（無刺眼頂燈眩光）';
     } else {
-      envIndoorLockMsg.textContent = '🔒 室內場不受天氣與風速影響（抬頭直視頂燈具微幅光暈效果）';
+      envIndoorLockMsg.textContent = '🔒 室內場不受天氣與風速影響，保持該場館固定光影氛圍';
     }
   }
   envSelectorsWrap?.classList.toggle('hidden', isIndoor);

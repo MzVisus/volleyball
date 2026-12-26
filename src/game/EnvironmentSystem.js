@@ -207,9 +207,15 @@ export class EnvironmentSystem {
     this.lightingProfile = LIGHTING_PROFILES.normal;
 
     this.elapsed = 0;
-    this.glareStrength = 0;
-    this.glareKind = 'none'; // 'window' (warm daytime high-window sun flare) | 'lamp' (overhead ceiling light flare) | 'none'
+    this.glareStrength = 0; // Overall active glare strength (backwards-compat)
+    this.glareKind = 'none'; // 'lamp' | 'window' | 'none'
     this.glareScreenPos = { x: 0.5, y: 0.35 };
+    // 3-Layer Directional Glare & Pupil Eye Adaptation State (吃燈光系統!)
+    this.glareFlare = 0;       // Layer A: < 25° Starburst + Chromatic Lens Flare rings
+    this.glareCore = 0;        // Layer B: < 12° (or ball-in-lamp overlap) intense localized white-out wash
+    this.glareEyeAdapt = 0;    // Layer C: 0.6s ~ 1.0s pupil recovery blinding veil after looking away!
+    this.glareAngleDeg = 90;   // Closest ceiling lamp view angle (degrees)
+    this.glareBallOverlap = false; // True when airborne ball crosses right across an overhead lamp!
 
     this._baseLights = []; // Snapshot of venue's original light intensities & colors
     this._baseGroundMats = []; // Snapshot of ground materials for progressive rain-wet & snow-cover blending
@@ -1146,106 +1152,156 @@ export class EnvironmentSystem {
   }
 
   /**
-   * Computes real-time View-Dependent Glare & Lens Flare:
-   * - Nationwide Championship Arena ('anime_gym', windowless): ZERO glare (100% clean enclosed venue!)
-   * - School Indoor Gym ('campus_practice_gym', hasClerestoryWindows):
-   *     1. Daytime High-Window Sun Glare (warm golden lens flare when looking up toward sunlit side windows — Daytime ONLY!)
-   *     2. Direct Overhead Ceiling Lamp Glare (crisp soft white halo when staring directly into overhead fixtures!)
-   * - Tastefully capped so the volleyball and central aiming reticle ALWAYS remain crisp & readable!
+   * 3-Layer Directional Glare & Eye Adaptation Engine ("抬頭吃燈光 / 被頂燈閃到"):
+   * - ONLY activates on glare-enabled indoor gyms (strictly ZERO on Nationals Arena & Sunset Dim Gym!)
+   * - Global Bloom stays clean & low so white volleyballs and court lines NEVER overexpose!
+   * - Layer A (angle < 25°): Dynamic Cross Starburst & Chromatic Lens Flare rings pinned to the lamp
+   * - Layer B (angle < 12° or high ball crossing across lamp): Localized white-out radial flash swallowing lamp vicinity
+   * - Layer C (Eye Adaptation): Fast flash-in (~0.12s) + realistic 0.6s ~ 1.0s pupil recovery decay after looking down!
    */
-  _updateCameraGlare(camera, dt) {
-    const allowWindowGlare =
-      Boolean(this.venueMeta?.hasClerestoryWindows) &&
-      this.timeOfDay !== 'night' &&
-      !this.venueMeta?.isNightVenue &&
-      Boolean(this.activeVenue?.windowGlareSources?.length);
-
-    // Sync daytime sun shafts visibility on venues that support it (e.g. School Gym)
-    if (typeof this.activeVenue?.setDaylightActive === 'function') {
-      this.activeVenue.setDaylightActive(this.timeOfDay !== 'night');
-    }
-
+  _updateCameraGlare(camera, dt, ballPos = null) {
     const allowLampGlare =
       Boolean(this.venueMeta?.hasDirectLampGlare) &&
       Boolean(this.activeVenue?.lightFixturePositions?.length);
+    const allowWindowGlare =
+      Boolean(this.venueMeta?.hasClerestoryWindows) &&
+      !this.venueMeta?.isNightVenue &&
+      Boolean(this.activeVenue?.windowGlareSources?.length);
 
-    if ((!allowWindowGlare && !allowLampGlare) || !camera) {
-      this.glareStrength = THREE.MathUtils.lerp(this.glareStrength, 0, Math.min(1, dt * 8));
+    if ((!allowLampGlare && !allowWindowGlare) || !camera) {
+      this.glareFlare = THREE.MathUtils.lerp(this.glareFlare, 0, Math.min(1, dt * 8));
+      this.glareCore = THREE.MathUtils.lerp(this.glareCore, 0, Math.min(1, dt * 6));
+      this.glareEyeAdapt = Math.max(0, this.glareEyeAdapt - dt * 1.6);
+      this.glareStrength = Math.max(this.glareFlare, this.glareCore, this.glareEyeAdapt);
+      this.glareBallOverlap = false;
       if (this.glareStrength < 0.01) this.glareKind = 'none';
       return;
     }
 
-    const lp = this.venueMeta.hasArtificialLighting ? this.lightingProfile : LIGHTING_PROFILES.normal;
     const camPos = camera.position;
     const camFwd = new THREE.Vector3();
     camera.getWorldDirection(camFwd);
 
-    let bestStrength = 0;
-    let bestSource = null;
-    let bestKind = 'none';
-    const toSrc = new THREE.Vector3();
-
-    // 1. Daytime High Clerestory Window Sun Glare (only when looking upward toward side sunlit windows!)
-    if (allowWindowGlare && camFwd.y > 0.02) {
-      const lookUpFactor = THREE.MathUtils.smoothstep(camFwd.y, 0.02, 0.36);
-      for (const pos of this.activeVenue.windowGlareSources) {
-        toSrc.subVectors(pos, camPos);
-        const dist = toSrc.length();
-        if (dist < 1.5) continue;
-        toSrc.divideScalar(dist);
-        const dot = camFwd.dot(toSrc);
-        if (dot > 0.64) {
-          const rawAlign = Math.pow((dot - 0.64) / 0.36, 1.45);
-          const distScale = THREE.MathUtils.clamp(24 / Math.max(8, dist), 0.65, 1.15);
-          // Warm sunlit glare capped gracefully at 0.62 so the ball & reticle stay clearly visible!
-          const val = THREE.MathUtils.clamp(rawAlign * distScale * (0.45 + 0.55 * lookUpFactor) * 0.68, 0, 0.62);
-          if (val > bestStrength) {
-            bestStrength = val;
-            bestSource = pos;
-            bestKind = 'window';
-          }
-        }
-      }
+    const hasAirBall = Boolean(ballPos && ballPos.y > 2.0);
+    const toBall = new THREE.Vector3();
+    if (hasAirBall) {
+      toBall.subVectors(ballPos, camPos).normalize();
     }
 
-    // 2. Direct Overhead Ceiling Lamp Glare (punchy stinging glare when staring directly into school gym lamps!)
-    if (allowLampGlare && camFwd.y > 0.14) {
-      const isSchoolGymGlare =
-        this.venueMeta.id === 'campus_practice_gym' || this.venueMeta.id === 'campus_gym_night_glare';
-      const dotThreshold = lp.glareEnabled ? 0.70 : isSchoolGymGlare ? 0.73 : 0.80;
-      const capMax = lp.glareEnabled ? 0.82 : isSchoolGymGlare ? 0.74 : 0.56;
+    const lampScale = this.venueMeta.lampGlareScale ?? 1.0;
+    let bestFlare = 0;
+    let bestCore = 0;
+    let bestSource = null;
+    let bestKind = 'none';
+    let bestAngleDeg = 90;
+    let ballOverlapHit = false;
+    const toSrc = new THREE.Vector3();
+
+    // 1. Primary: Overhead Mercury/Fluorescent Ceiling Lamps (3-Layer 吃燈光 Detection!)
+    if (allowLampGlare) {
       for (const pos of this.activeVenue.lightFixturePositions) {
         toSrc.subVectors(pos, camPos);
         const dist = toSrc.length();
         if (dist < 1.2) continue;
         toSrc.divideScalar(dist);
-        const dot = camFwd.dot(toSrc);
-        if (dot > dotThreshold) {
-          const align =
-            Math.pow((dot - dotThreshold) / (1 - dotThreshold), 1.32) *
-            THREE.MathUtils.clamp(21 / Math.max(6, dist), 0.65, 1.25);
-          const val = THREE.MathUtils.clamp(align * capMax, 0, capMax);
-          if (val > bestStrength) {
-            bestStrength = val;
-            bestSource = pos;
-            bestKind = 'lamp';
+
+        const dot = THREE.MathUtils.clamp(camFwd.dot(toSrc), -1, 1);
+        const angleDeg = Math.acos(dot) * (180 / Math.PI);
+        if (angleDeg >= 27) continue;
+
+        const distAtten = THREE.MathUtils.clamp(19 / Math.max(7, dist), 0.72, 1.18);
+
+        // Layer A: < 25° triggers Starburst & Chromatic Lens Flare Rings!
+        const flareRaw = angleDeg < 25 ? Math.pow((25 - angleDeg) / 25, 1.35) : 0;
+        const flareVal = THREE.MathUtils.clamp(flareRaw * distAtten * lampScale, 0, 1.0);
+
+        // Layer B: < 12° direct stare OR airborne volleyball passing right across the lamp (< 14° ball-lamp alignment)!
+        let coreRaw = angleDeg < 12 ? Math.pow((12 - angleDeg) / 12, 1.15) : 0;
+        let overlapped = false;
+        if (hasAirBall && angleDeg < 24) {
+          const ballLampDot = THREE.MathUtils.clamp(toBall.dot(toSrc), -1, 1);
+          const ballLampDeg = Math.acos(ballLampDot) * (180 / Math.PI);
+          if (ballLampDeg < 14) {
+            const overlapBoost = Math.pow((14 - ballLampDeg) / 14, 1.1) * 0.92;
+            coreRaw = Math.max(coreRaw, overlapBoost);
+            overlapped = true;
           }
+        }
+        const coreVal = THREE.MathUtils.clamp(coreRaw * distAtten * lampScale, 0, 1.0);
+
+        const score = coreVal * 1.4 + flareVal;
+        if (score > bestCore * 1.4 + bestFlare) {
+          bestFlare = flareVal;
+          bestCore = coreVal;
+          bestSource = pos;
+          bestKind = 'lamp';
+          bestAngleDeg = angleDeg;
+          ballOverlapHit = overlapped;
         }
       }
     }
 
-    this.glareStrength = THREE.MathUtils.lerp(this.glareStrength, bestStrength, Math.min(1, dt * 10));
-    if (bestSource && this.glareStrength > 0.02) {
+    // 2. Secondary: Daytime High Side Clerestory Windows (warm sunlit lens flare when looking up toward windows!)
+    if (allowWindowGlare && camFwd.y > 0.04) {
+      for (const pos of this.activeVenue.windowGlareSources) {
+        toSrc.subVectors(pos, camPos);
+        const dist = toSrc.length();
+        if (dist < 1.5) continue;
+        toSrc.divideScalar(dist);
+        const dot = THREE.MathUtils.clamp(camFwd.dot(toSrc), -1, 1);
+        const angleDeg = Math.acos(dot) * (180 / Math.PI);
+        if (angleDeg >= 26) continue;
+
+        const flareVal = THREE.MathUtils.clamp(Math.pow((26 - angleDeg) / 26, 1.5) * 0.72, 0, 0.75);
+        const coreVal = angleDeg < 12 ? THREE.MathUtils.clamp(Math.pow((12 - angleDeg) / 12, 1.35) * 0.52, 0, 0.55) : 0;
+        if (coreVal * 1.4 + flareVal > bestCore * 1.4 + bestFlare) {
+          bestFlare = flareVal;
+          bestCore = coreVal;
+          bestSource = pos;
+          bestKind = 'window';
+          bestAngleDeg = angleDeg;
+          ballOverlapHit = false;
+        }
+      }
+    }
+
+    // Asymmetric Attack / Release for Realistic Human Retina Flash & Pupil Adaptation (0.6s ~ 1.0s recovery!):
+    // - Layer A (Lens Flare/Starburst): fast snap in (14/s), brisk lens-exit fade (6.5/s)
+    this.glareFlare = THREE.MathUtils.lerp(
+      this.glareFlare,
+      bestFlare,
+      Math.min(1, dt * (bestFlare > this.glareFlare ? 14 : 6.5))
+    );
+    // - Layer B (Core White-Out Wash): instant blinding flash (15/s), smooth halo fade (4.2/s)
+    this.glareCore = THREE.MathUtils.lerp(
+      this.glareCore,
+      bestCore,
+      Math.min(1, dt * (bestCore > this.glareCore ? 15 : 4.2))
+    );
+    // - Layer C (Pupil Eye Adaptation Veil): rises quickly when directly hit by bulb, recovers over 0.65s ~ 0.95s!
+    const targetAdapt = Math.max(bestCore * 0.95, bestFlare * 0.35);
+    if (targetAdapt > this.glareEyeAdapt) {
+      this.glareEyeAdapt = THREE.MathUtils.lerp(this.glareEyeAdapt, targetAdapt, Math.min(1, dt * 11));
+    } else {
+      // Smooth 0.78s exponential pupil dark-adaptation recovery!
+      this.glareEyeAdapt = Math.max(0, this.glareEyeAdapt * Math.exp(-dt * 2.55) - dt * 0.18);
+    }
+
+    this.glareAngleDeg = bestAngleDeg;
+    this.glareBallOverlap = ballOverlapHit;
+    this.glareStrength = Math.max(this.glareFlare, this.glareCore, this.glareEyeAdapt);
+
+    if (bestSource && (this.glareFlare > 0.02 || this.glareCore > 0.02)) {
       this.glareKind = bestKind;
       const proj = bestSource.clone().project(camera);
-      this.glareScreenPos.x = THREE.MathUtils.clamp((proj.x + 1) * 0.5, 0.06, 0.94);
-      this.glareScreenPos.y = THREE.MathUtils.clamp((1 - proj.y) * 0.5, 0.05, 0.78);
+      this.glareScreenPos.x = THREE.MathUtils.clamp((proj.x + 1) * 0.5, 0.04, 0.96);
+      this.glareScreenPos.y = THREE.MathUtils.clamp((1 - proj.y) * 0.5, 0.04, 0.84);
     } else if (this.glareStrength < 0.015) {
       this.glareKind = 'none';
     }
   }
 
-  update(dt, camera = null) {
+  update(dt, camera = null, ballPos = null) {
     this.elapsed += dt;
     const wx = this.windVec.x;
     const wz = this.windVec.z;
@@ -1384,8 +1440,8 @@ export class EnvironmentSystem {
       }
     }
 
-    // 6. Update Camera Overhead Light Glare (when lightingProfile === 'bright_glare')
-    this._updateCameraGlare(camera, dt);
+    // 6. Update 3-Layer Directional Overhead Lamp Glare & Eye Adaptation (with ball-lamp overlap check!)
+    this._updateCameraGlare(camera, dt, ballPos);
   }
 
   _updateGroundAccumulation(dt, landedSnowflakes = 0) {

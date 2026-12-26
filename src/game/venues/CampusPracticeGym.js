@@ -60,11 +60,13 @@ function createWornWoodTexture() {
 export class CampusPracticeGym {
   constructor(scene, options = {}) {
     this.id = options.id || 'campus_practice_gym';
-    this.displayName = options.displayName || '學校體育館（日・陽光＋燈炫）';
-    this.isNight = Boolean(options.isNight);
-    this.isDim = Boolean(options.isDim);
-    this.enableWindowGlare = options.enableWindowGlare !== false && !this.isNight;
-    this.enableLampGlare = options.enableLampGlare !== false;
+    this.displayName = options.displayName || '學校體育館（白天・高窗斜陽＋頂燈眩光）';
+    // mood: 'day_glare' | 'night_glare' | 'sunset_dim'
+    this.mood = options.mood || (options.isDim ? 'sunset_dim' : options.isNight ? 'night_glare' : 'day_glare');
+    this.isNight = this.mood === 'night_glare';
+    this.isSunsetDim = this.mood === 'sunset_dim';
+    this.enableWindowGlare = this.mood === 'day_glare';
+    this.enableLampGlare = this.mood === 'day_glare' || this.mood === 'night_glare';
 
     this.scene = scene;
     this.group = new THREE.Group();
@@ -72,8 +74,8 @@ export class CampusPracticeGym {
 
     this.elapsed = 0;
     this.lightFixturePositions = [];
-    this.windowGlareSources = []; // High side clerestory sunlit window emitters (Daytime + Window Glare ONLY!)
-    this._daytimeSunObjects = []; // Sun shafts & floor sunlit patches (hidden on Night variants!)
+    this.windowGlareSources = []; // Sunlit high clerestory window sources (Daytime ONLY!)
+    this._daytimeSunObjects = []; // Volumetric sunbeams & floor sunlight patches!
 
     this._buildLighting();
     this._buildSchoolGymShell();
@@ -85,23 +87,30 @@ export class CampusPracticeGym {
   }
 
   _buildLighting() {
-    const bgHex = this.isDim ? 0x080d17 : this.isNight ? 0x101827 : 0x243040;
+    const bgHex = this.isSunsetDim ? 0x1c1512 : this.isNight ? 0x0b1220 : 0x243040;
     this.scene.background = new THREE.Color(bgHex);
-    this.scene.fog = new THREE.Fog(bgHex, 36, 82);
+    this.scene.fog = new THREE.Fog(bgHex, 38, 84);
 
-    // Comfortable, natural School Gym brightness (Day = warm afternoon | Night = crisp overhead | Dim = moody old dark gym!)
+    // Three Distinct Fixed School Gym Atmospheres (never randomly overridden!):
+    // 1. day_glare   : Warm afternoon sunlight + bright overhead mercury lamps
+    // 2. night_glare : High-contrast dark night shell + strong cool-white mercury ceiling lamps (sharpest glare!)
+    // 3. sunset_dim  : Nostalgic after-school sunset twilight + dim aged tungsten ceiling lamps (zero glare!)
     const hemi = new THREE.HemisphereLight(
-      this.isDim ? 0x9db4cc : this.isNight ? 0xdbeafe : 0xfff4dc,
-      this.isDim ? 0x0e131d : this.isNight ? 0x1e2533 : 0x342317,
-      this.isDim ? 0.34 : this.isNight ? 0.64 : 0.72
+      this.isSunsetDim ? 0xffc68a : this.isNight ? 0xcfe2ff : 0xfff4dc,
+      this.isSunsetDim ? 0x21140e : this.isNight ? 0x131b2b : 0x342317,
+      this.isSunsetDim ? 0.44 : this.isNight ? 0.56 : 0.72
     );
     this.group.add(hemi);
 
     const key = new THREE.DirectionalLight(
-      this.isDim ? 0xffe4ad : this.isNight ? 0xf0f7ff : 0xffdfab,
-      this.isDim ? 0.68 : this.isNight ? 1.18 : 1.32
+      this.isSunsetDim ? 0xffa85c : this.isNight ? 0xf5f9ff : 0xffdfab,
+      this.isSunsetDim ? 0.88 : this.isNight ? 1.38 : 1.32
     );
-    key.position.set(this.isNight ? 0 : -16.5, this.isNight ? 14.5 : 11.2, this.isNight ? 4.0 : 5.5);
+    key.position.set(
+      this.isNight ? 0 : -16.5,
+      this.isNight ? 14.5 : this.isSunsetDim ? 8.8 : 11.2,
+      this.isNight ? 3.5 : 5.5
+    );
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.near = 2;
@@ -114,27 +123,45 @@ export class CampusPracticeGym {
     this.group.add(key);
 
     const fill = new THREE.DirectionalLight(
-      this.isDim ? 0x64748b : 0xc2dcf8,
-      this.isDim ? 0.14 : this.isNight ? 0.28 : 0.34
+      this.isSunsetDim ? 0xd98a5f : 0xbad6f7,
+      this.isSunsetDim ? 0.16 : this.isNight ? 0.24 : 0.34
     );
     fill.position.set(14, 12, -8);
     this.group.add(fill);
 
-    // Minimal 4-fixture school gym ceiling fluorescent lamps (dim aging yellow on dim gym, bright crisp on glare gym!)
-    const lampColor = this.isDim ? 0xc2b280 : this.enableLampGlare ? 0xffffff : 0xe2e8f0;
+    // 4 High-Bay Mercury / Fluorescent Ceiling Lamps (dim aging tungsten on sunset_dim, crisp glowing tubes on glare modes!)
+    const lampColor = this.isSunsetDim ? 0xd9a962 : this.isNight ? 0xffffff : 0xfffef2;
     const lampMat = new THREE.MeshBasicMaterial({ color: lampColor });
-    const frameMat = createCelMaterial({ color: 0x334155, bands: 2 });
+    const frameMat = createCelMaterial({ color: 0x293548, bands: 2 });
+    const glowHaloMat = this.enableLampGlare
+      ? new THREE.MeshBasicMaterial({
+          color: this.isNight ? 0xe0f2fe : 0xfffbeb,
+          transparent: true,
+          opacity: this.isNight ? 0.24 : 0.15,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      : null;
+
     [-5.5, 5.5].forEach((z) => {
       [-3.8, 3.8].forEach((x) => {
         if (this.enableLampGlare) {
           this.lightFixturePositions.push(new THREE.Vector3(x, 10.6, z));
         }
-        const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.20, 0.56), frameMat);
-        body.position.set(x, 10.74, z);
-        const tube = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.40), lampMat);
+        const body = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.22, 0.60), frameMat);
+        body.position.set(x, 10.75, z);
+        const tube = new THREE.Mesh(new THREE.PlaneGeometry(1.95, 0.44), lampMat);
         tube.rotation.x = Math.PI / 2;
         tube.position.set(x, 10.62, z);
         this.group.add(body, tube);
+
+        if (glowHaloMat) {
+          const halo = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.35), glowHaloMat);
+          halo.rotation.x = Math.PI / 2;
+          halo.position.set(x, 10.58, z);
+          this.group.add(halo);
+        }
       });
     });
   }
@@ -181,23 +208,62 @@ export class CampusPracticeGym {
       this.group.add(beam);
     }
 
-    // High Clerestory Windows: Bright sunlit glass in Daytime vs Deep Night Navy Glass at Night!
-    const winMat = new THREE.MeshBasicMaterial({
-      color: this.isNight ? 0x0f1a2e : this.enableWindowGlare ? 0xfff8dc : 0xdce8f4,
-    });
+    // High Clerestory Windows:
+    // - day_glare   : Warm sunlit windows + volumetric afternoon sunbeams
+    // - night_glare : Deep navy night sky canvas texture with twinkling star dots outside!
+    // - sunset_dim  : Warm amber-coral dusk gradient windows + gentle nostalgic dusk beams!
+    let winMat;
+    if (this.isNight) {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 0, 64);
+      g.addColorStop(0, '#050b18');
+      g.addColorStop(1, '#102140');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 64);
+      for (let s = 0; s < 26; s++) {
+        ctx.fillStyle = s % 3 === 0 ? 'rgba(254,240,138,0.92)' : 'rgba(224,242,254,0.88)';
+        const r = s % 5 === 0 ? 1.5 : 0.9;
+        ctx.beginPath();
+        ctx.arc(Math.random() * 124 + 2, Math.random() * 58 + 3, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const nightWinTex = new THREE.CanvasTexture(c);
+      nightWinTex.colorSpace = THREE.SRGBColorSpace;
+      winMat = new THREE.MeshBasicMaterial({ map: nightWinTex });
+    } else if (this.isSunsetDim) {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 0, 64);
+      g.addColorStop(0, '#7c2d12');
+      g.addColorStop(0.55, '#ea580c');
+      g.addColorStop(1, '#fdba74');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      const sunsetTex = new THREE.CanvasTexture(c);
+      sunsetTex.colorSpace = THREE.SRGBColorSpace;
+      winMat = new THREE.MeshBasicMaterial({ map: sunsetTex });
+    } else {
+      winMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
+    }
+
     const mullionMat = createCelMaterial({ color: 0x334155, bands: 2 });
     const rayMat = new THREE.MeshBasicMaterial({
-      color: 0xffebb8,
+      color: this.isSunsetDim ? 0xfb923c : 0xffebb8,
       transparent: true,
-      opacity: this.enableWindowGlare ? 0.055 : 0.025,
+      opacity: this.isSunsetDim ? 0.055 : 0.075,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const floorPatchMat = new THREE.MeshBasicMaterial({
-      color: 0xffe8b0,
+      color: this.isSunsetDim ? 0xf97316 : 0xffe8b0,
       transparent: true,
-      opacity: this.enableWindowGlare ? 0.055 : 0.025,
+      opacity: this.isSunsetDim ? 0.05 : 0.06,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -212,7 +278,7 @@ export class CampusPracticeGym {
         midBar.position.set(side * 14.1, 7.65, z);
         this.group.add(win, sill, midBar);
 
-        // Daytime sun shafts & floor patches (completely omitted on Night School Gym variants!)
+        // Angled Volumetric Sunbeams & Floor Patches on Daytime & Sunset gyms (none at Night!)
         if (side < 0 && !this.isNight) {
           if (this.enableWindowGlare) {
             this.windowGlareSources.push(new THREE.Vector3(-14.0, 7.7, z));

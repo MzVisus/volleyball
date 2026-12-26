@@ -4627,14 +4627,58 @@ html, body {
   color: #cbd5e1;
 }
 
-/* Full-screen Bright Lamp Glare Halo & Old Dim Arena Vignette */
+/* Full-screen 3-Layer Directional Overhead Lamp Glare & Eye Adaptation (吃燈光系統!) */
 #lighting-glare-overlay {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 4;
+  overflow: hidden;
   mix-blend-mode: screen;
-  transition: opacity 0.08s linear;
+}
+
+#glare-eye-adapt,
+#glare-core-wash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+
+#glare-starburst {
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.8);
+  pointer-events: none;
+  will-change: transform, opacity, left, top;
+  filter: drop-shadow(0 0 18px rgba(224, 242, 254, 0.92));
+}
+
+.glare-flare-ring {
+  position: absolute;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  will-change: transform, opacity, left, top;
+}
+
+#glare-flare-1 {
+  width: 96px;
+  height: 96px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.0) 42%, rgba(56, 189, 248, 0.34) 68%, rgba(250, 204, 21, 0.28) 84%, rgba(255, 255, 255, 0) 100%);
+}
+
+#glare-flare-2 {
+  width: 58px;
+  height: 58px;
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.44) 0%, rgba(251, 146, 60, 0.24) 55%, rgba(255, 255, 255, 0) 100%);
+}
+
+#glare-flare-3 {
+  width: 138px;
+  height: 138px;
+  background: radial-gradient(circle, rgba(167, 243, 208, 0) 54%, rgba(168, 85, 247, 0.22) 76%, rgba(56, 189, 248, 0.24) 90%, rgba(255, 255, 255, 0) 100%);
 }
 
 #lighting-dim-vignette {
