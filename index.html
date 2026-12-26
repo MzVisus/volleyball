@@ -360,26 +360,95 @@
           <span class="mhb-arrow">▶</span>
         </button>
 
-        <div class="main-menu-utils is-single">
-          <button type="button" id="btn-toggle-guide" class="menu-util-btn">📖 操作按鍵指南</button>
-        </div>
-
-        <!-- Collapsible Compact Controls Guide -->
-        <div id="controls-drawer" class="controls-drawer hidden">
-          <ul>
-            <li><b>WASD</b> 自動加速助跑 ｜ <b>Space</b> 起跳 ｜ <b>E</b> 攔網 ｜ <b>F</b> 魚躍 ｜ <b>C</b> 低重心</li>
-            <li><b>發球</b>：左鍵高遠前拋（按住調遠）／右鍵或 R 矮拋跳飄</li>
-            <li><b>接球</b>：按住左鍵半圓擺動 ／ <b>Q</b> 高手接飄球與二傳舉球</li>
-            <li><b>空中進攻</b>：左鍵扣球（擊球瞬間甩鼠轉手腕）／右鍵飄球／滾輪上下搓球</li>
-            <li><b>戰術呼叫</b>：<b>1</b> 高球 ｜ <b>2</b> 平球 ｜ <b>3</b> 快攻 ｜ <b>4</b> 後排 ｜ <b>5</b> 我來！</li>
-          </ul>
-        </div>
+        <button type="button" id="btn-open-tutorial" class="menu-hero-btn is-tutorial is-tall">
+          <span class="mhb-index">03</span>
+          <span class="mhb-text">
+            <strong>🎓 新手教學 <small>TUTORIAL</small></strong>
+            <em>按鍵操作說明與發球／接球／扣球／攔網實戰練習</em>
+          </span>
+          <span class="mhb-arrow">▶</span>
+        </button>
       </nav>
     </div>
 
     <div class="main-menu-footer">
       <span class="live-tag">● LIVE 3D STADIUM</span>
       <span class="live-hint" id="main-menu-venue-pill">目前選定場地：全國大賽體育館</span>
+    </div>
+  </div>
+
+  <!-- ==================== 1A. BEGINNER TUTORIAL OVERLAY (新手教學 + 4項互動特訓) ==================== -->
+  <div id="tutorial-overlay" class="hidden" aria-label="新手教學">
+    <div class="tutorial-shell">
+      <header class="story-select-header">
+        <button type="button" id="btn-tutorial-back" class="btn-anime-sec story-back-btn">← 返回主選單</button>
+        <div class="story-header-center">
+          <div class="story-kicker">BEGINNER GUIDE • INTERACTIVE TRAINING</div>
+          <h2 class="story-chapter-title">🎓 新手教學 &amp; 實戰訓練</h2>
+          <p class="story-chapter-sub">先看懂核心按鍵，再直接進球場實戰練習扣球、接球、攔網與發球！</p>
+        </div>
+        <div class="story-header-meta"></div>
+      </header>
+
+      <div class="tutorial-guide-grid">
+        <div class="tut-guide-card">
+          <h4>🏃 移動與防守站位</h4>
+          <ul>
+            <li><b>W A S D</b>：球場走位與自動加速助跑</li>
+            <li><b>Shift</b>：衝刺加速（消耗體力）</li>
+            <li><b>Space</b>：起跳（助跑起跳可加球速）</li>
+            <li><b>C / Ctrl</b>：壓低重心，擴大接球光圈容錯</li>
+            <li><b>F / V</b>：朝移動方向魚躍撲救</li>
+          </ul>
+        </div>
+        <div class="tut-guide-card">
+          <h4>🏐 發球與跳飄教學</h4>
+          <ul>
+            <li><b>滑鼠左鍵（按住）</b>：高遠前拋，按住越久拋越遠，適合強力跳發</li>
+            <li><b>滑鼠右鍵 / R 鍵</b>：矮拋拋球，起跳打無旋轉飄球（過網會急墜晃動）</li>
+            <li><b>注意</b>：擊球前腳步不能踩過底線發球線</li>
+          </ul>
+        </div>
+        <div class="tut-guide-card">
+          <h4>🛡️ 接球、舉球與攔網</h4>
+          <ul>
+            <li><b>按住左鍵＋移動滑鼠</b>：低手墊球半圓微調手臂平台（甜蜜點最穩）</li>
+            <li><b>Q 鍵</b>：高手接球（接飄球最穩）／二傳時自動舉高給隊友扣殺</li>
+            <li><b>E 鍵</b>：網前雙手起跳攔網（左右移動滑鼠調整封網位置）</li>
+          </ul>
+        </div>
+        <div class="tut-guide-card">
+          <h4>🔥 扣球、切球與戰術</h4>
+          <ul>
+            <li><b>空中左鍵</b>：抓準黃金收縮光圈重扣；擊球瞬間甩鼠可「轉手腕變線」</li>
+            <li><b>空中右鍵</b>：平拍打出詭異飄球</li>
+            <li><b>滑鼠滾輪（上 / 下）</b>：網前輕搓吊球或往下搓球</li>
+            <li><b>1 / 2 / 3 / 4 / 5</b>：高球 / 平球 / 快攻 / 後排 / 我來！</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tutorial-drills-section">
+        <div class="tut-drills-title">⚡ 選擇實戰練習項目（直接進球場練手感，練習中按 F1～F4 可隨時切換）</div>
+        <div class="tut-drills-grid">
+          <button type="button" class="tut-drill-btn" data-tut-drill="spike">
+            <b>🔥 扣球與切球練習</b>
+            <small>隊友持續舉球・練習起跳時機與黃金光圈重扣</small>
+          </button>
+          <button type="button" class="tut-drill-btn" data-tut-drill="receive">
+            <b>🛡️ 接球與墊球練習</b>
+            <small>接對手發球與扣殺・練習低手甜蜜區與 Q 鍵高手接</small>
+          </button>
+          <button type="button" class="tut-drill-btn" data-tut-drill="block">
+            <b>🧱 網前攔網練習</b>
+            <small>看準對手起跳按 E 鍵雙手封網</small>
+          </button>
+          <button type="button" class="tut-drill-btn" data-tut-drill="serve">
+            <b>🎯 發球與跳飄練習</b>
+            <small>無限發球練習拋球節奏、強力跳發與飄球</small>
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 

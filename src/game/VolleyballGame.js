@@ -364,7 +364,7 @@ export class VolleyballGame {
       target instanceof Element &&
       Boolean(
         target.closest(
-          '.anime-side-panel, .studio-panel, .studio-topbar, .venue-panel, .venue-topbar, .free-match-card, .story-hub-card, .story-chapter-shell, .main-menu-stack, .main-menu-footer, #pause-overlay, #result-overlay, #story-select-overlay, #story-dialogue-overlay, #story-epilogue-overlay, #upgrade-modal-overlay, #vrm-error-banner, button, input, select, label'
+          '.anime-side-panel, .studio-panel, .studio-topbar, .venue-panel, .venue-topbar, .free-match-card, .story-hub-card, .story-chapter-shell, .tutorial-shell, .main-menu-stack, .main-menu-footer, #pause-overlay, #result-overlay, #story-select-overlay, #story-dialogue-overlay, #story-epilogue-overlay, #upgrade-modal-overlay, #vrm-error-banner, button, input, select, label'
         )
       );
 
@@ -1431,6 +1431,30 @@ export class VolleyballGame {
       }
     }
     return best;
+  }
+
+  openTutorial() {
+    this._resetStoryRuntime();
+    this.studioDemo = null;
+    if (this.studioVfx) {
+      this.studioVfx.spotlight.intensity = 0;
+      this.studioVfx.slashArc.visible = false;
+      this.studioVfx.auraGroup.visible = false;
+    }
+    this.paused = false;
+    this.mode = 'menu';
+    this.phase = 'IDLE';
+    this.player.isGameActive = false;
+    this.player.unlockPointer();
+    this.mvpCameraState.active = false;
+    this.hud.root.classList.add('hidden');
+    this.rig.root.visible = false;
+    this.ball.mesh.visible = false;
+    this.ball.shadowMesh.visible = false;
+    this.ai?.setAllHidden?.();
+    this.heroShowcase.root.visible = true;
+    this.showcaseBall.visible = true;
+    this.flow.toTutorial();
   }
 
   openFreeMatch() {

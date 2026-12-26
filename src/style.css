@@ -5450,6 +5450,11 @@ body.is-orbit-dragging {
   border-color: rgba(52, 211, 153, 0.7);
 }
 
+.menu-hero-btn.is-tutorial {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(16, 185, 129, 0.46));
+  border-color: rgba(52, 211, 153, 0.78);
+}
+
 .mhb-index {
   flex-shrink: 0;
   width: 30px;
@@ -5817,6 +5822,123 @@ body.is-orbit-dragging {
   background: #1e293b;
   color: #64748b;
   box-shadow: none;
+}
+
+/* ==================== BEGINNER TUTORIAL OVERLAY (新手教學) ==================== */
+#tutorial-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 36;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 35%, rgba(15, 23, 42, 0.74), rgba(5, 8, 18, 0.92));
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+.tutorial-shell {
+  width: min(980px, 96vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 24px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(23, 33, 58, 0.94));
+  border: 3px solid #090d16;
+  outline: 2px solid rgba(52, 211, 153, 0.42);
+  box-shadow: 10px 10px 0 #090d16, 0 28px 60px rgba(0, 0, 0, 0.72);
+}
+
+.tutorial-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+  gap: 12px;
+}
+
+.tut-guide-card {
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+}
+
+.tut-guide-card h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 900;
+  color: #facc15;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(250, 204, 21, 0.25);
+}
+
+.tut-guide-card ul {
+  margin: 0;
+  padding-left: 15px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: #cbd5e1;
+}
+
+.tut-guide-card b {
+  color: #38bdf8;
+}
+
+.tutorial-drills-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1.5px solid rgba(52, 211, 153, 0.28);
+}
+
+.tut-drills-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #6ee7b7;
+}
+
+.tut-drills-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.tut-drill-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 2px solid #090d16;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(15, 23, 42, 0.92));
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 4px 4px 0 #090d16;
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tut-drill-btn:hover {
+  transform: translateY(-2px);
+  border-color: #34d399;
+  box-shadow: 5px 6px 0 #090d16, 0 0 18px rgba(52, 211, 153, 0.38);
+}
+
+.tut-drill-btn b {
+  font-size: 14px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.tut-drill-btn small {
+  font-size: 11px;
+  font-weight: 600;
+  color: #cbd5e1;
+  line-height: 1.4;
 }
 
 .studio-topbar,

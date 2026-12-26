@@ -19,6 +19,7 @@ const game = new VolleyballGame(container);
 
 // === Flow Overlays ===
 const titleScreen = document.getElementById('title-screen');
+const tutorialOverlay = document.getElementById('tutorial-overlay');
 const freeMatchOverlay = document.getElementById('free-match-overlay');
 const storyHubOverlay = document.getElementById('story-hub-overlay');
 const storyChapterOverlay = document.getElementById('story-chapter-overlay');
@@ -31,6 +32,9 @@ const resultPanel = document.getElementById('result-panel');
 
 // === Clean 2-Mode Main Menu, Free Match (3 btns) & Story Hub (2 btns + Chapters) Navigation ===
 const btnOpenFreeMatch = document.getElementById('btn-open-free-match');
+const btnOpenTutorial = document.getElementById('btn-open-tutorial');
+const btnTutorialBack = document.getElementById('btn-tutorial-back');
+const tutDrillBtns = document.querySelectorAll('.tut-drill-btn');
 const btnFreeMatchBack = document.getElementById('btn-free-match-back');
 const btnFmCharStudio = document.getElementById('btn-fm-char-studio');
 const btnFmVenueShowcase = document.getElementById('btn-fm-venue-showcase');
@@ -425,6 +429,7 @@ game.onStoryProgressChange = () => {
 
 function applyFlowUI(state, payload = {}) {
   titleScreen?.classList.toggle('hidden', state !== FLOW_STATE.TITLE);
+  tutorialOverlay?.classList.toggle('hidden', state !== FLOW_STATE.TUTORIAL);
   freeMatchOverlay?.classList.toggle('hidden', state !== FLOW_STATE.FREE_MATCH);
   storyHubOverlay?.classList.toggle('hidden', state !== FLOW_STATE.STORY_HUB);
   storyChapterOverlay?.classList.toggle('hidden', state !== FLOW_STATE.STORY_CHAPTERS);
@@ -923,6 +928,23 @@ btnStoryMode?.addEventListener('click', () => {
 btnOpenFreeMatch?.addEventListener('click', () => {
   blurActive();
   game.openFreeMatch();
+});
+
+btnOpenTutorial?.addEventListener('click', () => {
+  blurActive();
+  game.openTutorial();
+});
+
+btnTutorialBack?.addEventListener('click', () => {
+  blurActive();
+  game.returnToTitle();
+});
+
+tutDrillBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    blurActive();
+    game.startPractice(btn.dataset.tutDrill || 'spike');
+  });
 });
 
 btnFreeMatchBack?.addEventListener('click', () => {

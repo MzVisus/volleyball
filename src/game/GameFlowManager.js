@@ -11,6 +11,7 @@
 
 export const FLOW_STATE = {
   TITLE: 'TITLE',
+  TUTORIAL: 'TUTORIAL',
   FREE_MATCH: 'FREE_MATCH',
   STORY_HUB: 'STORY_HUB',
   STORY_CHAPTERS: 'STORY_CHAPTERS',
@@ -80,6 +81,10 @@ export class GameFlowManager {
 
   toTitle() {
     this._transition(FLOW_STATE.TITLE, {});
+  }
+
+  toTutorial() {
+    this._transition(FLOW_STATE.TUTORIAL, {});
   }
 
   toFreeMatch() {
