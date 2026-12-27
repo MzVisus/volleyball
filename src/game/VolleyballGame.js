@@ -2645,7 +2645,7 @@ export class VolleyballGame {
     const isCutShot = Math.abs(rawSideSpin) >= 10 || rawTopSpin >= 14 || wristDir !== 0 || wristDown;
     const cutSpeedBonus = isCutShot && cutSpinMult > 1.0 ? cutSpinMult : 1.0;
 
-    // Direct Live Attack Stat Binding (Lv.2 = 17.0 m/s -> Lv.15 = 28.0 m/s cannonball! ZERO hardcoded speed cap!)
+    // Direct Live Attack Stat Binding (Lv.2 = 51 km/h -> Lv.15 = 117+ km/h with +2 km/h bonus per level!)
     const baseSpikeSpeed = atkStat.baseSpeedMs * (isBackRowSpike ? 1.04 : 1.0);
     const desiredSpeed = THREE.MathUtils.clamp(
       baseSpikeSpeed *
@@ -2655,13 +2655,13 @@ export class VolleyballGame {
         storyPowerMult *
         cutSpeedBonus *
         fatigue.spikePowerMult,
-      11.5,
-      33.5
+      10.0,
+      38.5
     );
-    // Lower min flightTime to 0.17s so 28 m/s Lv.15 spikes truly rocket down at full 28 m/s!
+    // Min flightTime 0.15s so Lv.15 32+ m/s cannon spikes never hit an artificial clamp!
     const flightTime = THREE.MathUtils.clamp(
       horizDist / desiredSpeed,
-      isBackRowSpike ? 0.22 : 0.17,
+      isBackRowSpike ? 0.19 : 0.15,
       isBackRowSpike ? 1.08 : 0.96
     );
     const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
@@ -2876,10 +2876,10 @@ export class VolleyballGame {
       const storyServeMult = this.mode === 'story' ? THREE.MathUtils.clamp(this.storyState.spikePowerMult, 0.9, 1.15) : 1.0;
       const desiredServeSpeed = THREE.MathUtils.clamp(
         baseServeSpeed * timing.multiplier * chargeBonus * leftTossSpeedMult * moveSpeedBoost * storyServeMult,
-        11.5,
-        32.5
+        10.0,
+        38.5
       );
-      flightTime = THREE.MathUtils.clamp(horizDist / desiredServeSpeed, 0.34, 1.38);
+      flightTime = THREE.MathUtils.clamp(horizDist / desiredServeSpeed, 0.30, 1.38);
       const horizDir = new THREE.Vector3(targetX - this.ball.pos.x, 0, targetZ - this.ball.pos.z).normalize();
       const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
       const spinBoost = (timing.grade === 'perfect' ? 1.32 : 1.04) * chargeBonus * atkStat.spinMult;

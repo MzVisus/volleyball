@@ -1298,8 +1298,8 @@ function formatCurrentStatReadout(key, eff, compact = false) {
   if (key === 'attack') {
     const s = eff.attack;
     return compact
-      ? `初速 <b>${s.baseSpeedMs.toFixed(1)} m/s</b> ｜ 旋轉 <b>${(s.spinMult * 100).toFixed(0)}%</b>`
-      : `基礎初速 <b>${s.baseSpeedMs.toFixed(1)} m/s</b> ｜ 切球旋轉極限 <b>${(s.spinMult * 100).toFixed(0)}%</b>`;
+      ? `球速 <b>${s.baseSpeedKmh.toFixed(0)} km/h</b>（${s.baseSpeedMs.toFixed(1)}m/s）｜ 旋轉 <b>${(s.spinMult * 100).toFixed(0)}%</b>`
+      : `基礎球速 <b>${s.baseSpeedKmh.toFixed(1)} km/h</b>（${s.baseSpeedMs.toFixed(1)} m/s）｜ 切球旋轉極限 <b>${(s.spinMult * 100).toFixed(0)}%</b>`;
   }
   if (key === 'defense') {
     const s = eff.defense;
@@ -1516,7 +1516,7 @@ function renderHeroUpgradeUI() {
 
   // Update Live Engine Physics Verification Readout directly from live PlayerController + HeroStats!
   const formatLiveReadout = (r) =>
-    `⚙️ 引擎即時數值｜跑速: <b>${r.walkSpeedMs.toFixed(1)} m/s</b> (衝刺 <b>${r.sprintSpeedMs.toFixed(1)}</b>) ｜ 摸高: <b>${r.reachHeightM.toFixed(2)} m</b> ｜ 球速: <b>${r.spikeSpeedMs.toFixed(1)} m/s</b> ｜ 體力上限: <b>${r.maxStamina}</b> (-${r.staminaSavePct.toFixed(0)}%耗)`;
+    `⚙️ 引擎即時數值｜跑速: <b>${r.walkSpeedMs.toFixed(1)} m/s</b> (衝刺 <b>${r.sprintSpeedMs.toFixed(1)}</b>) ｜ 摸高: <b>${r.reachHeightM.toFixed(2)} m</b> ｜ 球速: <b>${(r.spikeSpeedMs * 3.6).toFixed(0)} km/h</b> (${r.spikeSpeedMs.toFixed(1)} m/s) ｜ 體力上限: <b>${r.maxStamina}</b> (-${r.staminaSavePct.toFixed(0)}%耗)`;
   if (leftLiveEngineReadoutEl) {
     leftLiveEngineReadoutEl.innerHTML = formatLiveReadout(game.getLiveEnginePhysicsReadout(studioProfile));
   }

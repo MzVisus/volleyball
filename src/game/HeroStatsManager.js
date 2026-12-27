@@ -64,15 +64,21 @@ export function computeSingleStatValues(statKey, level) {
   const t2 = (c - BASE_CURVE_LV2) / (1.0 - BASE_CURVE_LV2);
 
   if (statKey === 'attack') {
-    // Spike & Serve base speed: Lv.1 = 16.0 m/s | Lv.2 = 17.0 m/s | Lv.15 = 28.0 m/s!
-    const baseSpeedMs = lv === 1 ? 16.0 : 17.0 + t2 * (28.0 - 17.0);
-    const speedMult = baseSpeedMs / 17.0; // Lv.2 = 1.00x -> Lv.15 = 1.647x!
+    // Base Spike & Serve speed (real SI: 1 m/s = 3.6 km/h):
+    // - Base lowered by -10 km/h (-2.778 m/s): Lv.2 starts at 14.22 m/s (51.2 km/h)
+    // - Plus extra +2 km/h (+0.5556 m/s) for EVERY +1 Attack level above Lv.2 -> Lv.15 reaches 32.44 m/s (116.8 km/h)!
+    const prevBaseMs = lv === 1 ? 16.0 : 17.0 + t2 * (28.0 - 17.0);
+    const extraPerLevelMs = Math.max(0, lv - DEFAULT_STAT_LEVEL) * (2.0 / 3.6);
+    const baseSpeedMs = prevBaseMs - 10.0 / 3.6 + extraPerLevelMs;
+    const baseSpeedKmh = baseSpeedMs * 3.6;
+    const speedMult = baseSpeedMs / (17.0 - 10.0 / 3.6);
     // Magnus cut-spin curve strength: Lv.1 = 0.78x | Lv.2 = 0.88x | Lv.15 = 1.75x!
     const spinMult = lv === 1 ? 0.78 : 0.88 + t2 * (1.75 - 0.88);
     return {
       level: lv,
       curve: c,
       baseSpeedMs,
+      baseSpeedKmh,
       speedMult,
       spinMult,
     };
@@ -126,13 +132,14 @@ export function computeSingleStatValues(statKey, level) {
   }
 
   if (statKey === 'jump') {
-    // Max vertical contact reach height: Lv.1 = 2.35m | Lv.2 = 2.45m (barely clears 2.50m net!) | Lv.15 = 3.15m (head & shoulders WAY over net!)
-    const maxReachHeightM = lv === 1 ? 2.35 : 2.45 + t2 * (3.15 - 2.45);
-    const verticalLeapM = maxReachHeightM - STANDING_REACH_M; // Lv.2 = 0.35m -> Lv.15 = 1.05m (3.0x higher leap!)
+    // Max vertical contact reach height (+20 cm base boost!):
+    // Lv.1 = 2.55m | Lv.2 = 2.65m (0.55m vertical leap) | Lv.15 = 3.35m (1.25m vertical leap!)
+    const maxReachHeightM = lv === 1 ? 2.55 : 2.65 + t2 * (3.35 - 2.65);
+    const verticalLeapM = maxReachHeightM - STANDING_REACH_M; // Lv.2 = 0.55m -> Lv.15 = 1.25m!
     const jumpVelBase = takeoffVelForLeapHeight(verticalLeapM); // Exact takeoff vel for PlayerController gravity!
     const jumpApproachBonus = lv === 1 ? 0.32 : 0.36 + t2 * 0.22;
     const blockJumpVel = jumpVelBase * 1.05;
-    const jumpVelMult = jumpVelBase / takeoffVelForLeapHeight(2.45 - STANDING_REACH_M);
+    const jumpVelMult = jumpVelBase / takeoffVelForLeapHeight(2.65 - STANDING_REACH_M);
     return {
       level: lv,
       curve: c,
@@ -636,14 +643,14 @@ export class HeroStatsManager {
     const curveDeltaPct = (next.curve - cur.curve) * 100;
 
     if (statKey === 'attack') {
-      const speedDelta = next.baseSpeedMs - cur.baseSpeedMs;
+      const kmhDelta = next.baseSpeedKmh - cur.baseSpeedKmh;
       const spinDeltaPct = (next.spinMult - cur.spinMult) * 100;
       return {
         isMax: false,
         curLv,
         nextLv,
         curveDeltaPct,
-        headline: `Lv.${nextLv} 預覽：初速 +${speedDelta.toFixed(2)} m/s（→ ${next.baseSpeedMs.toFixed(1)}）｜ 旋轉 +${spinDeltaPct.toFixed(1)}%`,
+        headline: `Lv.${nextLv} 預覽：球速 +${kmhDelta.toFixed(1)} km/h（→ ${next.baseSpeedKmh.toFixed(0)} km/h）｜ 旋轉 +${spinDeltaPct.toFixed(1)}%`,
       };
     }
 
