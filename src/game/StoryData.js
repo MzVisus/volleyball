@@ -8,6 +8,8 @@
  *   - Junior & Senior (1.7 ~ 1.11): 「猴哥」 (respected Ace & pillar nickname from juniors & team manager)
  */
 
+import { CHAPTER_2_SPEAKERS, CHAPTER_2_ACTS, CHAPTER_2_STAGES } from './StoryChapter2Data.js';
+
 const STORAGE_KEY = 'ace_point_3d_story_progress_v3';
 
 export const MAX_DIFFICULTY_STARS = 6;
@@ -19,6 +21,12 @@ export const STORY_TITLES = {
     icon: '🏆',
     desc: '完成第一章《排球猴的一生》全 11 小節解鎖',
   },
+  b_league_legend: {
+    id: 'b_league_legend',
+    name: '乙組傳奇王牌',
+    icon: '👑',
+    desc: '完成第二章《熱血乙組！青春的起跳線》全 10 小節解鎖',
+  },
 };
 
 export const STORY_SKILLS = {
@@ -27,6 +35,18 @@ export const STORY_SKILLS = {
     name: '半顆球變線切球',
     icon: '🌀',
     desc: '1.6 暑假野場領悟：切球旋轉弧度 +15%、扣球球速永久 +15%',
+  },
+  girlfriend_cheer_buff: {
+    id: 'girlfriend_cheer_buff',
+    name: '戀愛的應援力量',
+    icon: '💖',
+    desc: '2.3 圖書館與排球場領悟：體力恢復效率永久 +22%、Perfect 光圈判定永久 +12%',
+  },
+  rainy_night_resolve: {
+    id: 'rainy_night_resolve',
+    name: '心意相通的決心',
+    icon: '💞',
+    desc: '2.7 雨夜告白領悟：全屬性微幅永久提升（移速/扣球/跳躍/切球全面強化）',
   },
 };
 
@@ -176,6 +196,7 @@ export const STORY_SPEAKERS = {
     accent: '#e2e8f0',
     isNarrator: true,
   },
+  ...CHAPTER_2_SPEAKERS,
 };
 
 export const CHAPTER_1_ACTS = [
@@ -1561,39 +1582,68 @@ CHAPTER_1_STAGES.forEach((stage) => {
   }
 });
 
+export { CHAPTER_2_ACTS, CHAPTER_2_STAGES };
+
+export const ALL_STORY_STAGES = [...CHAPTER_1_STAGES, ...CHAPTER_2_STAGES];
+
 export const STORY_CHAPTERS = [
   {
     id: 1,
     code: 'CHAPTER 01',
     title: '第一章：排球猴的一生',
     subtitle: '新手入門到進階成長篇・從「阿猴」到「猴哥」全 11 小節（1.0★ → 3.5★ / 滿分 6.0★）',
+    rangeLabel: '1.0★ → 3.5★',
     unlocked: true,
+    acts: CHAPTER_1_ACTS,
     stages: CHAPTER_1_STAGES,
+    unlockTitleId: 'eternal_monkey_bro',
   },
   {
     id: 2,
     code: 'CHAPTER 02',
-    title: '第二章（敬請期待）',
-    subtitle: 'COMING SOON — 預留 4.0★ ～ 6.0★ 進階與全國級挑戰篇章，敬請期待！',
+    title: '第二章：熱血乙組！青春的起跳線',
+    subtitle: '高中乙組校隊熱血成長篇・夢想、戀愛、家庭和解與全國乙組冠軍戰（2.5★ → 4.5★ / 滿分 6.0★）',
+    rangeLabel: '2.5★ → 4.5★',
+    unlocked: true,
+    acts: CHAPTER_2_ACTS,
+    stages: CHAPTER_2_STAGES,
+    unlockTitleId: 'b_league_legend',
+  },
+  {
+    id: 3,
+    code: 'CHAPTER 03',
+    title: '第三章：甲組頂點與職業殿堂（敬請期待）',
+    subtitle: 'COMING SOON — 預留 4.5★ ～ 6.0★ 甲組聯賽與職業世界級殿堂篇章，敬請期待！',
+    rangeLabel: '4.5★ → 6.0★',
     unlocked: false,
+    acts: [],
     stages: [],
+    unlockTitleId: null,
   },
 ];
 
+export function getChapterById(chapterId) {
+  return STORY_CHAPTERS.find((c) => c.id === Number(chapterId)) || STORY_CHAPTERS[0];
+}
+
 export function getStageById(stageId) {
-  return CHAPTER_1_STAGES.find((s) => s.id === stageId) || null;
+  return ALL_STORY_STAGES.find((s) => s.id === stageId) || null;
 }
 
 export function getNextStageId(stageId) {
-  const idx = CHAPTER_1_STAGES.findIndex((s) => s.id === stageId);
-  if (idx >= 0 && idx < CHAPTER_1_STAGES.length - 1) {
-    return CHAPTER_1_STAGES[idx + 1].id;
+  const stage = getStageById(stageId);
+  if (!stage) return null;
+  const chapter = getChapterById(stage.chapterId || 1);
+  const list = chapter?.stages || [];
+  const idx = list.findIndex((s) => s.id === stageId);
+  if (idx >= 0 && idx < list.length - 1) {
+    return list[idx + 1].id;
   }
   return null;
 }
 
 /**
- * LocalStorage-backed Story Progress Manager (v3 — 11 stages + passive skills + 「永遠的猴哥」 title)
+ * LocalStorage-backed Story Progress Manager (v3 — Chapter 1 + Chapter 2 + passive skills + titles)
  */
 export class StoryProgressStore {
   constructor() {
@@ -1602,7 +1652,7 @@ export class StoryProgressStore {
 
   _defaultData() {
     return {
-      unlockedStages: ['1-1'],
+      unlockedStages: ['1-1', '2-1'],
       clearedStages: [],
       unlockedSkills: [],
       unlockedTitles: [],
@@ -1621,8 +1671,8 @@ export class StoryProgressStore {
       return {
         unlockedStages:
           Array.isArray(parsed.unlockedStages) && parsed.unlockedStages.length > 0
-            ? Array.from(new Set(['1-1', ...parsed.unlockedStages]))
-            : ['1-1'],
+            ? Array.from(new Set(['1-1', '2-1', ...parsed.unlockedStages]))
+            : ['1-1', '2-1'],
         clearedStages,
         unlockedSkills: Array.isArray(parsed.unlockedSkills) ? parsed.unlockedSkills : [],
         unlockedTitles: Array.isArray(parsed.unlockedTitles) ? parsed.unlockedTitles : [],
@@ -1673,8 +1723,14 @@ export class StoryProgressStore {
     return this.data.unlockedTitles.includes(titleId);
   }
 
-  getClearedCount() {
-    return CHAPTER_1_STAGES.filter((s) => this.isStageCleared(s.id)).length;
+  getClearedCount(chapterId = 1) {
+    const ch = getChapterById(chapterId);
+    const list = ch?.stages || CHAPTER_1_STAGES;
+    return list.filter((s) => this.isStageCleared(s.id)).length;
+  }
+
+  getTotalClearedCount() {
+    return ALL_STORY_STAGES.filter((s) => this.isStageCleared(s.id)).length;
   }
 
   markStageCleared(stageId) {
@@ -1695,11 +1751,34 @@ export class StoryProgressStore {
     if (stageId === '1-11' && !this.data.unlockedTitles.includes('eternal_monkey_bro')) {
       this.data.unlockedTitles.push('eternal_monkey_bro');
     }
+    if (stageId === '2-3' && !this.data.unlockedSkills.includes('girlfriend_cheer_buff')) {
+      this.data.unlockedSkills.push('girlfriend_cheer_buff');
+    }
+    if (stageId === '2-7' && !this.data.unlockedSkills.includes('rainy_night_resolve')) {
+      this.data.unlockedSkills.push('rainy_night_resolve');
+    }
+    if (stageId === '2-10' && !this.data.unlockedTitles.includes('b_league_legend')) {
+      this.data.unlockedTitles.push('b_league_legend');
+    }
+    this._save();
+  }
+
+  unlockChapterStages(chapterId = 1) {
+    const ch = getChapterById(chapterId);
+    const list = ch?.stages || [];
+    list.forEach((s) => {
+      if (!this.data.unlockedStages.includes(s.id)) {
+        this.data.unlockedStages.push(s.id);
+      }
+      if (typeof s.difficultyStars === 'number') {
+        this.data.highestClearedStar = Math.max(this.data.highestClearedStar || 1.0, s.difficultyStars);
+      }
+    });
     this._save();
   }
 
   unlockAllStages() {
-    CHAPTER_1_STAGES.forEach((s) => {
+    ALL_STORY_STAGES.forEach((s) => {
       if (!this.data.unlockedStages.includes(s.id)) {
         this.data.unlockedStages.push(s.id);
       }

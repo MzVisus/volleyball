@@ -668,9 +668,17 @@ export class EnvironmentSystem {
       id: venueMeta?.id || 'anime_gym',
       category: venueMeta?.category || 'indoor',
       hasArtificialLighting: Boolean(venueMeta?.hasArtificialLighting),
+      allowRandomGlare: venueMeta?.allowRandomGlare,
+      hasDirectLampGlare: Boolean(venueMeta?.hasDirectLampGlare),
+      hasClerestoryWindows: Boolean(venueMeta?.hasClerestoryWindows),
+      lampGlareScale: venueMeta?.lampGlareScale ?? 1.0,
       surfaceBounceMult: venueMeta?.surfaceBounceMult ?? 1.0,
       surfaceType: venueMeta?.surfaceType || 'hardwood',
       isNightVenue: Boolean(venueMeta?.isNightVenue),
+      windAttenuation: venueMeta?.windAttenuation ?? 1.0,
+      shelterHalfWidth: venueMeta?.shelterHalfWidth || venueMeta?.bridgeShelterHalfWidth || 0,
+      shelterHalfLength: venueMeta?.shelterHalfLength || (venueMeta?.bridgeShelterHalfWidth ? 260 : 0),
+      shelterRoofY: venueMeta?.shelterRoofY || venueMeta?.bridgeDeckY || 0,
     };
     this.activeVenue = venue;
     this._baseLights = [];
@@ -751,6 +759,71 @@ export class EnvironmentSystem {
 
     this._recomputeWindVector();
     this._applyLightingAndWeatherVisuals();
+    this._purgeParticlesInsideShelter();
+  }
+
+  _isInsideShelter(x, y, z) {
+    const hw = this.venueMeta.shelterHalfWidth || 0;
+    const hl = this.venueMeta.shelterHalfLength || 0;
+    const ry = this.venueMeta.shelterRoofY || 0;
+    if (hw <= 0 || hl <= 0 || ry <= 0) return false;
+    return y <= ry && Math.abs(x) <= hw && Math.abs(z) <= hl;
+  }
+
+  _pickUnshelteredXZ(rangeX = 56, minZ = -28, spanZ = 56) {
+    const hw = this.venueMeta.shelterHalfWidth || 0;
+    const hl = this.venueMeta.shelterHalfLength || 0;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      let x = (Math.random() - 0.5) * rangeX;
+      let z = minZ + Math.random() * spanZ;
+      if (hw <= 0 || hl <= 0 || Math.abs(x) > hw + 0.65 || Math.abs(z) > hl + 0.65) {
+        return { x, z };
+      }
+    }
+    // Fallback strictly outside the shelter side overhang (left/right of bridge or roof)
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const x = side * (hw + 1.0 + Math.random() * Math.max(10, rangeX * 0.5 - hw - 1.5));
+    const z = minZ + Math.random() * spanZ;
+    return { x, z };
+  }
+
+  _purgeParticlesInsideShelter() {
+    const hw = this.venueMeta.shelterHalfWidth || 0;
+    const hl = this.venueMeta.shelterHalfLength || 0;
+    const ry = this.venueMeta.shelterRoofY || 0;
+    if (hw <= 0 || hl <= 0 || ry <= 0) return;
+
+    if (this._rainPositions) {
+      const arr = this._rainPositions;
+      for (let i = 0; i < arr.length; i += 6) {
+        if (this._isInsideShelter(arr[i], arr[i + 1], arr[i + 2])) {
+          const p = this._pickUnshelteredXZ(56, -28, 56);
+          const y = 0.5 + Math.random() * 18.5;
+          arr[i] = p.x;
+          arr[i + 1] = y;
+          arr[i + 2] = p.z;
+          arr[i + 3] = p.x;
+          arr[i + 4] = y + 0.6;
+          arr[i + 5] = p.z;
+        }
+      }
+      if (this._rainLines?.geometry?.attributes?.position) {
+        this._rainLines.geometry.attributes.position.needsUpdate = true;
+      }
+    }
+
+    for (const layer of this._snowLayers) {
+      const arr = layer.positions;
+      for (let i = 0; i < arr.length; i += 3) {
+        if (this._isInsideShelter(arr[i], arr[i + 1], arr[i + 2])) {
+          const p = this._pickUnshelteredXZ(92, -54, 96);
+          arr[i] = p.x;
+          arr[i + 1] = 0.5 + Math.random() * 23.5;
+          arr[i + 2] = p.z;
+        }
+      }
+      layer.points.geometry.attributes.position.needsUpdate = true;
+    }
   }
 
   setWeather(weatherId) {
@@ -760,6 +833,9 @@ export class EnvironmentSystem {
       this._sunnyCloudQuota = Math.floor(Math.random() * 3);
     }
     this._applyLightingAndWeatherVisuals();
+    if (this.weather === 'rain' || this.weather === 'snow') {
+      this._purgeParticlesInsideShelter();
+    }
   }
 
   setWindLevel(windId) {
@@ -833,8 +909,8 @@ export class EnvironmentSystem {
 
     // 1. Toggle weather & dynamic starry night sky layers
     this._rainLines.visible = !isIndoor && effWeather === 'rain';
-    // Semi-indoor roof shields floor -> NO floor rain splashes inside court!
-    this._rainSplashGroup.visible = this.venueMeta.category === 'outdoor' && effWeather === 'rain';
+    // Show rain splashes outdoors AND strictly outside the roof/bridge perimeter on semi-indoor venues!
+    this._rainSplashGroup.visible = !isIndoor && effWeather === 'rain';
     this._snowLayers.forEach((l) => {
       l.points.visible = !isIndoor && effWeather === 'snow';
     });
@@ -1307,9 +1383,7 @@ export class EnvironmentSystem {
     const wz = this.windVec.z;
     const isSemi = this.venueMeta.category === 'semi_indoor';
 
-    // 1. Update Rain Streaks (respects Semi-Indoor Canopy & Under-Bridge Viaduct Deck Shelter!)
-    const bridgeHalfW = this.venueMeta.bridgeShelterHalfWidth || 0;
-    const bridgeDeckY = this.venueMeta.bridgeDeckY || 12.6;
+    // 1. Update Rain Streaks (strictly blocked under WindRainCourt roof & Under-Bridge highway deck!)
     if (this._rainLines.visible) {
       const arr = this._rainPositions;
       const fallVy = 17.5;
@@ -1318,23 +1392,23 @@ export class EnvironmentSystem {
         let x = arr[i] + wx * dt * 1.45;
         let y = arr[i + 1] - fallVy * dt;
         let z = arr[i + 2] + wz * dt * 1.45;
-        const hitSemiRoof = isSemi && y < 10.6 && Math.abs(x) < 9.6 && Math.abs(z) < 14.5;
-        const hitBridgeDeck = bridgeHalfW > 0 && y <= bridgeDeckY && Math.abs(x) < bridgeHalfW;
-        if (y < 0.05 || hitSemiRoof || hitBridgeDeck) {
-          x = (Math.random() - 0.5) * 52;
-          z = (Math.random() - 0.5) * 52;
-          if (isSemi && Math.abs(x) < 9.8 && Math.abs(z) < 14.8) {
-            x = (x < 0 ? -1 : 1) * (10.2 + Math.random() * 12);
-          } else if (bridgeHalfW > 0 && Math.abs(x) < bridgeHalfW + 0.4) {
-            // Keep open-air rain pouring down visibly on BOTH sides outside the concrete viaduct!
-            x = (x < 0 ? -1 : 1) * (bridgeHalfW + 0.8 + Math.random() * 14);
-          }
+        const hitShelter = this._isInsideShelter(x, y, z);
+        if (y < 0.05 || hitShelter) {
+          const p = this._pickUnshelteredXZ(56, -28, 56);
+          x = p.x;
+          z = p.z;
           y = 14.5 + Math.random() * 5.0;
         }
         if (x > 28) x -= 56;
         if (x < -28) x += 56;
         if (z > 28) z -= 56;
         if (z < -28) z += 56;
+        // Post-wrap guard: never allow a wrapped raindrop inside a sheltered roof/bridge!
+        if (this._isInsideShelter(x, y, z)) {
+          const p = this._pickUnshelteredXZ(56, -28, 56);
+          x = p.x;
+          z = p.z;
+        }
 
         arr[i] = x;
         arr[i + 1] = y;
@@ -1346,17 +1420,14 @@ export class EnvironmentSystem {
       this._rainLines.geometry.attributes.position.needsUpdate = true;
     }
 
-    // 2. Update Ground Rain Splash Ripples (Outdoor Rain only; pushed to open sunlit sides on Under-Bridge Court!)
+    // 2. Update Ground Rain Splash Ripples (Outdoor & unsheltered perimeter outside roof/bridge!)
     if (this._rainSplashGroup.visible) {
       for (const sp of this._rainSplashes) {
         sp.age += dt / sp.dur;
         if (sp.age >= 1.0) {
           sp.age = 0;
-          let sx = (Math.random() - 0.5) * 20;
-          if (bridgeHalfW > 0) {
-            sx = (Math.random() < 0.5 ? -1 : 1) * (bridgeHalfW + 1.0 + Math.random() * 6.0);
-          }
-          sp.mesh.position.set(sx, 0.015, (Math.random() - 0.5) * 26);
+          const p = this._pickUnshelteredXZ(42, -22, 44);
+          sp.mesh.position.set(p.x, 0.015, p.z);
         }
         sp.mesh.scale.setScalar(0.5 + sp.age * 2.4);
         sp.mesh.material.opacity = (1 - sp.age) * 0.58;
@@ -1365,8 +1436,7 @@ export class EnvironmentSystem {
 
     // 3. Update Three Distinct Snowflake Groups:
     //    - World origin (0,0,0), frustumCulled = false, ZERO lifetime/distance hide rules!
-    //    - Every flake falls continuously from y = 18..25 all the way down until true floor contact (y <= 0.02)!
-    //    - On Under-Bridge Court, snowflakes above the viaduct hit the bridge deck (y <= bridgeDeckY) while open sides snow freely!
+    //    - Falls continuously to y <= 0.02 outdoors, and STRICTLY blocked outside WindRainCourt roof & Under-Bridge deck!
     let landedSnowflakesThisFrame = 0;
     const isSnowVisible = this._snowLayers.length > 0 && this._snowLayers[0].points.visible;
     if (isSnowVisible) {
@@ -1385,23 +1455,14 @@ export class EnvironmentSystem {
           let y = arr[i + 1] - (layer.baseFall * sSpd) * dt;
           let z = arr[i + 2] + (wz * 0.55 + swayZ) * dt;
 
-          // Semi-indoor canopy stops snow right at roof height; Under-Bridge viaduct stops snow right on the bridge deck!
-          const hitSemiRoof =
-            isSemi && y <= 10.65 && y >= 9.8 && Math.abs(x) < 9.4 && Math.abs(z) < 14.2;
-          const hitBridgeDeck =
-            bridgeHalfW > 0 && y <= bridgeDeckY && Math.abs(x) < bridgeHalfW;
-
-          if (y <= 0.02 || hitSemiRoof || hitBridgeDeck) {
+          const hitShelter = this._isInsideShelter(x, y, z);
+          if (y <= 0.02 || hitShelter) {
             if (y <= 0.02 && !isSemi) {
               landedSnowflakesThisFrame++;
             }
-            x = (Math.random() - 0.5) * 92;
-            z = -54 + Math.random() * 96;
-            if (isSemi && Math.abs(x) < 9.8 && Math.abs(z) < 14.8) {
-              x = (x < 0 ? -1 : 1) * (10.5 + Math.random() * 24);
-            } else if (bridgeHalfW > 0 && Math.abs(x) < bridgeHalfW + 0.5) {
-              x = (x < 0 ? -1 : 1) * (bridgeHalfW + 1.0 + Math.random() * 28);
-            }
+            const p = this._pickUnshelteredXZ(92, -54, 96);
+            x = p.x;
+            z = p.z;
             // Respawn high overhead (y = 18 .. 25) so snowflakes descend across the full vertical sky!
             y = 18.0 + Math.random() * 7.0;
           }
@@ -1411,6 +1472,11 @@ export class EnvironmentSystem {
           if (x < -46) x += 92;
           if (z > 42) z -= 96;
           if (z < -54) z += 96;
+          if (this._isInsideShelter(x, y, z)) {
+            const p = this._pickUnshelteredXZ(92, -54, 96);
+            x = p.x;
+            z = p.z;
+          }
 
           arr[i] = x;
           arr[i + 1] = y;

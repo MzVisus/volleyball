@@ -223,6 +223,28 @@ export class StoryDialogueUI {
     }
   }
 
+  _rebuildRightCast(rightIds = [], activeExpr = 'confident') {
+    if (!this.vnRight) return;
+    // Remove previous right-side slots from map & DOM while keeping left Hero intact
+    for (const [id, slot] of Array.from(this._castSlots.entries())) {
+      if (slot.side === 'right') {
+        this._castSlots.delete(id);
+      }
+    }
+    this.vnRight.innerHTML = '';
+    this.vnRight.classList.toggle('multi-cast', rightIds.length >= 2);
+    this.vnRight.classList.toggle('cast-3', rightIds.length >= 3);
+
+    for (const id of rightIds) {
+      const meta = STORY_SPEAKERS[id];
+      if (!meta || meta.isNarrator || meta.usePlayerHero || !meta.profile) continue;
+      const slot = this._createStandingCard(id, meta.profile, 'right');
+      this.vnRight.appendChild(slot.card);
+      this._castSlots.set(id, slot);
+      this._drawSlot(id, activeExpr || 'warm');
+    }
+  }
+
   _createStandingCard(speakerId, profile, side) {
     const card = document.createElement('div');
     card.className = 'vn-char-card dimmed';
@@ -303,6 +325,11 @@ export class StoryDialogueUI {
     if (isNarrator) {
       this.vnStage?.classList.add('narration-only');
     } else {
+      // Optional per-line dynamic right-side cast swap (e.g. 2.10 Stands Family <-> Across-Net Genius Ace!)
+      if (Array.isArray(line.rightCast)) {
+        this._rebuildRightCast(line.rightCast, expr);
+      }
+
       this.vnStage?.classList.remove('narration-only');
 
       // Ensure active speaker slot exists (defensive guard if a speaker appears unexpectedly)

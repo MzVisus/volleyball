@@ -5805,9 +5805,42 @@ body.is-orbit-dragging {
   cursor: pointer;
 }
 
+.chapter-select-card.is-open.is-ch2 {
+  background: linear-gradient(145deg, rgba(14, 116, 144, 0.88), rgba(30, 41, 59, 0.95) 68%);
+  border-color: #38bdf8;
+}
+
 .chapter-select-card.is-open:hover {
   transform: translateY(-4px);
   box-shadow: 8px 10px 0 #090d16, 0 0 26px rgba(249, 115, 22, 0.5);
+}
+
+.chapter-select-card.is-open.is-ch2:hover {
+  box-shadow: 8px 10px 0 #090d16, 0 0 26px rgba(56, 189, 248, 0.52);
+}
+
+.ch-num-badge.is-ch2 {
+  background: linear-gradient(135deg, #38bdf8, #facc15);
+  color: #090d16;
+}
+
+.story-chapter-locked.is-unlocked-link {
+  border-color: rgba(56, 189, 248, 0.72);
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.35), rgba(15, 23, 42, 0.86));
+  opacity: 1;
+}
+
+.story-chapter-locked.is-unlocked-link .locked-ch-pill {
+  background: linear-gradient(135deg, #38bdf8, #facc15);
+  color: #090d16;
+  border-color: #090d16;
+  cursor: pointer;
+  font-weight: 900;
+}
+
+.story-chapter-locked.is-unlocked-link .locked-ch-pill:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
 }
 
 .chapter-select-card.is-locked {
@@ -6264,6 +6297,25 @@ body.is-orbit-dragging {
 
 .prep-footer {
   margin-top: 2px;
+}
+
+/* ==================== LIVE ENGINE PHYSICS VERIFICATION READOUT ==================== */
+.live-engine-readout {
+  margin-top: 7px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(9, 13, 22, 0.88);
+  border: 1px solid rgba(52, 211, 153, 0.48);
+  font-family: Consolas, "Segoe UI", monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.48;
+  color: #a7f3d0;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-engine-readout b {
+  color: #facc15;
 }
 
 .studio-topbar,

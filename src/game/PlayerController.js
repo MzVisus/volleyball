@@ -51,9 +51,19 @@ export class PlayerController {
     // Approach speed ratio captured at jump takeoff -> grants Spike Ball Speed bonus!
     this.jumpApproachRatio = 0;
 
-    // Story Mode dynamic speed multiplier (e.g., 0.86x rookie debuff -> 1.15x 考古題 buff!)
+    // Story Mode dynamic multipliers (speed, jump, stamina recovery for Ch.1 & Ch.2 buffs!)
     this.speedMult = 1.0;
-    // Protagonist 4D Attribute Multipliers (from HeroStatsManager: Defense, Jump & Stamina Lv.1~15!)
+    this.storyJumpMult = 1.0;
+    this.staminaRegenMult = 1.0;
+    // Live Engine Physics Properties dynamically overwritten by applyHeroStats() (ZERO hardcoded speed/jump caps!)
+    this.walkCruiseSpeed = 4.5;
+    this.sprintSpeed = 6.5;
+    this.runStartSpeed = 3.1;
+    this.crouchSpeed = 2.6;
+    this.jumpVelBase = 2.57;
+    this.jumpApproachBonus = 0.36;
+    this.blockJumpVel = 2.70;
+    this.liveReachHeightM = 2.45;
     this.statMoveMult = 1.0;
     this.statDiveSpeedMult = 1.0;
     this.statJumpVelMult = 1.0;
@@ -412,12 +422,27 @@ export class PlayerController {
 
   applyHeroStats(effectiveStats) {
     if (!effectiveStats) return;
-    this.statMoveMult = effectiveStats.defense?.moveSpeedMult ?? 1.0;
-    this.statDiveSpeedMult = effectiveStats.defense?.diveSpeedMult ?? 1.0;
-    this.statJumpVelMult = effectiveStats.jump?.jumpVelMult ?? 1.0;
-    this.statStaminaCostMult = effectiveStats.stamina?.staminaCostMult ?? 1.0;
-    const prevMax = this.maxStamina || PLAYER.MAX_STAMINA;
-    const nextMax = effectiveStats.stamina?.maxStamina ?? PLAYER.MAX_STAMINA;
+    const def = effectiveStats.defense;
+    const jmp = effectiveStats.jump;
+    const stam = effectiveStats.stamina;
+
+    // Directly bind real Lv.1~Lv.15 engine speeds & jump takeoff velocity (eliminating hardcoded caps!)
+    this.walkCruiseSpeed = def?.walkSpeedMs ?? 4.5;
+    this.sprintSpeed = def?.sprintSpeedMs ?? 6.5;
+    this.runStartSpeed = this.walkCruiseSpeed * 0.68;
+    this.crouchSpeed = this.walkCruiseSpeed * 0.56;
+    this.statMoveMult = def?.moveSpeedMult ?? 1.0;
+    this.statDiveSpeedMult = def?.diveSpeedMult ?? 1.0;
+
+    this.jumpVelBase = jmp?.jumpVelBase ?? 2.57;
+    this.jumpApproachBonus = jmp?.jumpApproachBonus ?? 0.36;
+    this.blockJumpVel = jmp?.blockJumpVel ?? this.jumpVelBase * 1.05;
+    this.liveReachHeightM = jmp?.maxReachHeightM ?? 2.45;
+    this.statJumpVelMult = jmp?.jumpVelMult ?? 1.0;
+
+    this.statStaminaCostMult = stam?.staminaCostMult ?? 1.0;
+    const prevMax = this.maxStamina || 80;
+    const nextMax = stam?.maxStamina ?? 80;
     if (nextMax !== prevMax) {
       const ratio = THREE.MathUtils.clamp(this.stamina / Math.max(1, prevMax), 0, 1);
       this.maxStamina = nextMax;
@@ -476,14 +501,14 @@ export class PlayerController {
     }
     const fatigue = this.getFatigueMetrics();
     const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
-    const approachRatio = THREE.MathUtils.clamp(horizSpeed / PLAYER.SPRINT_SPEED, 0, 1);
+    const approachRatio = THREE.MathUtils.clamp(horizSpeed / Math.max(4.0, this.sprintSpeed), 0, 1);
     this.jumpApproachRatio = approachRatio;
 
-    // Deduct Jump Stamina (-10, scaled by Stamina Lv.1~15 costMult!) & apply Jump stat + fatigue!
+    // Deduct Jump Stamina (-10, scaled by Stamina Lv.1~15 costMult!) & apply exact live Jump Lv.1~15 takeoff velocity!
     this.consumeStamina(PLAYER.JUMP_STAMINA_COST);
     this.vel.y =
-      (PLAYER.JUMP_VEL_BASE + approachRatio * PLAYER.JUMP_VEL_APPROACH_BONUS) *
-      this.statJumpVelMult *
+      (this.jumpVelBase + approachRatio * this.jumpApproachBonus) *
+      (this.storyJumpMult || 1.0) *
       fatigue.jumpVelMult;
     this.isGrounded = false;
     this.jumpPeakY = 0;
@@ -513,7 +538,7 @@ export class PlayerController {
     if (this.isGrounded) {
       const fatigue = this.getFatigueMetrics();
       this.consumeStamina(PLAYER.JUMP_STAMINA_COST);
-      this.vel.y = PLAYER.BLOCK_JUMP_VEL * this.statJumpVelMult * fatigue.jumpVelMult;
+      this.vel.y = this.blockJumpVel * (this.storyJumpMult || 1.0) * fatigue.jumpVelMult;
       if (this.pos.z > 1.15) this.vel.z = -3.0 * fatigue.speedMult * this.statMoveMult;
       this.isGrounded = false;
       this.jumpPeakY = 0;
@@ -646,7 +671,8 @@ export class PlayerController {
     }
 
     const fatigue = this.getFatigueMetrics();
-    const totalSpeedMult = this.speedMult * this.statMoveMult * fatigue.speedMult;
+    // Dynamic story/fatigue multiplier applied directly onto live Defense-driven walkCruiseSpeed / sprintSpeed!
+    const envSpeedMult = this.speedMult * fatigue.speedMult;
 
     if (this.isDiving) {
       this.diveTimer -= dt;
@@ -694,7 +720,7 @@ export class PlayerController {
         } else if (isMoving) {
           this.consumeStamina(PLAYER.WALK_STAMINA_RATE * dt);
         } else if (this.diveRecoveryTimer <= 0) {
-          this.recoverStamina(PLAYER.STAMINA_IDLE_REGEN * dt);
+          this.recoverStamina(PLAYER.STAMINA_IDLE_REGEN * dt * (this.staminaRegenMult || 1.0));
         }
       }
 
@@ -714,10 +740,10 @@ export class PlayerController {
         }
         this._prevMoveDir.copy(move);
 
-        // Normal WASD accelerates up to WALK_CRUISE_SPEED; holding Shift sprints up to SPRINT_SPEED (both scaled by fatigue!)
-        const effRunStart = PLAYER.RUN_START_SPEED * totalSpeedMult;
-        const effCap = (canShiftSprint ? PLAYER.SPRINT_SPEED : PLAYER.WALK_CRUISE_SPEED) * totalSpeedMult;
-        const effAccel = (canShiftSprint ? PLAYER.RUN_ACCEL_RATE * 1.55 : PLAYER.RUN_ACCEL_RATE) * totalSpeedMult;
+        // Live Defense-driven Walk (4.5 -> 7.2 m/s) & Sprint (6.5 -> 10.5 m/s) speeds (ZERO hardcoded speed caps!)
+        const effRunStart = this.runStartSpeed * envSpeedMult;
+        const effCap = (canShiftSprint ? this.sprintSpeed : this.walkCruiseSpeed) * envSpeedMult;
+        const effAccel = (canShiftSprint ? PLAYER.RUN_ACCEL_RATE * 1.75 : PLAYER.RUN_ACCEL_RATE * 1.15) * this.statMoveMult * envSpeedMult;
         if (this.isGrounded && !this.isCrouching && !this.isHoldingReceive && !inRecovery) {
           if (this.runMomentum < effRunStart) {
             this.runMomentum = effRunStart;
@@ -731,7 +757,7 @@ export class PlayerController {
         }
       } else {
         // Hard-braking sneaker squeak when stopping suddenly from a sprint!
-        if (this.isGrounded && curHorizSpeed > 6.2) {
+        if (this.isGrounded && curHorizSpeed > this.walkCruiseSpeed * 0.92) {
           this.audio.playSqueak(0.75);
           const nowMs = performance.now();
           if (this.onHardStopTriggered && nowMs - this._lastHardStopAt > 850) {
@@ -743,17 +769,17 @@ export class PlayerController {
         this.runMomentum = Math.max(0, this.runMomentum - 18 * dt);
       }
 
-      let targetSpeed = this.isCrouching ? PLAYER.CROUCH_SPEED * totalSpeedMult : this.runMomentum;
+      let targetSpeed = this.isCrouching ? this.crouchSpeed * envSpeedMult : this.runMomentum;
       if (this.isHoldingReceive) {
-        targetSpeed = Math.min(targetSpeed, PLAYER.RUN_START_SPEED * totalSpeedMult) * PLAYER.HOLD_RECEIVE_SPEED_MULT;
+        targetSpeed = Math.min(targetSpeed, this.runStartSpeed * envSpeedMult) * PLAYER.HOLD_RECEIVE_SPEED_MULT;
       }
       if (this.diveRecoveryTimer > 0) {
-        targetSpeed = Math.min(targetSpeed, PLAYER.RUN_START_SPEED * 0.42 * totalSpeedMult);
+        targetSpeed = Math.min(targetSpeed, this.runStartSpeed * 0.42 * envSpeedMult);
       }
       if (this.isKnockedDown) {
         // First 55% of knockdown: flat on floor; final 45%: slowly pushing up to feet!
         const kdProgress = 1 - this.knockdownTimer / Math.max(0.1, this.knockdownTotal);
-        targetSpeed = kdProgress < 0.55 ? 0 : PLAYER.RUN_START_SPEED * 0.25 * ((kdProgress - 0.55) / 0.45);
+        targetSpeed = kdProgress < 0.55 ? 0 : this.runStartSpeed * 0.25 * ((kdProgress - 0.55) / 0.45);
       } else {
         if (this.recoilRecoveryTimer > 0) {
           const frac = this.recoilRecoveryTimer / Math.max(0.08, this.recoilRecoveryTotal);
@@ -767,7 +793,7 @@ export class PlayerController {
 
       this.isSprinting =
         canShiftSprint &&
-        targetSpeed > 5.4 &&
+        targetSpeed > this.walkCruiseSpeed * 0.96 &&
         !this.isCrouching &&
         !this.isHoldingReceive &&
         !this.isKnockedDown &&

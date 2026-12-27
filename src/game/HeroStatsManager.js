@@ -17,8 +17,8 @@ export const MIN_STAT_LEVEL = 1;
 export const DEFAULT_STAT_LEVEL = 2;
 export const MAX_STAT_LEVEL = 15;
 
-// Story Stage clear rewards: 1 pt normally, 2 pts on special training / milestone stages (1.2 考古題, 1.3, 1.6, 1.7)
-const BONUS_TWO_POINT_STAGES = new Set(['1-2', '1-3', '1-6', '1-7']);
+// Story Stage clear rewards: 1 pt normally, 2 pts on special training / milestone stages
+const BONUS_TWO_POINT_STAGES = new Set(['1-2', '1-3', '1-6', '1-7', '2-3', '2-7', '2-10']);
 
 export function getStageRewardPoints(stageId) {
   if (!stageId) return 0;
@@ -38,19 +38,37 @@ export function getStatCurve(level) {
 const BASE_CURVE_LV2 = getStatCurve(DEFAULT_STAT_LEVEL); // (1/14)^0.55 ≈ 0.2342
 
 /**
- * Computes exact physical gameplay values for a single attribute at a given level (1..15)
+ * Exact inverse vertical takeoff velocity (m/s) for PlayerController's gravity
+ * (g = 10.4 m/s^2, with 0.76x apex float while |vel.y| < 1.45 m/s) to hit exact vertical leap height H!
+ */
+const STANDING_REACH_M = 2.10;
+const APEX_VEL_BAND = 1.45;
+const APEX_DIST_M = (APEX_VEL_BAND * APEX_VEL_BAND) / (2 * 10.4 * 0.76); // ~0.1330m
+
+function takeoffVelForLeapHeight(leapH) {
+  const h = Math.max(0.14, leapH);
+  if (h <= APEX_DIST_M) {
+    return Math.sqrt(2 * 10.4 * 0.76 * h);
+  }
+  return Math.sqrt(APEX_VEL_BAND * APEX_VEL_BAND + (h - APEX_DIST_M) * 2 * 10.4);
+}
+
+/**
+ * Computes exact, unmistakably distinct physical gameplay values for a single attribute (Lv.1 ~ Lv.15):
+ * Anchored directly to Lv.2 (rookie) vs Lv.15 (max monster) targets on the nonlinear ((Lv-1)/14)^0.55 curve!
  */
 export function computeSingleStatValues(statKey, level) {
   const lv = Math.max(MIN_STAT_LEVEL, Math.min(MAX_STAT_LEVEL, level));
   const c = getStatCurve(lv);
+  // Normalized curve progress anchored at Lv.2 = 0.0 and Lv.15 = 1.0 (Lv.1 = -0.306)
+  const t2 = (c - BASE_CURVE_LV2) / (1.0 - BASE_CURVE_LV2);
 
   if (statKey === 'attack') {
-    // Base launch speed: 18.0 m/s (Lv.1) -> 26.0 m/s (Lv.15)
-    const baseSpeedMs = 18.0 + c * 8.0;
-    const refLv2SpeedMs = 18.0 + BASE_CURVE_LV2 * 8.0; // ~19.87 m/s
-    const speedMult = baseSpeedMs / refLv2SpeedMs;     // Lv.2 = 1.00x -> Lv.15 = ~1.308x
-    // Magnus cut-spin peak strength: 0.88x (Lv.1) -> 1.42x (Lv.15)
-    const spinMult = 0.88 + c * 0.54;
+    // Spike & Serve base speed: Lv.1 = 16.0 m/s | Lv.2 = 17.0 m/s | Lv.15 = 28.0 m/s!
+    const baseSpeedMs = lv === 1 ? 16.0 : 17.0 + t2 * (28.0 - 17.0);
+    const speedMult = baseSpeedMs / 17.0; // Lv.2 = 1.00x -> Lv.15 = 1.647x!
+    // Magnus cut-spin curve strength: Lv.1 = 0.78x | Lv.2 = 0.88x | Lv.15 = 1.75x!
+    const spinMult = lv === 1 ? 0.78 : 0.88 + t2 * (1.75 - 0.88);
     return {
       level: lv,
       curve: c,
@@ -61,27 +79,27 @@ export function computeSingleStatValues(statKey, level) {
   }
 
   if (statKey === 'defense') {
-    // Ground move & sprint speed bonus: +0% (Lv.1) -> +24% (Lv.15)
-    const moveBonusPct = c * 24.0;
-    const moveSpeedMult = 1.0 + c * 0.24;
-    // Dive lunge reach bonus: +0.00m (Lv.1) -> +0.72m (Lv.15)
-    const diveReachBonusM = c * 0.72;
-    const diveSpeedMult = 1.0 + c * 0.18;
-    // Receive Timing Ring tolerance scale: tight when low-def (0.76x at Lv.1) -> generous (1.42x at Lv.15!)
-    const receiveWindowMult = 0.76 + c * 0.66;
+    // Real Engine Walk & Sprint Speeds (ZERO hardcoded constants in PlayerController!):
+    // Lv.1: walk 4.0 / sprint 5.8 | Lv.2: walk 4.5 / sprint 6.5 | Lv.15: walk 7.2 / sprint 10.5 m/s (+60% faster!)
+    const walkSpeedMs = lv === 1 ? 4.0 : 4.5 + t2 * (7.2 - 4.5);
+    const sprintSpeedMs = lv === 1 ? 5.8 : 6.5 + t2 * (10.5 - 6.5);
+    const moveSpeedMult = walkSpeedMs / 4.5; // Lv.2 = 1.00x -> Lv.15 = 1.60x!
+    const moveBonusPct = (moveSpeedMult - 1.0) * 100;
+    // Dive lunge reach & speed bonus: Lv.1 = 0m -> Lv.15 = +0.85m
+    const diveReachBonusM = c * 0.85;
+    const diveSpeedMult = lv === 1 ? 0.92 : 1.0 + t2 * 0.36;
+    // Receive Timing Ring tolerance scale: Lv.1 = 0.68x | Lv.2 = 0.78x (tight!) -> Lv.15 = 1.52x (super forgiving!)
+    const receiveWindowMult = lv === 1 ? 0.68 : 0.78 + t2 * (1.52 - 0.78);
     const receiveWindowBonusPct = (receiveWindowMult - 1.0) * 100;
 
     // === LOW-DEFENSE HIGH ERROR MECHANISM (Lv.1 ~ Lv.4 high shank & over-net overpass risk!) ===
-    // Lv.1: +34% err, Lv.2: +23%, Lv.3: +16%, Lv.4: +10% ... Lv.10: -12% ... Lv.15: -24%
     const lowDefPenalty = lv <= 5 ? Math.pow((6 - lv) / 5, 1.45) * 0.34 : 0;
     const highDefMastery = lv > 5 ? ((lv - 5) / 10) * 0.24 : 0;
     const errorRateDelta = lowDefPenalty - highDefMastery;
-    // Estimated base heavy-spike error % for clear UI display (Lv.1 ~48%, Lv.2 ~39%, Lv.4 ~24%, Lv.10 ~8.5%, Lv.15 ~3.0%)
     const displayErrorPct =
       lv <= 5
         ? 14 + lowDefPenalty * 100
         : Math.max(3.0, 14 - ((lv - 5) / 10) * 11.0);
-    // Over-net free-ball overpass probability on sloppy low-defense receives!
     const overpassProb = lv <= 5 ? Math.pow((6 - lv) / 5, 1.55) * 0.26 : Math.max(0.005, 0.03 * (1 - (lv - 5) / 10));
 
     // Receive impact stamina mitigation: 0% (Lv.1) -> -30% (Lv.15)!
@@ -91,6 +109,8 @@ export function computeSingleStatValues(statKey, level) {
     return {
       level: lv,
       curve: c,
+      walkSpeedMs,
+      sprintSpeedMs,
       moveBonusPct,
       moveSpeedMult,
       diveReachBonusM,
@@ -106,25 +126,31 @@ export function computeSingleStatValues(statKey, level) {
   }
 
   if (statKey === 'jump') {
-    // Max vertical contact reach height: 1.95m (Lv.1) -> 2.75m (Lv.15)
-    const maxReachHeightM = 1.95 + c * 0.80;
-    const refLv2HeightM = 1.95 + BASE_CURVE_LV2 * 0.80; // ~2.137m
-    // Vertical takeoff velocity scales with sqrt of height gain (h = v^2 / 2g): Lv.2 = 1.00x -> Lv.15 = ~1.232x
-    const jumpVelMult = Math.sqrt((maxReachHeightM - 0.95) / (refLv2HeightM - 0.95));
+    // Max vertical contact reach height: Lv.1 = 2.35m | Lv.2 = 2.45m (barely clears 2.50m net!) | Lv.15 = 3.15m (head & shoulders WAY over net!)
+    const maxReachHeightM = lv === 1 ? 2.35 : 2.45 + t2 * (3.15 - 2.45);
+    const verticalLeapM = maxReachHeightM - STANDING_REACH_M; // Lv.2 = 0.35m -> Lv.15 = 1.05m (3.0x higher leap!)
+    const jumpVelBase = takeoffVelForLeapHeight(verticalLeapM); // Exact takeoff vel for PlayerController gravity!
+    const jumpApproachBonus = lv === 1 ? 0.32 : 0.36 + t2 * 0.22;
+    const blockJumpVel = jumpVelBase * 1.05;
+    const jumpVelMult = jumpVelBase / takeoffVelForLeapHeight(2.45 - STANDING_REACH_M);
     return {
       level: lv,
       curve: c,
       maxReachHeightM,
+      verticalLeapM,
+      jumpVelBase,
+      jumpApproachBonus,
+      blockJumpVel,
       jumpVelMult,
     };
   }
 
   // 'stamina'
-  // Max Stamina Pool: 80 (Lv.1) -> 200 (Lv.15)
-  const maxStamina = Math.round(80 + c * 120);
-  // Stamina drain cost multiplier for Run / Sprint / Jump / Dive: 1.00x (Lv.1) -> 0.60x (-40% cost at Lv.15!)
-  const costReductionPct = c * 40.0;
-  const staminaCostMult = 1.0 - c * 0.40;
+  // Max Stamina Pool: Lv.1 = 72 | Lv.2 = 80 (gasses out fast!) | Lv.15 = 220 (2.75x stamina pool!)
+  const maxStamina = lv === 1 ? 72 : Math.round(80 + t2 * (220 - 80));
+  // Stamina drain cost multiplier for all actions: Lv.1 = 1.00x | Lv.2 = 0.94x (-6%) | Lv.15 = 0.60x (-40%!)
+  const costReductionPct = lv === 1 ? 0 : 6.0 + t2 * 34.0;
+  const staminaCostMult = 1.0 - costReductionPct / 100;
   return {
     level: lv,
     curve: c,
@@ -327,6 +353,24 @@ export const AI_STAR_TIERS = {
     aiWristCutChance: 0.54,
     aiJumpServeChance: 0.80,
   },
+  star_4_5: {
+    id: 'star_4_5',
+    stars: 4.5,
+    label: '4.5★ 乙組全國決賽',
+    shortLabel: '4.5★',
+    desc: '保底 Lv.8 ＋ 隨機 7 點・第二章巔峰・全能攻防與變線切球',
+    baseLevel: 8,
+    randomBonusPoints: 7,
+    allyBaseLevel: 8,
+    allyBonusPoints: 6,
+    aiBlockReactDelay: 0.13,
+    aiBlockChance: 0.84,
+    allowDoubleBlock: true,
+    aiFloatChance: 0.39,
+    aiDiveChance: 0.79,
+    aiWristCutChance: 0.60,
+    aiJumpServeChance: 0.84,
+  },
   star_5_0: {
     id: 'star_5_0',
     stars: 5.0,
@@ -371,6 +415,7 @@ export const FREE_MATCH_STAR_LIST = [
   AI_STAR_TIERS.star_3_0,
   AI_STAR_TIERS.star_3_5,
   AI_STAR_TIERS.star_4_0,
+  AI_STAR_TIERS.star_4_5,
   AI_STAR_TIERS.star_5_0,
   AI_STAR_TIERS.star_6_0,
 ];
@@ -414,11 +459,11 @@ export function computeAIStatsFromLevels(levels = { attack: 2, defense: 2, jump:
     defense: def,
     jump: jmp,
     stamina: sta,
-    aiMoveSpeed: 4.75 * def.moveSpeedMult,              // 4.75 m/s (Lv.1) -> 5.89 m/s (Lv.15)
-    aiSpikeSpeed: 12.0 + atk.curve * 6.2,               // scales cleanly with 18.0 -> 26.0 m/s peak!
-    aiServeSpeed: 13.4 + atk.curve * 7.2,               // scales cleanly with 18.0 -> 26.0 m/s peak!
-    aiJumpVel: 4.95 * jmp.jumpVelMult,                  // 4.65 (Lv.1 ~1.95m) -> 6.38 (Lv.15 ~2.75m)
-    aiMaxReachY: jmp.maxReachHeightM,                   // 1.95m (Lv.1) -> 2.75m (Lv.15)
+    aiMoveSpeed: 4.1 + def.curve * 2.55,                // 4.10 m/s (Lv.1) -> 6.65 m/s (Lv.15)
+    aiSpikeSpeed: 11.8 + atk.curve * 7.6,               // scales cleanly with Lv.1 -> Lv.15!
+    aiServeSpeed: 13.0 + atk.curve * 8.2,               // scales cleanly with Lv.1 -> Lv.15!
+    aiJumpVel: 4.55 + jmp.curve * 1.95,                 // 4.55 (Lv.1) -> 6.50 (Lv.15)
+    aiMaxReachY: Math.min(2.85, jmp.maxReachHeightM),   // 2.35m (Lv.1) -> 2.85m (Lv.15)
     aiSpinMult: atk.spinMult,
     aiReceiveErrorDelta: def.errorRateDelta,            // Low-Def AI shanks & overpasses often!
     aiOverpassProb: def.overpassProb,
@@ -426,15 +471,25 @@ export function computeAIStatsFromLevels(levels = { attack: 2, defense: 2, jump:
 }
 
 /**
- * Maps a Story Stage ID (1-1 .. 1-11) onto the matching AI Star Tier (1.0★ ~ 3.5★)
+ * Maps a Story Stage ID (Chapter 1: 1-1..1-11, Chapter 2: 2-1..2-10) onto the matching AI Star Tier (1.0★ ~ 4.5★)
  */
 export function getStoryAIStatTier(stageId) {
+  // Chapter 1 (1.0★ -> 3.5★)
   if (stageId === '1-1') return AI_STAR_TIERS.star_1_0;
   if (stageId === '1-2') return AI_STAR_TIERS.star_1_5;
   if (stageId === '1-3' || stageId === '1-4' || stageId === '1-5') return AI_STAR_TIERS.star_2_0;
   if (stageId === '1-6' || stageId === '1-7') return AI_STAR_TIERS.star_2_5;
   if (stageId === '1-8' || stageId === '1-9') return AI_STAR_TIERS.star_3_0;
-  return AI_STAR_TIERS.star_3_5; // 1.10 & 1.11 Chapter 1 Finale Bosses (3.5★!)
+  if (stageId === '1-10' || stageId === '1-11') return AI_STAR_TIERS.star_3_5;
+
+  // Chapter 2: 熱血乙組！青春的起跳線 (2.5★ -> 4.5★)
+  if (stageId === '2-1' || stageId === '2-2') return AI_STAR_TIERS.star_2_5;
+  if (stageId === '2-3' || stageId === '2-4' || stageId === '2-5') return AI_STAR_TIERS.star_3_0;
+  if (stageId === '2-6' || stageId === '2-7') return AI_STAR_TIERS.star_3_5;
+  if (stageId === '2-8' || stageId === '2-9') return AI_STAR_TIERS.star_4_0;
+  if (stageId === '2-10') return AI_STAR_TIERS.star_4_5;
+
+  return AI_STAR_TIERS.star_3_5;
 }
 
 export class HeroStatsManager {
@@ -594,14 +649,14 @@ export class HeroStatsManager {
 
     if (statKey === 'defense') {
       const errDrop = cur.displayErrorPct - next.displayErrorPct;
+      const spdGain = next.walkSpeedMs - cur.walkSpeedMs;
       const winGain = next.receiveWindowBonusPct - cur.receiveWindowBonusPct;
-      const moveGain = next.moveBonusPct - cur.moveBonusPct;
       return {
         isMax: false,
         curLv,
         nextLv,
         curveDeltaPct,
-        headline: `Lv.${nextLv} 預覽：失誤率 -${errDrop.toFixed(1)}%（→ ${next.displayErrorPct.toFixed(0)}%）｜ 容錯 +${winGain.toFixed(1)}% ｜ 移速 +${moveGain.toFixed(1)}%`,
+        headline: `Lv.${nextLv} 預覽：跑速 +${spdGain.toFixed(2)} m/s（→ ${next.walkSpeedMs.toFixed(1)}）｜ 失誤 -${errDrop.toFixed(1)}% ｜ 容錯 +${winGain.toFixed(1)}%`,
       };
     }
 

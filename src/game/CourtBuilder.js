@@ -188,24 +188,31 @@ export const VENUE_REGISTRY = {
   wind_rain_court: {
     id: 'wind_rain_court',
     name: '校園風雨球場',
-    subtitle: '弧形採光遮雨棚・乾地但受風影響',
+    subtitle: '黃鋼斜柱遮雨棚・棚內絕不淋雨受微風',
     emoji: '⛱️',
     category: 'semi_indoor',
     hasArtificialLighting: true,
     isNightVenue: false,
+    shelterHalfWidth: 12.6,
+    shelterHalfLength: 17.2,
+    shelterRoofY: 10.6,
+    windAttenuation: 0.55,
     surfaceType: 'pu',
     surfaceBounceMult: 0.99,
     factory: (scene) => new WindRainCourt(scene),
   },
   under_bridge: {
     id: 'under_bridge',
-    name: '河濱高架橋下排球場',
-    subtitle: '橋體完全遮雨雪・微風半室內街頭場',
+    name: '高架橋下排球場',
+    subtitle: '無限高速公路高架橋遮雨雪・半室內街頭場',
     emoji: '🌉',
     category: 'semi_indoor',
     hasArtificialLighting: true,
     isNightVenue: false,
-    bridgeShelterHalfWidth: 15.2,
+    shelterHalfWidth: 15.6,
+    shelterHalfLength: 260,
+    shelterRoofY: 12.6,
+    bridgeShelterHalfWidth: 15.6,
     bridgeDeckY: 12.6,
     windAttenuation: 0.25,
     surfaceType: 'pu',
@@ -315,11 +322,25 @@ export class CourtBuilder {
     this.clearOfficialsOverlay();
     const entry = VENUE_REGISTRY[venueId] || VENUE_REGISTRY.anime_gym;
     if (this.venue) {
-      this.venue.dispose();
+      try {
+        this.venue.dispose();
+      } catch (err) {
+        console.warn('[CourtBuilder] Error disposing previous venue:', err);
+      }
+      this.venue = null;
     }
     this.venueId = entry.id;
     this.venueMeta = entry;
-    this.venue = entry.factory(this.scene);
+    try {
+      this.venue = entry.factory(this.scene);
+    } catch (err) {
+      console.error(`[CourtBuilder] Failed to initialize venue "${entry.id}", falling back safely:`, err);
+      const fallback = VENUE_REGISTRY.anime_gym;
+      this.venueId = fallback.id;
+      this.venueMeta = fallback;
+      this.venue = fallback.factory(this.scene);
+      return fallback;
+    }
     return entry;
   }
 

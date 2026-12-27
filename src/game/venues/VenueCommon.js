@@ -264,7 +264,12 @@ export function buildSharedRippleNet(parentGroup, options = {}) {
 }
 
 export function addStandardCourtLines(parentGroup, lineColor = 0xffffff, lineWidth = 0.075, yPos = 0.008) {
-  const lineMat = new THREE.MeshBasicMaterial({ color: lineColor });
+  const lineMat = new THREE.MeshBasicMaterial({
+    color: lineColor,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
   const addLine = (w, l, x, z) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), lineMat);
     m.rotation.x = -Math.PI / 2;
@@ -2590,4 +2595,1129 @@ export function createMatchOfficialsSystem(parentGroup, config = {}) {
       parentGroup.remove(root);
     },
   };
+}
+
+/**
+ * Unified Soft Atmospheric Perspective Rolling Hills Ring (遠景柔和霧感丘陵)
+ * - Strictly ZERO pure-black (#000000) or harsh blood-red camouflage vertex patches!
+ * - Uses silky-smooth height + radial distance gradient with high roughness (0.95), metalness 0.0,
+ *   proper computeVertexNormals(), polygonOffset (zero Z-fighting), and gentle atmospheric sky-haze
+ *   emissive lift so even backlit slopes stay airy & natural while blending cleanly into scene.fog!
+ */
+export function createAtmosphericHillsRing({
+  innerRadius = 56,
+  outerRadius = 128,
+  baseHeight = 10.5,
+  northBoost = 5.5,
+  heightVariance = 1.0,
+  northCutoutWidth = 0.0, // Optional angular cutout centered on -Z (north) to keep lake / Mt. Fuji corridor open!
+  footColor = 0x8c6d53,
+  midColor = 0x64748b,
+  peakColor = 0x7c859e,
+  hazeEmissive = 0x263244,
+  hazeEmissiveIntensity = 0.24,
+  phaseOffset = 0.5,
+  segAng = 104,
+  segRad = 14,
+  polygonOffsetFactor = 2,
+  polygonOffsetUnits = 2,
+} = {}) {
+  const positions = [];
+  const colors = [];
+  const indices = [];
+
+  const cFoot = new THREE.Color(footColor);
+  const cMid = new THREE.Color(midColor);
+  const cPeak = new THREE.Color(peakColor);
+  const tmp = new THREE.Color();
+
+  const maxEstH = Math.max(8, baseHeight + Math.max(0, northBoost) + 6.5 * heightVariance);
+
+  for (let ir = 0; ir <= segRad; ir++) {
+    const tr = ir / segRad; // 0 = inner foot, 1 = outer horizon edge
+    const r = THREE.MathUtils.lerp(innerRadius, outerRadius, tr);
+    const envR = Math.pow(Math.max(0, Math.sin(tr * Math.PI)), 1.16);
+
+    for (let ia = 0; ia <= segAng; ia++) {
+      const ang = (ia / segAng) * Math.PI * 2;
+      const x = Math.cos(ang) * r;
+      const z = Math.sin(ang) * r;
+
+      const backLift = Math.max(0, -Math.sin(ang)) * northBoost;
+      let undulate =
+        baseHeight +
+        backLift +
+        (Math.sin(ang * 3.0 + phaseOffset) * 3.8 +
+          Math.cos(ang * 5.0 - phaseOffset * 1.4) * 2.4 +
+          Math.sin(ang * 8.0 + tr * 2.2) * 1.1) *
+          heightVariance;
+
+      // Smoothly carve a scenic open corridor centered on North (-Z, ang = 3*PI/2) when requested (e.g. Mt. Fuji!)
+      if (northCutoutWidth > 0.01) {
+        let dNorth = Math.abs(ang - Math.PI * 1.5);
+        if (dNorth > Math.PI) dNorth = Math.PI * 2 - dNorth;
+        const openFactor = THREE.MathUtils.smoothstep(dNorth, northCutoutWidth * 0.42, northCutoutWidth);
+        undulate *= openFactor;
+      }
+
+      const y = -1.0 + Math.max(0, undulate) * envR;
+      positions.push(x, y, z);
+
+      // Silky-smooth elevation & distance atmospheric perspective gradient (ZERO blotchy camouflage!)
+      const hNorm = THREE.MathUtils.clamp((y + 1.0) / Math.max(1, maxEstH), 0, 1);
+      if (hNorm < 0.40) {
+        tmp.copy(cFoot).lerp(cMid, THREE.MathUtils.smoothstep(hNorm, 0.0, 0.40));
+      } else {
+        tmp.copy(cMid).lerp(cPeak, THREE.MathUtils.smoothstep(hNorm, 0.40, 0.92));
+      }
+      // Subtle extra atmospheric air-veil toward the far outer horizon
+      if (tr > 0.54) {
+        tmp.lerp(cPeak, THREE.MathUtils.smoothstep(tr, 0.54, 1.0) * 0.42);
+      }
+      colors.push(tmp.r, tmp.g, tmp.b);
+    }
+  }
+
+  const rowLen = segAng + 1;
+  for (let ir = 0; ir < segRad; ir++) {
+    for (let ia = 0; ia < segAng; ia++) {
+      const a = ir * rowLen + ia;
+      const b = a + 1;
+      const c = a + rowLen;
+      const d = c + 1;
+      indices.push(a, b, c);
+      indices.push(b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.95,
+    metalness: 0.0,
+    emissive: new THREE.Color(hazeEmissive),
+    emissiveIntensity: hazeEmissiveIntensity,
+    fog: true,
+    polygonOffset: true,
+    polygonOffsetFactor,
+    polygonOffsetUnits,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = false;
+  return mesh;
+}
+
+/**
+ * Reusable Procedural Taiwanese Rice Paddy Texture (golden harvest or lush young green rice rows!)
+ */
+export function createRicePaddyTexture(goldenTone = true) {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = goldenTone ? '#c9be2c' : '#7ea838';
+  ctx.fillRect(0, 0, 512, 512);
+  const cols = goldenTone
+    ? ['#e6dc4a', '#d4c32e', '#a3b528', '#ede56b', '#8e9f24']
+    : ['#9bc448', '#6e992d', '#b8cf46', '#5b8524'];
+  for (let i = 0; i < 6200; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    ctx.strokeStyle = cols[i % cols.length];
+    ctx.lineWidth = 1.2 + Math.random() * 1.1;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 2 + Math.random() * 3, y - (6 + Math.random() * 9));
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 4);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/**
+ * Reusable Modern Taiwanese Townhouse (現代質感透天別墅 — Style A 米白石材 / Style B 淺灰木格柵車庫露台)
+ */
+export function createTaiwanTownhouse(kind = 'A', scale = 1.0) {
+  const beigeWallMat = new THREE.MeshStandardMaterial({ color: 0xdad1c3, roughness: 0.86, metalness: 0.02 });
+  const grayWallMat = new THREE.MeshStandardMaterial({ color: 0xd5dade, roughness: 0.86, metalness: 0.02 });
+  const charcoalStoneMat = new THREE.MeshStandardMaterial({ color: 0x4b5158, roughness: 0.84, metalness: 0.05 });
+  const roofTrimMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78 });
+  const woodAccentMat = new THREE.MeshStandardMaterial({ color: 0xa16a38, roughness: 0.76 });
+  const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x452b1e, roughness: 0.82 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x263445, roughness: 0.28, metalness: 0.35 });
+  const balcGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x94b8c9,
+    transparent: true,
+    opacity: 0.48,
+    roughness: 0.25,
+  });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65, metalness: 0.35 });
+  const patioMat = new THREE.MeshStandardMaterial({ color: 0xb7bcc2, roughness: 0.90 });
+
+  const g = new THREE.Group();
+
+  if (kind === 'A') {
+    const mainBody = new THREE.Mesh(new THREE.BoxGeometry(10.8, 10.6, 8.8), beigeWallMat);
+    mainBody.position.set(0, 5.3, 0);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.45, 9.2), roofTrimMat);
+    roof.position.set(0, 10.8, 0);
+    g.add(mainBody, roof);
+
+    const portal = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.8, 2.2), charcoalStoneMat);
+    portal.position.set(1.2, 1.9, 5.0);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.8, 0.2), darkWoodMat);
+    door.position.set(1.2, 1.45, 6.08);
+    g.add(portal, door);
+
+    [4.9, 8.2].forEach((wy) => {
+      const recess = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.2, 0.45), woodAccentMat);
+      recess.position.set(-2.6, wy, 4.35);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.9, 0.16), glassMat);
+      win.position.set(-2.6, wy, 4.56);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.26, 0.65), beigeWallMat);
+      frame.position.set(-2.6, wy + 1.18, 4.5);
+      g.add(recess, win, frame);
+    });
+    const gWin = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.3, 0.2), glassMat);
+    gWin.position.set(-2.8, 1.6, 4.46);
+    const louver = new THREE.Mesh(new THREE.BoxGeometry(0.85, 5.4, 0.22), ironMat);
+    louver.position.set(0.45, 6.9, 4.46);
+    g.add(gWin, louver);
+
+    const rWin3 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.1, 0.2), glassMat);
+    rWin3.position.set(3.2, 8.2, 4.46);
+    const balcRail = new THREE.Mesh(new THREE.BoxGeometry(3.5, 1.0, 0.1), balcGlassMat);
+    balcRail.position.set(3.2, 7.2, 5.45);
+    const balcSlab = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.22, 1.25), beigeWallMat);
+    balcSlab.position.set(3.2, 6.65, 4.95);
+    const eaveCanopy = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.24, 1.45), woodAccentMat);
+    eaveCanopy.position.set(3.2, 9.55, 5.05);
+    g.add(rWin3, balcRail, balcSlab, eaveCanopy);
+
+    const yard = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.08, 14.5), patioMat);
+    yard.position.set(0, 0.02, 2.0);
+    const lowWall = new THREE.Mesh(new THREE.BoxGeometry(5.5, 1.35, 0.35), charcoalStoneMat);
+    lowWall.position.set(5.6, 0.68, 7.2);
+    g.add(yard, lowWall);
+  } else {
+    const rightWing = new THREE.Mesh(new THREE.BoxGeometry(9.2, 7.6, 8.2), grayWallMat);
+    rightWing.position.set(2.4, 3.8, -0.4);
+    const rightRoof = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.42, 8.9), roofTrimMat);
+    rightRoof.position.set(2.4, 7.82, -0.4);
+    rightRoof.rotation.z = -0.05;
+    g.add(rightWing, rightRoof);
+
+    const centerBlock = new THREE.Mesh(new THREE.BoxGeometry(5.8, 8.8, 8.0), grayWallMat);
+    centerBlock.position.set(-2.4, 4.4, -0.6);
+    g.add(centerBlock);
+
+    const gableShape = new THREE.Shape();
+    gableShape.moveTo(-3.1, 0);
+    gableShape.lineTo(3.1, 0);
+    gableShape.lineTo(0, 2.2);
+    gableShape.closePath();
+    const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 8.2, bevelEnabled: false });
+    gableGeo.translate(0, 0, -4.1);
+    const gableMesh = new THREE.Mesh(gableGeo, grayWallMat);
+    gableMesh.position.set(-2.4, 8.75, -0.6);
+    g.add(gableMesh);
+
+    [-1, 1].forEach((s) => {
+      const slope = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.26, 8.8), roofTrimMat);
+      slope.position.set(-2.4 + s * 1.6, 9.9, -0.6);
+      slope.rotation.z = s * -0.62;
+      g.add(slope);
+    });
+
+    const carportRoof = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.48, 7.4), grayWallMat);
+    carportRoof.position.set(-5.8, 3.65, 1.4);
+    const woodCeiling = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.12, 7.0), woodAccentMat);
+    woodCeiling.position.set(-5.8, 3.38, 1.4);
+    const leftCarWall = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.6, 7.2), grayWallMat);
+    leftCarWall.position.set(-9.2, 1.8, 1.4);
+    g.add(carportRoof, woodCeiling, leftCarWall);
+
+    for (let i = 0; i < 4; i++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.45, 0.22), woodAccentMat);
+      slat.position.set(-3.2, 1.72, 4.75 - i * 0.45);
+      g.add(slat);
+    }
+
+    const railTop = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.08, 0.08), ironMat);
+    railTop.position.set(-5.8, 4.95, 5.02);
+    const railSide = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 7.2), ironMat);
+    railSide.position.set(-9.35, 4.95, 1.4);
+    g.add(railTop, railSide);
+    for (let rx = -9.2; rx <= -2.3; rx += 0.55) {
+      const picket = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.08, 0.05), ironMat);
+      picket.position.set(rx, 4.42, 5.02);
+      g.add(picket);
+    }
+
+    const suvBody = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.85, 4.2), ironMat);
+    suvBody.position.set(-6.1, 0.72, 1.5);
+    const suvTop = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.65, 2.3), glassMat);
+    suvTop.position.set(-6.1, 1.42, 1.3);
+    g.add(suvBody, suvTop);
+
+    [-0.6, 1.2, 3.0, 4.8].forEach((wx) => {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.75, 0.16), glassMat);
+      w.position.set(wx, 5.2, 3.74);
+      g.add(w);
+    });
+    const entryGlass = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.6, 0.18), glassMat);
+    entryGlass.position.set(2.8, 1.55, 3.74);
+    g.add(entryGlass);
+
+    const yard = new THREE.Mesh(new THREE.BoxGeometry(19.5, 0.08, 13.5), patioMat);
+    yard.position.set(-1.2, 0.02, 2.2);
+    g.add(yard);
+  }
+
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/**
+ * Reusable Lively Tournament Sideline Props (排球推車＋計分翻牌架＋選手休息遮陽棚與長椅)
+ * Gives outdoor courts authentic match-day energy without obstructing gameplay or sightlines!
+ */
+export function createMatchSidelineProps(
+  parentGroup,
+  {
+    canopyColor = 0x2563eb,
+    trimColor = 0xf8fafc,
+    benchWoodColor = 0x9c5a2c,
+    cartCanvasColor = 0x1d4ed8,
+  } = {}
+) {
+  const root = new THREE.Group();
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.45, metalness: 0.55 });
+  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.45 });
+  const canopyMat = new THREE.MeshStandardMaterial({ color: canopyColor, roughness: 0.82, side: THREE.DoubleSide });
+  const trimMat = new THREE.MeshStandardMaterial({ color: trimColor, roughness: 0.85 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: benchWoodColor, roughness: 0.86 });
+  const canvasMat = new THREE.MeshStandardMaterial({ color: cartCanvasColor, roughness: 0.88 });
+  const coolerMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.6 });
+
+  // Procedural Mikasa-style Blue & Yellow Volleyball Texture for Balls inside Ball Carts!
+  const ballTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 64;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(0, 0, 128, 64);
+    ctx.fillStyle = '#1d4ed8';
+    ctx.fillRect(0, 0, 42, 32);
+    ctx.fillRect(64, 32, 44, 32);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, 126, 62);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const ballMat = new THREE.MeshStandardMaterial({ map: ballTex, roughness: 0.65 });
+  const ballGeo = new THREE.SphereGeometry(0.105, 10, 8);
+
+  // 1. Helper: Loaded Collapsible Volleyball Ball Cart (裝滿排球的折疊推車!)
+  const buildBallCart = (x, z, rotY = 0) => {
+    const cg = new THREE.Group();
+    cg.position.set(x, 0.01, z);
+    cg.rotation.y = rotY;
+
+    // 4 foldable aluminum legs + small caster wheels
+    [
+      [-0.36, -0.36],
+      [0.36, -0.36],
+      [-0.36, 0.36],
+      [0.36, 0.36],
+    ].forEach(([lx, lz]) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.92, 6), metalMat);
+      leg.position.set(lx, 0.48, lz);
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.024, 8), darkMetalMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(lx, 0.035, lz);
+      cg.add(leg, wheel);
+    });
+    // Cross X-braces
+    const braceA = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.025, 0.025), metalMat);
+    braceA.position.set(0, 0.42, 0.36);
+    braceA.rotation.z = 0.72;
+    const braceB = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.025, 0.025), metalMat);
+    braceB.position.set(0, 0.42, -0.36);
+    braceB.rotation.z = -0.72;
+    cg.add(braceA, braceB);
+
+    // Canvas hammock basket
+    const basket = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.48, 0.76), canvasMat);
+    basket.position.y = 0.72;
+    cg.add(basket);
+
+    // 10 Volleyballs piled naturally inside the cart!
+    const offsets = [
+      [-0.22, 0.94, -0.20],
+      [0.02, 0.95, -0.22],
+      [0.24, 0.94, -0.18],
+      [-0.20, 0.95, 0.05],
+      [0.05, 0.96, 0.04],
+      [0.24, 0.94, 0.10],
+      [-0.16, 0.95, 0.24],
+      [0.10, 0.95, 0.24],
+      [-0.06, 1.09, -0.06],
+      [0.14, 1.08, 0.08],
+    ];
+    offsets.forEach(([bx, by, bz], idx) => {
+      const b = new THREE.Mesh(ballGeo, ballMat);
+      b.position.set(bx, by, bz);
+      b.rotation.set(idx * 1.1, idx * 0.8, idx * 0.5);
+      cg.add(b);
+    });
+    root.add(cg);
+  };
+
+  // Place 2 ball carts cleanly at court corners (outside playable area & bench walkways)
+  buildBallCart(-9.6, 10.8, 0.35);
+  buildBallCart(9.8, -10.5, -0.45);
+
+  // 2. Sideline Tabletop Flip Scoreboard Stand (計分翻牌架 — standing neatly beside the court net line!)
+  const buildFlipScoreboard = (x, z, rotY = 0) => {
+    const fg = new THREE.Group();
+    fg.position.set(x, 0.01, z);
+    fg.rotation.y = rotY;
+
+    // Folding aluminum scorer table
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.06, 0.68), trimMat);
+    top.position.y = 0.78;
+    fg.add(top);
+    [
+      [-0.68, -0.26],
+      [0.68, -0.26],
+      [-0.68, 0.26],
+      [0.68, 0.26],
+    ].forEach(([lx, lz]) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.78, 6), metalMat);
+      leg.position.set(lx, 0.39, lz);
+      fg.add(leg);
+    });
+
+    // Crisp Flip-Card Scoreboard Canvas
+    const flipTex = (() => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, 256, 128);
+      // Left score card (Red)
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(14, 18, 84, 94);
+      // Right score card (Blue)
+      ctx.fillStyle = '#2563eb';
+      ctx.fillRect(158, 18, 84, 94);
+      // Center set cards (White)
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(106, 26, 18, 40);
+      ctx.fillRect(132, 26, 18, 40);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 56px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('18', 56, 86);
+      ctx.fillText('16', 200, 86);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '900 26px monospace';
+      ctx.fillText('1', 115, 56);
+      ctx.fillText('1', 141, 56);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    })();
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.44, 0.16), darkMetalMat);
+    board.position.set(0, 1.03, 0);
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.86, 0.40),
+      new THREE.MeshBasicMaterial({ map: flipTex })
+    );
+    face.position.set(0, 1.03, 0.085);
+    fg.add(board, face);
+    root.add(fg);
+  };
+  buildFlipScoreboard(8.5, 0.0, -Math.PI / 2);
+
+  // 3. Tournament Pop-Up Sunshade Canopy Tents (選手休息遮陽棚＋長椅＋冰桶水箱)
+  const buildTeamShadeTent = (x, z, rotY = 0) => {
+    const tg = new THREE.Group();
+    tg.position.set(x, 0.01, z);
+    tg.rotation.y = rotY;
+
+    const w = 3.2;
+    const d = 4.6;
+    const h = 2.45;
+
+    // 4 steel tent legs
+    [
+      [-w * 0.48, -d * 0.48],
+      [w * 0.48, -d * 0.48],
+      [-w * 0.48, d * 0.48],
+      [w * 0.48, d * 0.48],
+    ].forEach(([lx, lz]) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.035, h, 6), metalMat);
+      leg.position.set(lx, h * 0.5, lz);
+      tg.add(leg);
+    });
+
+    // Valance skirt & pitched pyramid tent roof
+    const valance = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.34, d + 0.06), trimMat);
+    valance.position.y = h - 0.12;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.72, 1.05, 4), canopyMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.scale.set(w / Math.max(w, d), 1.0, d / Math.max(w, d));
+    roof.position.y = h + 0.52;
+    roof.castShadow = true;
+    tg.add(valance, roof);
+
+    // Rest bench + orange team water cooler jug tucked beneath the tent!
+    const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.08, 3.2), woodMat);
+    benchSeat.position.set(0.35, 0.46, 0);
+    [-1.2, 1.2].forEach((bz) => {
+      const bl = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.44, 0.08), darkMetalMat);
+      bl.position.set(0.35, 0.22, bz);
+      tg.add(bl);
+    });
+    const cooler = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.20, 0.50, 10), coolerMat);
+    cooler.position.set(0.35, 0.26, -1.85);
+    const coolerLid = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.07, 10), trimMat);
+    coolerLid.position.set(0.35, 0.53, -1.85);
+    tg.add(benchSeat, cooler, coolerLid);
+
+    root.add(tg);
+  };
+
+  // Place 2 team shade canopy tents cleanly along the right outer sideline behind the benches!
+  buildTeamShadeTent(10.6, -5.2, 0);
+  buildTeamShadeTent(10.6, 5.2, 0);
+
+  parentGroup.add(root);
+  return root;
+}
+
+/**
+ * Procedural Feathery Wild Grass & Meadow Shrub Foliage Texture (Photo #1 自然野生草叢貼圖)
+ * Transparent background with dozens of curving fine grass blades, wild meadow leaves & sunlit feathery sprigs!
+ */
+const _wildGrassBushTexCache = {};
+function getWildGrassBushTexture(season = 'spring') {
+  if (_wildGrassBushTexCache[season]) return _wildGrassBushTexCache[season];
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+
+  const palettes = {
+    spring: ['#2d5a1c', '#3d7324', '#4f8c28', '#65a30d', '#84cc16', '#a3d93b', '#bef264'],
+    autumn: ['#3b4c1e', '#526324', '#6d782a', '#8c7d32', '#a88a3a', '#b86828', '#8c3b1e'],
+  };
+  const pal = palettes[season] || palettes.spring;
+
+  // 1. Dense arching wild grass blades radiating organically upward from the ground base (y = 252)
+  for (let i = 0; i < 115; i++) {
+    const baseX = 36 + Math.random() * 184;
+    const h = 95 + Math.random() * 145;
+    const lean = (baseX - 128) * (0.45 + Math.random() * 0.65) + (Math.random() - 0.5) * 65;
+    const col = pal[Math.floor(Math.random() * pal.length)];
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2.0 + Math.random() * 2.8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(baseX, 252);
+    ctx.quadraticCurveTo(baseX + lean * 0.42, 252 - h * 0.62, baseX + lean, 252 - h);
+    ctx.stroke();
+
+    // Delicate leafy wild-herb side leaflets along ~45% of the taller stems (Photo #1 lush wild brush look!)
+    if (i % 2 === 0) {
+      ctx.fillStyle = pal[Math.min(pal.length - 1, Math.floor(Math.random() * pal.length) + 1)];
+      for (let k = 0; k < 4; k++) {
+        const t = 0.35 + k * 0.16;
+        const lx = baseX + lean * t * 0.72;
+        const ly = 252 - h * t;
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate((k % 2 === 0 ? 0.55 : -0.55) + (Math.random() - 0.5) * 0.4);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 7 + Math.random() * 6, 2.8 + Math.random() * 2.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  // 2. Soft sunlit wildflower/leaf-tip highlights near top of bush
+  for (let i = 0; i < 42; i++) {
+    const lx = 40 + Math.random() * 176;
+    const ly = 45 + Math.random() * 145;
+    ctx.fillStyle = pal[pal.length - 1 - (i % 2)];
+    ctx.beginPath();
+    ctx.ellipse(lx, ly, 5 + Math.random() * 5, 2.4 + Math.random() * 2.0, Math.random() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _wildGrassBushTexCache[season] = tex;
+  return tex;
+}
+
+/**
+ * Builds a 3-Plane Star-Crossed Foliage Clump Geometry (bottom-anchored at y = 0!)
+ * Renders fluffy, airy, natural wild-grass bushes from every 360° angle without geometric sphere/cone blobs!
+ */
+function buildCrossedGrassClumpGeometry() {
+  const planes = [0, Math.PI / 3, (2 * Math.PI) / 3].map((ang) => {
+    const g = new THREE.PlaneGeometry(1.0, 1.0);
+    g.translate(0, 0.5, 0);
+    g.rotateY(ang);
+    return g;
+  });
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+  let vOff = 0;
+  planes.forEach((g) => {
+    const p = g.attributes.position;
+    const n = g.attributes.normal;
+    const u = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) {
+      positions.push(p.getX(i), p.getY(i), p.getZ(i));
+      normals.push(n.getX(i), n.getY(i), n.getZ(i));
+      uvs.push(u.getX(i), u.getY(i));
+    }
+    const idx = g.index;
+    for (let i = 0; i < idx.count; i++) {
+      indices.push(idx.getX(i) + vOff);
+    }
+    vOff += p.count;
+  });
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  merged.setIndex(indices);
+  return merged;
+}
+
+/**
+ * Reusable Natural Smooth River & Lakeshore Pebbles (Photo #2 鵝卵石／河邊湖邊平滑石頭群!)
+ * Multi-tone oval pebbles (slate blue-gray, charcoal granite, pale gray, creamy white quartz, warm beige stone)
+ * scattered organically in dense clusters along lakeshores, streams & ponds!
+ */
+export function createRiverPebbleBank(parentGroup, spots = [], seedBase = 19) {
+  if (!spots || spots.length === 0) return null;
+  let s = seedBase * 7919 + 104729;
+  const rand = () => {
+    s = (s * 9301 + 49297) % 233280;
+    return s / 233280;
+  };
+
+  // Authentic Photo #2 river cobblestone palette (slate blue-gray, charcoal, pale gray, warm tan, white quartz!)
+  const pebblePalette = [
+    0x64748b, // Slate blue-gray river stone
+    0x7c8794, // Smooth medium gray cobble
+    0x4b5563, // Dark wet charcoal granite
+    0x9ca3af, // Pale ash gray stone
+    0xd6d3cd, // Warm off-white / cream quartz pebble
+    0xb8a99a, // Warm river-sand beige stone
+    0x8a8680, // Weathered mottled gray-brown
+    0xe5e7eb, // Bright smooth white pebble accent
+  ];
+
+  const pebbleGeo = new THREE.SphereGeometry(1.0, 9, 7);
+  const pebbleMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.76,
+    metalness: 0.04,
+  });
+
+  const im = new THREE.InstancedMesh(pebbleGeo, pebbleMat, spots.length);
+  im.frustumCulled = false;
+  im.receiveShadow = true;
+
+  const dummy = new THREE.Object3D();
+  const tmpCol = new THREE.Color();
+
+  spots.forEach((sp, idx) => {
+    const baseR = sp.r || (0.14 + rand() * 0.24);
+    const sx = baseR * (0.95 + rand() * 0.65);
+    const sz = baseR * (0.72 + rand() * 0.55);
+    const sy = baseR * (0.34 + rand() * 0.24); // Smooth flattened river-cobble profile!
+    const yBase = typeof sp.y === 'number' ? sp.y : 0.0;
+
+    dummy.position.set(sp.x, yBase + sy * 0.62, sp.z);
+    dummy.rotation.set((rand() - 0.5) * 0.28, rand() * Math.PI * 2, (rand() - 0.5) * 0.28);
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+    im.setMatrixAt(idx, dummy.matrix);
+
+    tmpCol.setHex(pebblePalette[Math.floor(rand() * pebblePalette.length)]);
+    // Subtle per-pebble lightness variation for natural realism
+    tmpCol.offsetHSL(0, 0, (rand() - 0.5) * 0.08);
+    im.setColorAt(idx, tmpCol);
+  });
+
+  im.instanceMatrix.needsUpdate = true;
+  if (im.instanceColor) im.instanceColor.needsUpdate = true;
+  parentGroup.add(im);
+  return im;
+}
+
+/**
+ * Procedural Lacy Broadleaf Foliage Spray Texture (Photo #1 大傘冠闊葉樹通透樹冠葉簇貼圖!)
+ * Neutral-luminance fine twigs + airy clustered deciduous leaves with sky-filtering gaps so per-instance colors
+ * tint cleanly into sunlit spring greens OR rich autumn orange / gold / copper / birch-tan!
+ */
+let _broadleafSprayTex = null;
+function getBroadleafFoliageSprayTexture() {
+  if (_broadleafSprayTex) return _broadleafSprayTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Delicate dark woody inner twig forks visible through the airy canopy gaps (Photo #1!)
+  ctx.strokeStyle = 'rgba(42, 30, 22, 0.85)';
+  ctx.lineCap = 'round';
+  for (let b = 0; b < 7; b++) {
+    const a = (b / 7) * Math.PI * 2 + 0.3;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(128, 134);
+    ctx.quadraticCurveTo(128 + Math.cos(a + 0.22) * 48, 130 + Math.sin(a + 0.22) * 48, 128 + Math.cos(a) * 92, 128 + Math.sin(a) * 92);
+    ctx.stroke();
+  }
+
+  // Soft interior foliage shade backing (kept lacy at rim so sky peeks through!)
+  const haze = ctx.createRadialGradient(128, 128, 12, 128, 128, 96);
+  haze.addColorStop(0.0, 'rgba(180, 180, 180, 0.42)');
+  haze.addColorStop(0.62, 'rgba(155, 155, 155, 0.16)');
+  haze.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = haze;
+  ctx.beginPath();
+  ctx.arc(128, 128, 96, 0, Math.PI * 2);
+  ctx.fill();
+
+  // ~135 crisp small oval deciduous leaves layered with sunlit highlight & deep canopy shadow tones
+  const tones = ['#7d7d7d', '#9c9c9c', '#b8b8b8', '#d4d4d4', '#ececec', '#ffffff'];
+  for (let i = 0; i < 135; i++) {
+    const rNorm = Math.pow(Math.random(), 0.72);
+    const rad = rNorm * 102;
+    const ang = Math.random() * Math.PI * 2;
+    const lx = 128 + Math.cos(ang) * rad;
+    const ly = 128 + Math.sin(ang) * rad;
+    const rx = 8.5 + Math.random() * 8.5;
+    const ry = 4.2 + Math.random() * 4.5;
+    // Upper/outer leaves catch brighter sun; lower/inner leaves stay slightly deeper!
+    const shadeIdx = Math.min(tones.length - 1, Math.max(0, Math.floor((1 - ly / 256) * 4.2 + Math.random() * 2.4)));
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(Math.random() * Math.PI);
+    ctx.fillStyle = tones[shadeIdx];
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  _broadleafSprayTex = new THREE.CanvasTexture(c);
+  _broadleafSprayTex.colorSpace = THREE.SRGBColorSpace;
+  return _broadleafSprayTex;
+}
+
+/**
+ * Procedural Tall Evergreen Conifer / Spruce Spire Texture (Photo #2 高聳深綠針葉林／雲杉貼圖!)
+ * Jagged drooping pine-needle boughs tapering cleanly to a sharp dark-green evergreen spire tip!
+ */
+let _coniferSpireTex = null;
+function getConiferSpireTexture() {
+  if (_coniferSpireTex) return _coniferSpireTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 512);
+
+  // Slender dark-brown central pine trunk running up the core
+  ctx.fillStyle = '#332218';
+  ctx.fillRect(122, 68, 12, 444);
+
+  const spruceCols = ['#142912', '#1c3818', '#254820', '#2f5927', '#3c6b30'];
+
+  // Layer 28 drooping jagged evergreen bough tiers from bottom skirt (y=465) tapering to pointed spire apex (y=12)!
+  for (let tier = 0; tier < 28; tier++) {
+    const t = tier / 27; // 0 = bottom wide skirt, 1 = crisp top spire tip
+    const ty = 468 - t * 448;
+    const halfSpan = Math.max(8, (1.0 - Math.pow(t, 0.92)) * 104 + Math.sin(tier * 2.7) * 7);
+    const droop = (1.0 - t) * 26 + 4;
+
+    // Draw feathery drooping needle sprays fanning left & right from the trunk
+    for (let side = -1; side <= 1; side += 2) {
+      const subBranches = 3 + Math.floor((1 - t) * 3);
+      for (let b = 0; b < subBranches; b++) {
+        const bf = (b + 1) / subBranches;
+        const bx = 128 + side * halfSpan * bf;
+        const by = ty + droop * bf * (0.75 + Math.random() * 0.45);
+        const col = spruceCols[Math.min(spruceCols.length - 1, Math.floor((b / subBranches) * 3 + t * 2))];
+
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 4.5 + (1 - t) * 4.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(128, ty - 2);
+        ctx.quadraticCurveTo(128 + side * halfSpan * bf * 0.55, ty + droop * bf * 0.35, bx, by);
+        ctx.stroke();
+
+        // Fine jagged evergreen needle tufts bristling outward along each bough!
+        const needles = 5 + Math.floor((1 - t) * 5);
+        ctx.lineWidth = 2.4;
+        for (let n = 0; n < needles; n++) {
+          const nf = (n + 0.5) / needles;
+          const nx = 128 + side * halfSpan * bf * nf;
+          const ny = ty + droop * bf * nf * 0.85;
+          ctx.strokeStyle = spruceCols[(tier + n + b) % spruceCols.length];
+          ctx.beginPath();
+          ctx.moveTo(nx, ny);
+          ctx.lineTo(nx + side * (5 + Math.random() * 7), ny - (4 + Math.random() * 7));
+          ctx.moveTo(nx, ny);
+          ctx.lineTo(nx + side * (4 + Math.random() * 6), ny + (5 + Math.random() * 8));
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  // Crisp pointed spruce leader tip at very top
+  ctx.fillStyle = '#254820';
+  ctx.beginPath();
+  ctx.moveTo(128, 6);
+  ctx.lineTo(138, 38);
+  ctx.lineTo(118, 38);
+  ctx.closePath();
+  ctx.fill();
+
+  _coniferSpireTex = new THREE.CanvasTexture(c);
+  _coniferSpireTex.colorSpace = THREE.SRGBColorSpace;
+  return _coniferSpireTex;
+}
+
+/**
+ * Builds a centered 3-Plane Crossed Foliage Cluster Geometry (for Photo #1 airy dome broadleaf crowns!)
+ */
+function buildCenteredCrossedCardGeometry() {
+  const p1 = new THREE.PlaneGeometry(1, 1);
+  const p2 = new THREE.PlaneGeometry(1, 1);
+  p2.rotateY(Math.PI * 0.5);
+  const p3 = new THREE.PlaneGeometry(1, 1);
+  p3.rotateX(Math.PI * 0.36);
+
+  const geos = [p1, p2, p3];
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+  let vOff = 0;
+  geos.forEach((g) => {
+    const p = g.attributes.position;
+    const n = g.attributes.normal;
+    const u = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) {
+      positions.push(p.getX(i), p.getY(i), p.getZ(i));
+      normals.push(n.getX(i), n.getY(i), n.getZ(i));
+      uvs.push(u.getX(i), u.getY(i));
+    }
+    const idx = g.index;
+    for (let i = 0; i < idx.count; i++) {
+      indices.push(idx.getX(i) + vOff);
+    }
+    vOff += p.count;
+  });
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  merged.setIndex(indices);
+  return merged;
+}
+
+/**
+ * Reusable Outer Woodland Ring:
+ * - Photo #1 Broad Airy Dome-Shaped Deciduous Trees (diverging trunk/limbs + lacy sky-filtering foliage canopy!)
+ * - Optional Photo #2 Towering Evergreen Conifer / Spruce Forest (針葉林, coniferRatio > 0) rising proudly above!
+ * - Plus Natural Feathery Wild Grass Bushes & Meadow Tufts bridging smoothly into the Midground Hills!
+ */
+export function createOuterFoothillWoodlandAndBushes(
+  parentGroup,
+  {
+    innerRadius = 38,
+    outerRadius = 68,
+    treeCount = 54,
+    coniferRatio = 0.0,     // 0.0 = 100% Photo #1 broad dome trees; ~0.42 = mixed Photo #2 conifers + Photo #1 broadleaves!
+    bushCount = 260,
+    tuftCount = 340,
+    season = 'spring',      // 'spring' | 'autumn'
+    northCutoutWidth = 0.0, // Keeps Lake Kawaguchiko / Mt. Fuji corridor clear on -Z!
+    excludeZones = [],      // [{ x, z, rx, rz }] rectangular keep-outs for buildings / ponds / trails
+    treeColors = [0x4f7f26, 0x5c8f2c, 0x3f6e24, 0x6ea034, 0x467324],
+    bushColors = [0xd9f99d, 0xbef264, 0xecfccb, 0xa3e635],
+    tuftColors = [0xd9f99d, 0xf7fee7, 0xbef264],
+    seedBase = 17,
+  } = {}
+) {
+  const root = new THREE.Group();
+  const dummy = new THREE.Object3D();
+  const tmpCol = new THREE.Color();
+
+  let s = seedBase * 9301 + 49297;
+  const rand = () => {
+    s = (s * 9301 + 49297) % 233280;
+    return s / 233280;
+  };
+
+  const isExcluded = (x, z, ang) => {
+    if (northCutoutWidth > 0.01) {
+      let dNorth = Math.abs(ang - Math.PI * 1.5);
+      if (dNorth > Math.PI) dNorth = Math.PI * 2 - dNorth;
+      if (dNorth < northCutoutWidth) return true;
+    }
+    for (const ez of excludeZones) {
+      if (Math.abs(x - ez.x) < ez.rx && Math.abs(z - ez.z) < ez.rz) return true;
+    }
+    return false;
+  };
+
+  // 1. Separate outer tree placements into Photo #1 Broad Dome Deciduous Trees & Photo #2 Tall Conifers!
+  const broadleafTrees = [];
+  const coniferTrees = [];
+  for (let i = 0; i < treeCount * 3 && broadleafTrees.length + coniferTrees.length < treeCount; i++) {
+    const ang = rand() * Math.PI * 2;
+    const rad = innerRadius + Math.sqrt(rand()) * (outerRadius - innerRadius);
+    const x = Math.cos(ang) * rad;
+    const z = Math.sin(ang) * rad;
+    if (isExcluded(x, z, ang)) continue;
+
+    if (coniferRatio > 0 && rand() < coniferRatio) {
+      // Photo #2 Tall Evergreen Spruce / Fir towering ~35-50% taller above the broadleaf skyline!
+      coniferTrees.push({
+        x,
+        z,
+        h: 12.0 + rand() * 7.5,
+        w: 4.8 + rand() * 2.6,
+        yaw: rand() * Math.PI * 2,
+        tint: 0.88 + rand() * 0.24,
+      });
+    } else {
+      // Photo #1 Broad Airy Dome-Shaped Deciduous Tree (wide sweeping umbrella silhouette!)
+      broadleafTrees.push({
+        x,
+        z,
+        h: 8.2 + rand() * 4.6,
+        crownR: 3.4 + rand() * 1.9,
+        colHex: treeColors[Math.floor(rand() * treeColors.length)],
+        yaw: rand() * Math.PI * 2,
+      });
+    }
+  }
+
+  // === A. Photo #1 Broad Airy Dome-Shaped Deciduous Trees (Trunk + 4 Diverging Limbs + 9 Lacy Foliage Sprays!) ===
+  if (broadleafTrees.length > 0) {
+    const barkMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 0.94 });
+    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 1.0, 6);
+    const limbGeo = new THREE.CylinderGeometry(0.08, 0.16, 1.0, 5);
+    const sprayGeo = buildCenteredCrossedCardGeometry();
+    const sprayMat = new THREE.MeshLambertMaterial({
+      map: getBroadleafFoliageSprayTexture(),
+      alphaTest: 0.24,
+      side: THREE.DoubleSide,
+    });
+
+    const trunksIm = new THREE.InstancedMesh(trunkGeo, barkMat, broadleafTrees.length);
+    const limbsIm = new THREE.InstancedMesh(limbGeo, barkMat, broadleafTrees.length * 4);
+    const spraysPerTree = 9;
+    const spraysIm = new THREE.InstancedMesh(sprayGeo, sprayMat, broadleafTrees.length * spraysPerTree);
+    trunksIm.frustumCulled = false;
+    limbsIm.frustumCulled = false;
+    spraysIm.frustumCulled = false;
+
+    const upVec = new THREE.Vector3(0, 1, 0);
+    const dirVec = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+
+    broadleafTrees.forEach((tp, idx) => {
+      const trunkH = tp.h * 0.34;
+      dummy.position.set(tp.x, trunkH * 0.5, tp.z);
+      dummy.rotation.set(0, tp.yaw, 0);
+      dummy.scale.set(1, trunkH, 1);
+      dummy.updateMatrix();
+      trunksIm.setMatrixAt(idx, dummy.matrix);
+
+      // 4 Diverging Main Limbs radiating upward & outward from the trunk fork (visible beneath dome like Photo #1!)
+      for (let b = 0; b < 4; b++) {
+        const ba = tp.yaw + (b / 4) * Math.PI * 2 + (rand() - 0.5) * 0.45;
+        const limbLen = tp.crownR * (0.95 + rand() * 0.25);
+        const dx = Math.cos(ba) * limbLen * 0.68;
+        const dy = limbLen * 0.74;
+        const dz = Math.sin(ba) * limbLen * 0.68;
+        dirVec.set(dx, dy, dz).normalize();
+        quat.setFromUnitVectors(upVec, dirVec);
+        dummy.position.set(tp.x + dx * 0.5, trunkH * 0.90 + dy * 0.5, tp.z + dz * 0.5);
+        dummy.quaternion.copy(quat);
+        dummy.scale.set(1, limbLen, 1);
+        dummy.updateMatrix();
+        limbsIm.setMatrixAt(idx * 4 + b, dummy.matrix);
+      }
+
+      // 9 Lacy Airy Foliage Clusters forming Photo #1's unmistakable wide rounded umbrella dome!
+      // 5 outer skirt clusters + 3 mid-upper dome clusters + 1 rounded crown apex
+      const clusterSpecs = [
+        [0, 0.0, 0.88, 0.96, 1.06], // Crown top center
+        [1, 0.0, 0.46, 0.72, 0.96],
+        [1, 2.09, 0.46, 0.74, 0.94],
+        [1, 4.18, 0.46, 0.70, 0.96],
+        [2, 0.4, 0.82, 0.44, 0.90],
+        [2, 1.65, 0.86, 0.40, 0.88],
+        [2, 2.9, 0.84, 0.46, 0.92],
+        [2, 4.15, 0.82, 0.42, 0.88],
+        [2, 5.4, 0.85, 0.45, 0.90],
+      ];
+      const baseCrownY = trunkH + tp.crownR * 0.15;
+      const domeH = tp.h - baseCrownY;
+      clusterSpecs.forEach(([, angOff, rFrac, yFrac, sFrac], ci) => {
+        const a = tp.yaw + angOff + (rand() - 0.5) * 0.25;
+        const cx = tp.x + Math.cos(a) * tp.crownR * rFrac;
+        const cz = tp.z + Math.sin(a) * tp.crownR * rFrac;
+        const cy = baseCrownY + domeH * yFrac + (rand() - 0.5) * 0.35;
+        const sz = tp.crownR * (1.12 + rand() * 0.24) * sFrac;
+        dummy.position.set(cx, cy, cz);
+        dummy.rotation.set((rand() - 0.5) * 0.28, rand() * Math.PI, (rand() - 0.5) * 0.28);
+        dummy.scale.set(sz, sz * 0.88, sz);
+        dummy.updateMatrix();
+        spraysIm.setMatrixAt(idx * spraysPerTree + ci, dummy.matrix);
+
+        // Subtle sunlit crown lightness gradient (top brighter, underside slightly deeper!)
+        tmpCol.setHex(tp.colHex);
+        tmpCol.offsetHSL((rand() - 0.5) * 0.02, 0, (yFrac - 0.55) * 0.10);
+        spraysIm.setColorAt(idx * spraysPerTree + ci, tmpCol);
+      });
+    });
+
+    trunksIm.instanceMatrix.needsUpdate = true;
+    limbsIm.instanceMatrix.needsUpdate = true;
+    spraysIm.instanceMatrix.needsUpdate = true;
+    if (spraysIm.instanceColor) spraysIm.instanceColor.needsUpdate = true;
+    root.add(trunksIm, limbsIm, spraysIm);
+  }
+
+  // === B. Photo #2 Tall Evergreen Conifers / Spruces (針葉林 — Crossed Feathery Spire Cards!) ===
+  if (coniferTrees.length > 0) {
+    const coniferGeo = buildCrossedGrassClumpGeometry(); // Bottom-anchored 3-plane star-crossed card!
+    const coniferMat = new THREE.MeshLambertMaterial({
+      map: getConiferSpireTexture(),
+      alphaTest: 0.24,
+      side: THREE.DoubleSide,
+    });
+    const coniferIm = new THREE.InstancedMesh(coniferGeo, coniferMat, coniferTrees.length);
+    coniferIm.frustumCulled = false;
+
+    coniferTrees.forEach((ct, idx) => {
+      dummy.position.set(ct.x, -0.05, ct.z);
+      dummy.rotation.set((rand() - 0.5) * 0.06, ct.yaw, (rand() - 0.5) * 0.06);
+      dummy.scale.set(ct.w, ct.h, ct.w);
+      dummy.updateMatrix();
+      coniferIm.setMatrixAt(idx, dummy.matrix);
+      tmpCol.setRGB(ct.tint, ct.tint, ct.tint);
+      coniferIm.setColorAt(idx, tmpCol);
+    });
+    coniferIm.instanceMatrix.needsUpdate = true;
+    if (coniferIm.instanceColor) coniferIm.instanceColor.needsUpdate = true;
+    root.add(coniferIm);
+  }
+
+  // 2. Photo #1 Authentic Wild Meadow Grass Bushes & Tall Feathery Shrubs (自然野生草叢 — Crossed Foliage Cards!)
+  const clumpGeo = buildCrossedGrassClumpGeometry();
+  const clumpTex = getWildGrassBushTexture(season);
+  const clumpMat = new THREE.MeshLambertMaterial({
+    map: clumpTex,
+    alphaTest: 0.24,
+    side: THREE.DoubleSide,
+  });
+
+  const bushSpots = [];
+  // Generate natural clustered wild-grass drifts (matching Photo #1 dense lush meadow brush along trails & tree bases!)
+  for (let i = 0; i < bushCount * 3 && bushSpots.length < bushCount; i++) {
+    const ang = rand() * Math.PI * 2;
+    const rad = Math.max(17.5, (innerRadius - 18) + rand() * (outerRadius - innerRadius + 20));
+    const x = Math.cos(ang) * rad;
+    const z = Math.sin(ang) * rad;
+    if (Math.abs(x) < 15.8 && Math.abs(z) < 19.5) continue;
+    if (isExcluded(x, z, ang)) continue;
+    bushSpots.push({
+      x,
+      z,
+      w: 1.55 + rand() * 2.15,
+      h: 0.95 + rand() * 1.35,
+      yaw: rand() * Math.PI * 2,
+      colHex: bushColors[Math.floor(rand() * bushColors.length)],
+    });
+  }
+
+  // Lower denser wild-grass tufts carpeting the lawn edge & between bushes
+  for (let i = 0; i < tuftCount * 3 && bushSpots.length < bushCount + tuftCount; i++) {
+    const ang = rand() * Math.PI * 2;
+    const rad = 17.5 + rand() * (outerRadius - 15);
+    const x = Math.cos(ang) * rad;
+    const z = Math.sin(ang) * rad;
+    if (Math.abs(x) < 14.5 && Math.abs(z) < 18.2) continue;
+    if (isExcluded(x, z, ang)) continue;
+    bushSpots.push({
+      x,
+      z,
+      w: 0.85 + rand() * 1.15,
+      h: 0.45 + rand() * 0.65,
+      yaw: rand() * Math.PI * 2,
+      colHex: tuftColors[Math.floor(rand() * tuftColors.length)],
+    });
+  }
+
+  if (bushSpots.length > 0) {
+    const grassIm = new THREE.InstancedMesh(clumpGeo, clumpMat, bushSpots.length);
+    grassIm.frustumCulled = false;
+
+    bushSpots.forEach((bp, idx) => {
+      dummy.position.set(bp.x, -0.02, bp.z);
+      dummy.rotation.set((rand() - 0.5) * 0.14, bp.yaw, (rand() - 0.5) * 0.14);
+      dummy.scale.set(bp.w, bp.h, bp.w);
+      dummy.updateMatrix();
+      grassIm.setMatrixAt(idx, dummy.matrix);
+      tmpCol.setHex(bp.colHex);
+      grassIm.setColorAt(idx, tmpCol);
+    });
+    grassIm.instanceMatrix.needsUpdate = true;
+    if (grassIm.instanceColor) grassIm.instanceColor.needsUpdate = true;
+    root.add(grassIm);
+  }
+
+  parentGroup.add(root);
+  return root;
 }

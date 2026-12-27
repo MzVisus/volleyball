@@ -2,7 +2,14 @@ import { VolleyballGame } from './game/VolleyballGame.js';
 import { VENUE_CATEGORIES, VENUE_REGISTRY } from './game/CourtBuilder.js';
 import { FLOW_STATE } from './game/GameFlowManager.js';
 import { drawHeroPortrait } from './game/AnimePortraitRenderer.js';
-import { CHAPTER_1_STAGES, CHAPTER_1_ACTS, MAX_DIFFICULTY_STARS } from './game/StoryData.js';
+import {
+  CHAPTER_1_STAGES,
+  CHAPTER_2_STAGES,
+  ALL_STORY_STAGES,
+  MAX_DIFFICULTY_STARS,
+  getChapterById,
+  getStageById,
+} from './game/StoryData.js';
 import { AI_STAR_TIERS, FREE_MATCH_STAR_LIST, MAX_STAT_LEVEL } from './game/HeroStatsManager.js';
 import {
   ANIME_EYE_COLORS,
@@ -63,6 +70,7 @@ const btnStoryHubChar = document.getElementById('btn-story-hub-char');
 const btnStoryHubChapters = document.getElementById('btn-story-hub-chapters');
 const btnChapterBack = document.getElementById('btn-chapter-back');
 const btnEnterCh1 = document.getElementById('btn-enter-ch1');
+const btnEnterCh2 = document.getElementById('btn-enter-ch2');
 const btnStudioBack = document.getElementById('btn-studio-back');
 const btnVenueBack = document.getElementById('btn-venue-back');
 const btnVenueConfirm = document.getElementById('btn-venue-confirm');
@@ -74,6 +82,17 @@ const storyHubProgressPill = document.getElementById('story-hub-progress-pill');
 const storyHubTitleChip = document.getElementById('story-hub-title-chip');
 const chapterSelectTitleChip = document.getElementById('chapter-select-title-chip');
 const ch1ProgressPill = document.getElementById('ch1-progress-pill');
+const ch2ProgressPill = document.getElementById('ch2-progress-pill');
+const storySelectKicker = document.getElementById('story-select-kicker');
+const storySelectTitle = document.getElementById('story-select-title');
+const storySelectSub = document.getElementById('story-select-sub');
+const storyNextChapterCard = document.getElementById('story-next-chapter-card');
+const storyNextChIcon = document.getElementById('story-next-ch-icon');
+const storyNextChKicker = document.getElementById('story-next-ch-kicker');
+const storyNextChTitle = document.getElementById('story-next-ch-title');
+const storyNextChDesc = document.getElementById('story-next-ch-desc');
+const storyNextChPill = document.getElementById('story-next-ch-pill');
+let activeStoryChapterId = 1;
 const mainMenuVenuePill = document.getElementById('main-menu-venue-pill');
 const vsVenueTitle = document.getElementById('vs-venue-title');
 
@@ -106,6 +125,7 @@ let lastMatchSummary = null;
 let lastUpgradedStatKey = null;
 let hoveredUpgradeStatKey = null;
 let selectedFreeMatchDiff = 'star_1_0';
+let lastPausedAtMs = 0;
 
 // === Title & Hero Customizer Controls ===
 const heroMaleBtn = document.getElementById('hero-male');
@@ -131,6 +151,8 @@ const leftStatsModeLabelEl = document.getElementById('left-stats-mode-label');
 const leftStatsCurveNoteEl = document.getElementById('left-stats-curve-note');
 const leftUpgradePowerEl = document.getElementById('left-upgrade-power');
 const leftUpgradeStatsListEl = document.getElementById('left-upgrade-stats-list');
+const leftLiveEngineReadoutEl = document.getElementById('left-live-engine-readout');
+const modalLiveEngineReadoutEl = document.getElementById('modal-live-engine-readout');
 const btnLeftFreeMax = document.getElementById('btn-left-free-max');
 const btnLeftUpgradeReset = document.getElementById('btn-left-upgrade-reset');
 
@@ -353,37 +375,89 @@ function buildSixStarSvgHtml(rating = 1.0, maxStars = MAX_DIFFICULTY_STARS) {
 
 function renderStorySelectUI() {
   const store = game.storyProgress;
-  const clearedCount = store.getClearedCount();
+  const ch1Cleared = store.getClearedCount(1);
+  const ch2Cleared = store.getClearedCount(2);
+  const totalCleared = store.getTotalClearedCount();
   const hasMonkeyTitle = store.hasTitle('eternal_monkey_bro');
+  const hasBLeagueTitle = store.hasTitle('b_league_legend');
+  const unlockedTitleLabels = [];
+  if (hasMonkeyTitle) unlockedTitleLabels.push('🏆 永遠的猴哥');
+  if (hasBLeagueTitle) unlockedTitleLabels.push('👑 乙組傳奇王牌');
+  const titleChipText = unlockedTitleLabels.join(' ｜ ');
+  const hasAnyTitle = unlockedTitleLabels.length > 0;
 
   if (titleUnlockedBadge) {
-    titleUnlockedBadge.classList.toggle('hidden', !hasMonkeyTitle);
-  }
-  if (storyProgressPill) {
-    storyProgressPill.textContent = `通關進度：${clearedCount} / ${CHAPTER_1_STAGES.length}`;
+    titleUnlockedBadge.classList.toggle('hidden', !hasAnyTitle);
+    if (hasAnyTitle) titleUnlockedBadge.textContent = titleChipText;
   }
   if (storyHubProgressPill) {
-    storyHubProgressPill.textContent = `第一章進度：${clearedCount} / ${CHAPTER_1_STAGES.length}`;
+    storyHubProgressPill.textContent = `總進度：${totalCleared} / ${ALL_STORY_STAGES.length}（一章 ${ch1Cleared}/${CHAPTER_1_STAGES.length}・二章 ${ch2Cleared}/${CHAPTER_2_STAGES.length}）`;
   }
   if (ch1ProgressPill) {
-    ch1ProgressPill.textContent = `通關進度：${clearedCount} / ${CHAPTER_1_STAGES.length}`;
+    ch1ProgressPill.textContent = `通關進度：${ch1Cleared} / ${CHAPTER_1_STAGES.length}`;
   }
-  if (storySelectTitleChip) {
-    storySelectTitleChip.classList.toggle('hidden', !hasMonkeyTitle);
+  if (ch2ProgressPill) {
+    ch2ProgressPill.textContent = `通關進度：${ch2Cleared} / ${CHAPTER_2_STAGES.length}`;
   }
-  if (storyHubTitleChip) {
-    storyHubTitleChip.classList.toggle('hidden', !hasMonkeyTitle);
+  [storySelectTitleChip, storyHubTitleChip, chapterSelectTitleChip].forEach((el) => {
+    if (!el) return;
+    el.classList.toggle('hidden', !hasAnyTitle);
+    if (hasAnyTitle) el.textContent = titleChipText;
+  });
+
+  // Render active Chapter header & stages (Chapter 1: 1.1~1.11 OR Chapter 2: 2.1~2.10)
+  const chapter = getChapterById(activeStoryChapterId);
+  const chapterStages = chapter?.stages || CHAPTER_1_STAGES;
+  const chapterActs = chapter?.acts || [];
+  const activeCleared = store.getClearedCount(chapter.id);
+
+  if (storySelectKicker) {
+    storySelectKicker.textContent = `STORY MODE • ${chapter.code} • 6.0★ SCALE`;
   }
-  if (chapterSelectTitleChip) {
-    chapterSelectTitleChip.classList.toggle('hidden', !hasMonkeyTitle);
+  if (storySelectTitle) {
+    storySelectTitle.textContent = `【${chapter.title}】`;
   }
+  if (storySelectSub) {
+    storySelectSub.textContent = chapter.subtitle;
+  }
+  if (storyProgressPill) {
+    storyProgressPill.textContent = `通關進度：${activeCleared} / ${chapterStages.length}`;
+  }
+
+  // Bottom next-chapter banner (Ch.1 -> clickable jump to Ch.2; Ch.2 -> locked Ch.3 preview)
+  if (storyNextChapterCard && storyNextChPill) {
+    if (chapter.id === 1) {
+      storyNextChapterCard.classList.add('is-unlocked-link');
+      if (storyNextChIcon) storyNextChIcon.textContent = '🔥';
+      if (storyNextChKicker) storyNextChKicker.textContent = 'CHAPTER 02 • 2.5★ ～ 4.5★ UNLOCKED!';
+      if (storyNextChTitle) storyNextChTitle.textContent = '第二章：熱血乙組！青春的起跳線（已開放）';
+      if (storyNextChDesc) {
+        storyNextChDesc.textContent =
+          '高中乙組校隊 2.1 ～ 2.10 全 10 小節已開放！夢想、戀愛、家庭風暴與全國乙組冠軍戰等你挑戰！';
+      }
+      storyNextChPill.textContent = '▶ 前往第二章';
+      storyNextChPill.disabled = false;
+    } else {
+      storyNextChapterCard.classList.remove('is-unlocked-link');
+      if (storyNextChIcon) storyNextChIcon.textContent = '🔒';
+      if (storyNextChKicker) storyNextChKicker.textContent = 'CHAPTER 03 • 4.5★ ～ 6.0★ COMING SOON';
+      if (storyNextChTitle) storyNextChTitle.textContent = '第三章：甲組頂點與職業殿堂（敬請期待）';
+      if (storyNextChDesc) {
+        storyNextChDesc.textContent =
+          '預留 4.5★ ～ 6.0★ 甲組聯賽與職業殿堂高強度篇章開發中 — 通關第二章解鎖「乙組傳奇王牌」稱號！';
+      }
+      storyNextChPill.textContent = '敬請期待';
+      storyNextChPill.disabled = true;
+    }
+  }
+
   renderFreeMatchStarSelector();
   if (!storyStagesGrid) return;
 
-  const stageById = new Map(CHAPTER_1_STAGES.map((s) => [s.id, s]));
+  const stageById = new Map(chapterStages.map((s) => [s.id, s]));
   storyStagesGrid.innerHTML = '';
 
-  CHAPTER_1_ACTS.forEach((act) => {
+  chapterActs.forEach((act) => {
     const actSection = document.createElement('div');
     actSection.className = 'story-act-section';
 
@@ -552,6 +626,20 @@ function applyFlowUI(state, payload = {}) {
   storySelectOverlay?.classList.toggle('hidden', state !== FLOW_STATE.STORY_SELECT);
   pauseOverlay?.classList.toggle('hidden', state !== FLOW_STATE.PAUSED);
 
+  if (state === FLOW_STATE.PAUSED) {
+    lastPausedAtMs = performance.now();
+    if (btnPauseTitle) {
+      if (game.mode === 'story' && game.storyStage) {
+        const chNum = game.storyStage.chapterId || 1;
+        btnPauseTitle.textContent = `← 返回第${chNum === 2 ? '二' : '一'}章選關`;
+      } else if (game.mode === 'practice') {
+        btnPauseTitle.textContent = '← 返回新手教學';
+      } else {
+        btnPauseTitle.textContent = '← 返回自由對戰';
+      }
+    }
+  }
+
   // Sync context-aware back button label inside 360° Character Studio & 360° Venue Showcase
   const backLabel =
     game.menuReturnState === FLOW_STATE.FREE_MATCH
@@ -596,8 +684,13 @@ function renderMatchResult(summary) {
   if (isStory) {
     resKicker.textContent = `STORY MODE • STAGE ${summary.stageCode} ${summary.stageTitle}`;
     if (summary.unlockedTitle) {
-      resHeadline.textContent = 'MISSION CLEAR!!';
-      resSubline.textContent = `比賽雖遺憾落敗（${summary.playerScore} : ${summary.oppScore}），但任務【完成比賽】達成！解鎖稱號【${summary.unlockedTitle}】`;
+      if (summary.playerWon) {
+        resHeadline.textContent = 'CHAMPION!!';
+        resSubline.textContent = `全國乙組總冠軍（${summary.playerScore} : ${summary.oppScore}）！解鎖稱號【${summary.unlockedTitle}】`;
+      } else {
+        resHeadline.textContent = 'MISSION CLEAR!!';
+        resSubline.textContent = `比賽雖遺憾落敗（${summary.playerScore} : ${summary.oppScore}），但任務【完成比賽】達成！解鎖稱號【${summary.unlockedTitle}】`;
+      }
     } else if (summary.skillUnlocked) {
       resHeadline.textContent = 'SKILL MASTERED!!';
       resSubline.textContent = `特訓完成！永久獲得【${summary.skillUnlocked}】— 下一小節已解鎖！`;
@@ -1098,7 +1191,22 @@ btnChapterBack?.addEventListener('click', () => {
 
 btnEnterCh1?.addEventListener('click', () => {
   blurActive();
+  activeStoryChapterId = 1;
   game.openStorySelect();
+});
+
+btnEnterCh2?.addEventListener('click', () => {
+  blurActive();
+  activeStoryChapterId = 2;
+  game.openStorySelect();
+});
+
+storyNextChPill?.addEventListener('click', () => {
+  if (activeStoryChapterId === 1) {
+    blurActive();
+    activeStoryChapterId = 2;
+    renderStorySelectUI();
+  }
 });
 
 btnStudioBack?.addEventListener('click', () => {
@@ -1122,20 +1230,25 @@ btnStoryBack?.addEventListener('click', () => {
 });
 
 btnStoryUnlockAll?.addEventListener('click', () => {
-  game.storyProgress.unlockAllStages();
-  const awarded = game.heroStats.awardStagesBatch(CHAPTER_1_STAGES.map((s) => s.id));
+  const chapter = getChapterById(activeStoryChapterId);
+  const targetStages = chapter?.stages || ALL_STORY_STAGES;
+  game.storyProgress.unlockChapterStages(chapter.id);
+  const awarded = game.heroStats.awardStagesBatch(targetStages.map((s) => s.id));
   renderStorySelectUI();
   renderFreeMatchStarSelector();
   renderHeroUpgradeUI();
   game.storyUI.showEventBanner(
     {
       kicker: 'QA TEST HELPER',
-      title: '🔓 已解鎖第一章全部小節（1.1 ~ 1.11）',
+      title: `🔓 已解鎖${chapter.title}全部小節`,
       subtitle:
         awarded > 0
-          ? `同時補發全部劇情獎勵能力點數 +${awarded} 點（目前可用 ${game.heroStats.getAvailablePoints('story')} 點）！`
-          : '全部小節與劇情獎勵點數皆已解鎖！',
-      stats: ['階段一 1.1~1.3', '階段二 1.4~1.6', '階段三 1.7~1.8', '階段四 1.9~1.11'],
+          ? `同時補發本章全部獎勵能力點數 +${awarded} 點（目前可用 ${game.heroStats.getAvailablePoints('story')} 點）！`
+          : '本章全部小節與獎勵點數皆已解鎖！',
+      stats:
+        chapter.id === 2
+          ? ['階段一 2.1~2.2', '階段二 2.3~2.5', '階段三 2.6~2.8', '階段四 2.9~2.10']
+          : ['階段一 1.1~1.3', '階段二 1.4~1.6', '階段三 1.7~1.8', '階段四 1.9~1.11'],
     },
     2200
   );
@@ -1192,14 +1305,14 @@ function formatCurrentStatReadout(key, eff, compact = false) {
     const s = eff.defense;
     const winSign = s.receiveWindowBonusPct >= 0 ? '+' : '';
     return compact
-      ? `失誤 <b>~${s.displayErrorPct.toFixed(0)}%</b> ｜ 容錯 <b>${winSign}${s.receiveWindowBonusPct.toFixed(0)}%</b> ｜ 卸力 <b>-${s.receiveStaminaSavePct.toFixed(0)}%</b>`
-      : `重扣失誤率 <b>~${s.displayErrorPct.toFixed(0)}%</b> ｜ 光圈容錯 <b>${winSign}${s.receiveWindowBonusPct.toFixed(0)}%</b> ｜ 接扣減耗 <b>-${s.receiveStaminaSavePct.toFixed(0)}%</b>`;
+      ? `跑速 <b>${s.walkSpeedMs.toFixed(1)}</b>/衝 <b>${s.sprintSpeedMs.toFixed(1)}</b> ｜ 容錯 <b>${winSign}${s.receiveWindowBonusPct.toFixed(0)}%</b>`
+      : `跑速 <b>${s.walkSpeedMs.toFixed(1)} m/s</b>（衝刺 <b>${s.sprintSpeedMs.toFixed(1)}</b>）｜ 光圈容錯 <b>${winSign}${s.receiveWindowBonusPct.toFixed(0)}%</b> ｜ 接扣減耗 <b>-${s.receiveStaminaSavePct.toFixed(0)}%</b>`;
   }
   if (key === 'jump') {
     const s = eff.jump;
     return compact
-      ? `最高打點 <b>${s.maxReachHeightM.toFixed(2)} m</b>`
-      : `最高打點 <b>${s.maxReachHeightM.toFixed(2)} m</b> ｜ 垂直起跳 <b>${(s.jumpVelMult * 100).toFixed(0)}%</b>`;
+      ? `摸高 <b>${s.maxReachHeightM.toFixed(2)} m</b>（離地 +${(s.verticalLeapM * 100).toFixed(0)}cm）`
+      : `最高摸高 <b>${s.maxReachHeightM.toFixed(2)} m</b>（垂直起跳 <b>+${(s.verticalLeapM * 100).toFixed(0)} cm</b>・初速 <b>${s.jumpVelBase.toFixed(2)} m/s</b>）`;
   }
   const s = eff.stamina;
   return compact
@@ -1400,6 +1513,16 @@ function renderHeroUpgradeUI() {
 
   renderStatRowsInto(leftUpgradeStatsListEl, studioSnap, true, studioProfile);
   renderStatRowsInto(upgradeStatsListEl, storySnap, false, 'story');
+
+  // Update Live Engine Physics Verification Readout directly from live PlayerController + HeroStats!
+  const formatLiveReadout = (r) =>
+    `⚙️ 引擎即時數值｜跑速: <b>${r.walkSpeedMs.toFixed(1)} m/s</b> (衝刺 <b>${r.sprintSpeedMs.toFixed(1)}</b>) ｜ 摸高: <b>${r.reachHeightM.toFixed(2)} m</b> ｜ 球速: <b>${r.spikeSpeedMs.toFixed(1)} m/s</b> ｜ 體力上限: <b>${r.maxStamina}</b> (-${r.staminaSavePct.toFixed(0)}%耗)`;
+  if (leftLiveEngineReadoutEl) {
+    leftLiveEngineReadoutEl.innerHTML = formatLiveReadout(game.getLiveEnginePhysicsReadout(studioProfile));
+  }
+  if (modalLiveEngineReadoutEl) {
+    modalLiveEngineReadoutEl.innerHTML = formatLiveReadout(game.getLiveEnginePhysicsReadout('story'));
+  }
 }
 
 function openUpgradeModal() {
@@ -1491,20 +1614,110 @@ btnRestart?.addEventListener('click', () => {
   }
 });
 
+function exitCurrentMatchToPreviousScreen() {
+  if (game.mode === 'story' && game.storyStage) {
+    activeStoryChapterId = game.storyStage.chapterId || 1;
+    game.openStorySelect();
+  } else if (game.mode === 'practice') {
+    game.openTutorial();
+  } else {
+    game.openFreeMatch();
+  }
+}
+
 btnPauseTitle?.addEventListener('click', () => {
   blurActive();
-  game.returnToTitle();
+  exitCurrentMatchToPreviousScreen();
+});
+
+// Unified step-back ESC navigation: always returns to the immediate previous screen
+// (and from Story Mode Pause / Result straight back to that chapter's Stage Select!).
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape' || e.defaultPrevented) return;
+  if (game.storyUI?.isActive) return;
+  if (game.storyUI?.epilogueOverlay && !game.storyUI.epilogueOverlay.classList.contains('hidden')) return;
+
+  // 1. Close topmost floating modal first (Stat Upgrade -> Pre-Match Scouting)
+  if (upgradeModalOverlay && !upgradeModalOverlay.classList.contains('hidden')) {
+    e.preventDefault();
+    closeUpgradeModal();
+    return;
+  }
+  if (storyPrepOverlay && !storyPrepOverlay.classList.contains('hidden')) {
+    e.preventDefault();
+    closeStoryPrepModal();
+    return;
+  }
+
+  const st = game.flow.state;
+
+  // 2. From PAUSED: guard ~260ms so the ESC that unlocked Pointer Lock doesn't double-fire!
+  if (st === FLOW_STATE.PAUSED) {
+    if (performance.now() - lastPausedAtMs < 260) return;
+    e.preventDefault();
+    blurActive();
+    exitCurrentMatchToPreviousScreen();
+    return;
+  }
+
+  // 3. From MATCH_RESULT: return to that chapter's Stage Select (Story) or previous mode hub
+  if (st === FLOW_STATE.MATCH_RESULT) {
+    e.preventDefault();
+    blurActive();
+    if (lastMatchSummary?.isStory) {
+      if (lastMatchSummary.stageId) {
+        const stObj = getStageById(lastMatchSummary.stageId);
+        if (stObj?.chapterId) activeStoryChapterId = stObj.chapterId;
+      }
+      game.openStorySelect();
+    } else if (game.mode === 'practice') {
+      game.openTutorial();
+    } else {
+      game.openFreeMatch();
+    }
+    return;
+  }
+
+  // 4. Menu hierarchy step-back (never jumps straight to Title unless already 1 level below Title)
+  if (st === FLOW_STATE.STORY_SELECT) {
+    e.preventDefault();
+    blurActive();
+    game.openStoryChapters();
+  } else if (st === FLOW_STATE.STORY_CHAPTERS) {
+    e.preventDefault();
+    blurActive();
+    game.openStoryHub();
+  } else if (st === FLOW_STATE.CHARACTER_STUDIO || st === FLOW_STATE.VENUE_SHOWCASE) {
+    e.preventDefault();
+    blurActive();
+    game.returnFromSubScreen();
+  } else if (st === FLOW_STATE.STORY_HUB || st === FLOW_STATE.FREE_MATCH || st === FLOW_STATE.TUTORIAL) {
+    e.preventDefault();
+    blurActive();
+    game.returnToTitle();
+  }
 });
 
 btnStoryNext?.addEventListener('click', () => {
   blurActive();
   if (lastMatchSummary?.nextStageId) {
-    game.startStoryStage(lastMatchSummary.nextStageId);
+    const nextStage = getStageById(lastMatchSummary.nextStageId);
+    if (nextStage) {
+      activeStoryChapterId = nextStage.chapterId || 1;
+      game.openStorySelect();
+      openStoryPrepModal(nextStage);
+    } else {
+      game.startStoryStage(lastMatchSummary.nextStageId);
+    }
   }
 });
 
 btnResultStoryMenu?.addEventListener('click', () => {
   blurActive();
+  if (lastMatchSummary?.stageId) {
+    const st = getStageById(lastMatchSummary.stageId);
+    if (st?.chapterId) activeStoryChapterId = st.chapterId;
+  }
   game.openStorySelect();
 });
 

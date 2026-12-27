@@ -45,7 +45,7 @@ export class VolleyballGame {
     this.scene = new THREE.Scene();
     this.baseFov = 90;
     this.fovPunch = 0;
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.06, 230);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.06, 360);
     this.camera.updateProjectionMatrix();
     this.scene.add(this.camera);
 
@@ -230,6 +230,7 @@ export class VolleyballGame {
       tactic5: document.getElementById('tactic-5'),
       pillStance: document.getElementById('pill-stance'),
       pillAction: document.getElementById('pill-action'),
+      staminaBlock: document.querySelector('.portrait-stamina-block'),
       staminaBar: document.querySelector('.stamina-bar'),
       staminaFill: document.getElementById('stamina-fill'),
       staminaPct: document.getElementById('stamina-pct'),
@@ -789,7 +790,13 @@ export class VolleyballGame {
       this.env?.setTimeOfDay(this._savedStoryTimeOfDay);
       this._savedStoryTimeOfDay = null;
     }
+    if (this._savedStoryWeather !== undefined && this._savedStoryWeather !== null) {
+      this.env?.setWeather(this._savedStoryWeather);
+      this._savedStoryWeather = null;
+    }
     this.player.speedMult = 1.0;
+    this.player.storyJumpMult = 1.0;
+    this.player.staminaRegenMult = 1.0;
     this._baseTimingWindowScale = 1.0;
     this.reticle.setTimingWindowScale(1.0);
     this.ai.setCustomDifficulty(null);
@@ -872,6 +879,10 @@ export class VolleyballGame {
       this._savedStoryTimeOfDay = this.env.timeOfDay;
       this.env.setTimeOfDay(stage.timeOfDay);
     }
+    if (stage.weather) {
+      this._savedStoryWeather = this.env.weather;
+      this.env.setWeather(stage.weather);
+    }
     this._rollMatchEnvironment(true);
     if (this.colorGradePass?.uniforms) {
       this.colorGradePass.uniforms.uSunsetBoost.value = stage.sunsetBoost || 0.0;
@@ -895,11 +906,21 @@ export class VolleyballGame {
     this.player.applyHeroStats(this.getActiveHeroStats());
     this.player.stamina = this.player.maxStamina;
 
-    // Apply Initial Buffs / Debuffs & Permanent 1.6 Cut-Spin Mastery Bonus (for stages 1.7+)
+    // Apply Initial Buffs / Debuffs & Permanent Chapter Passives (1.6 Cut-Spin, 2.3 Girlfriend Cheer, 2.7 Rainy Resolve)
     if (stage.initialBuffs) {
       const mergedBuff = { ...stage.initialBuffs };
-      if (this.storyProgress.hasSkill('cut_spin_mastery') && stage.actId >= 3) {
+      if (this.storyProgress.hasSkill('cut_spin_mastery') && (stage.chapterId === 2 || stage.actId >= 3)) {
         mergedBuff.cutSpinMult = Math.max(mergedBuff.cutSpinMult || 1.0, 1.15);
+      }
+      if (this.storyProgress.hasSkill('girlfriend_cheer_buff') && stage.chapterId === 2) {
+        mergedBuff.staminaRegenMult = Math.max(mergedBuff.staminaRegenMult || 1.0, 1.22);
+        mergedBuff.perfectWindowMult = Math.max(mergedBuff.perfectWindowMult || 1.0, 1.12);
+      }
+      if (this.storyProgress.hasSkill('rainy_night_resolve') && stage.chapterId === 2) {
+        mergedBuff.speedMult = Math.max(mergedBuff.speedMult || 1.0, 1.06);
+        mergedBuff.spikePowerMult = Math.max(mergedBuff.spikePowerMult || 1.0, 1.07);
+        mergedBuff.jumpMult = Math.max(mergedBuff.jumpMult || 1.0, 1.05);
+        mergedBuff.cutSpinMult = Math.max(mergedBuff.cutSpinMult || 1.0, 1.08);
       }
       this._applyStoryBuffs(mergedBuff);
     }
@@ -981,6 +1002,8 @@ export class VolleyballGame {
   _applyStoryBuffs(buff) {
     if (!buff) return;
     this.player.speedMult = buff.speedMult ?? 1.0;
+    this.player.storyJumpMult = buff.jumpMult ?? 1.0;
+    this.player.staminaRegenMult = buff.staminaRegenMult ?? 1.0;
     this.storyState.spikePowerMult = buff.spikePowerMult ?? 1.0;
     this.storyState.cutSpinMult = buff.cutSpinMult ?? 1.0;
     this._baseTimingWindowScale = buff.perfectWindowMult ?? 1.0;
@@ -1390,13 +1413,58 @@ export class VolleyballGame {
     await new Promise((r) => setTimeout(r, 700));
     if (this.phase !== 'MATCH_OVER' || this.mode !== 'story') return;
 
+    // Chapter 2 Finale (2.10) Championship Golden Spike Overlap Cut-In!
+    if (stageCleared && stage.id === '2-10') {
+      this.triggerAnimeCutIn(
+        this.heroProfile,
+        'fierce',
+        'NATIONAL B-LEAGUE CHAMPION!!',
+        'GOLDEN SPIKE!!',
+        '那一跳——與國中電視裡的金色重扣完美重疊！！',
+        '#facc15'
+      );
+      this.court.triggerCrowdCheer(2.2, true);
+      await new Promise((r) => setTimeout(r, 1300));
+      if (this.phase !== 'MATCH_OVER' || this.mode !== 'story') return;
+    }
+
     if (lines.length > 0) {
       await this.storyUI.playScript(lines, this.heroProfile, {
         heroCallname: stage.heroCallname,
         kneeTape: Boolean(stage.kneeMechanics?.enabled),
+        rightCast:
+          stageCleared && stage.id === '2-10' ? ['father', 'mother', 'girlfriend'] : null,
+        finishLabel: stageCleared && stage.id === '2-10' ? '迎向青春終章' : '繼續',
       });
     }
     if (this.phase !== 'MATCH_OVER' || this.mode !== 'story') return;
+
+    // Chapter 2 Finale Epilogue Memory Montage & Unlock 「乙組傳奇王牌」 Title!
+    let unlockedTitleName = null;
+    if (stageCleared && stage.id === '2-10' && stage.epilogue) {
+      const ep = stage.epilogue;
+      unlockedTitleName = STORY_TITLES.b_league_legend.name;
+      this._renderHeroPortrait();
+      await this.storyUI.showEpilogue({
+        chapterTag: ep.chapterTag,
+        title: ep.title,
+        narration: ep.narration,
+        memories: ep.memories || [],
+        badgeText: `👑 稱號解鎖：【${unlockedTitleName}】`,
+      });
+      if (this.phase !== 'MATCH_OVER' || this.mode !== 'story') return;
+
+      await this.storyUI.showEventBanner(
+        {
+          kicker: 'TITLE UNLOCKED • 第二章全破紀念',
+          title: `👑 解鎖稱號【${unlockedTitleName}】`,
+          subtitle: '全國乙組冠軍制霸！夢想、家人的理解與身旁的妳，共同躍出最耀眼的高度！',
+          stats: ['✅ 第二章：熱血乙組！青春的起跳線 完', '🔒 第三章（4.5★~6.0★）敬請期待'],
+        },
+        3000
+      );
+      if (this.phase !== 'MATCH_OVER' || this.mode !== 'story') return;
+    }
 
     this.storyCutsceneActive = false;
     const summary = this.flow.toMatchResult(stageCleared, this.playerScore, this.oppScore);
@@ -1409,6 +1477,7 @@ export class VolleyballGame {
     summary.personalPoints = this.storyState.personalPoints;
     summary.personalScoreGoal = personalGoal;
     summary.nextStageId = stageCleared ? getNextStageId(stage.id) : null;
+    summary.unlockedTitle = unlockedTitleName;
     summary.earnedStatPoints = earnedStatPoints;
     summary.availableStatPoints = this.heroStats.getAvailablePoints();
     if (this.onMatchOver) this.onMatchOver(summary);
@@ -1549,6 +1618,8 @@ export class VolleyballGame {
     this.studioOrbit.pitch = 0.08;
     this.studioOrbit.dist = 3.15;
     this.studioOrbit.targetDist = 3.15;
+    // Immediately synchronize PlayerController physics to the studio's active profile (Story vs Free Match)!
+    this.player.applyHeroStats(this.heroStats.getEffectiveStats(this.getStudioStatProfile()));
     this.flow.toCharacterStudio();
   }
 
@@ -1631,13 +1702,36 @@ export class VolleyballGame {
 
   getActiveHeroStats() {
     // Story mode uses Story earned build; Free Match & Practice use Free Match full-points build!
-    const profile = this.mode === 'story' ? 'story' : 'free';
+    const profile = this.mode === 'story' ? 'story' : this.mode === 'menu' ? this.getStudioStatProfile() : 'free';
     return this.heroStats.getEffectiveStats(profile);
+  }
+
+  /**
+   * Forces immediate sync of PlayerController physics to the requested profile ('story' | 'free')
+   * and returns the live physical numbers currently active in the engine!
+   */
+  getLiveEnginePhysicsReadout(profile = null) {
+    const p = profile || (this.mode === 'story' ? 'story' : this.getStudioStatProfile());
+    const eff = this.heroStats.getEffectiveStats(p);
+    this.player.applyHeroStats(eff);
+    return {
+      profile: p,
+      walkSpeedMs: this.player.walkCruiseSpeed,
+      sprintSpeedMs: this.player.sprintSpeed,
+      reachHeightM: this.player.liveReachHeightM,
+      jumpVelBase: this.player.jumpVelBase,
+      spikeSpeedMs: eff.attack.baseSpeedMs,
+      spinMult: eff.attack.spinMult,
+      maxStamina: this.player.maxStamina,
+      staminaSavePct: eff.stamina.costReductionPct,
+      receiveWindowMult: eff.defense.receiveWindowMult,
+    };
   }
 
   upgradeHeroStat(statKey, profile = 'story') {
     const res = this.heroStats.upgradeStat(statKey, profile);
     if (res.ok) {
+      this.player.applyHeroStats(this.heroStats.getEffectiveStats(profile));
       this.audio.playUpgradeChime(res.newLevel);
       this.triggerStudioStatDemo(statKey, res.newLevel);
     }
@@ -1647,6 +1741,7 @@ export class VolleyballGame {
   downgradeHeroStat(statKey, profile = 'story') {
     const res = this.heroStats.downgradeStat(statKey, profile);
     if (res.ok) {
+      this.player.applyHeroStats(this.heroStats.getEffectiveStats(profile));
       this.audio.playResetChime();
     }
     return res;
@@ -1655,6 +1750,7 @@ export class VolleyballGame {
   maxAllFreeHeroStats() {
     const changed = this.heroStats.maxAllFreeStats();
     if (changed) {
+      this.player.applyHeroStats(this.heroStats.getEffectiveStats('free'));
       this.audio.playUpgradeChime(15);
       this.triggerStudioStatDemo('stamina', 15);
     }
@@ -1664,6 +1760,7 @@ export class VolleyballGame {
   resetHeroStatPoints(profile = 'story') {
     const ok = this.heroStats.resetPoints(profile);
     if (ok) {
+      this.player.applyHeroStats(this.heroStats.getEffectiveStats(profile));
       this.audio.playResetChime();
     }
     return ok;
@@ -1925,8 +2022,13 @@ export class VolleyballGame {
       this.hud.portraitName.textContent = this.heroProfile.gender === 'female' ? 'ACE 女主角' : 'ACE 男主角';
     }
     if (this.hud?.portraitTitleBadge) {
-      const hasTitle = this.storyProgress?.hasTitle('eternal_monkey_bro');
+      const hasBLeague = this.storyProgress?.hasTitle('b_league_legend');
+      const hasMonkey = this.storyProgress?.hasTitle('eternal_monkey_bro');
+      const hasTitle = Boolean(hasBLeague || hasMonkey);
       this.hud.portraitTitleBadge.classList.toggle('hidden', !hasTitle);
+      if (hasTitle) {
+        this.hud.portraitTitleBadge.textContent = hasBLeague ? '👑 乙組傳奇王牌' : '🏆 永遠的猴哥';
+      }
     }
     if (this.hud?.portraitMood) {
       this.hud.portraitMood.textContent = `${meta.icon} ${meta.label}`;
@@ -2387,7 +2489,7 @@ export class VolleyballGame {
       return this.player.jumpApproachRatio;
     }
     const horizSpd = Math.hypot(this.player.vel.x, this.player.vel.z);
-    return THREE.MathUtils.clamp(horizSpd / PLAYER.SPRINT_SPEED, 0, 1);
+    return THREE.MathUtils.clamp(horizSpd / Math.max(4.0, this.player.sprintSpeed || PLAYER.SPRINT_SPEED), 0, 1);
   }
 
   // Exact physics simulation solver ensuring serves clear the 2.43m net cleanly & stay in-bounds!
@@ -2543,20 +2645,28 @@ export class VolleyballGame {
     const isCutShot = Math.abs(rawSideSpin) >= 10 || rawTopSpin >= 14 || wristDir !== 0 || wristDown;
     const cutSpeedBonus = isCutShot && cutSpinMult > 1.0 ? cutSpinMult : 1.0;
 
-    // Attack Stat (Lv.1=18.0m/s -> Lv.10=24.0m/s nonlinear curve) scales spike launch velocity & Magnus spin peak!
-    const desiredSpeed =
-      (isBackRowSpike ? 14.4 : 13.6) *
-      timing.multiplier *
-      spin.speedBonus *
-      approachSpeedBoost *
-      storyPowerMult *
-      cutSpeedBonus *
-      atkStat.speedMult *
-      fatigue.spikePowerMult;
-    const flightTime = THREE.MathUtils.clamp(horizDist / desiredSpeed, isBackRowSpike ? 0.44 : 0.38, isBackRowSpike ? 1.08 : 0.96);
+    // Direct Live Attack Stat Binding (Lv.2 = 17.0 m/s -> Lv.15 = 28.0 m/s cannonball! ZERO hardcoded speed cap!)
+    const baseSpikeSpeed = atkStat.baseSpeedMs * (isBackRowSpike ? 1.04 : 1.0);
+    const desiredSpeed = THREE.MathUtils.clamp(
+      baseSpikeSpeed *
+        timing.multiplier *
+        spin.speedBonus *
+        approachSpeedBoost *
+        storyPowerMult *
+        cutSpeedBonus *
+        fatigue.spikePowerMult,
+      11.5,
+      33.5
+    );
+    // Lower min flightTime to 0.17s so 28 m/s Lv.15 spikes truly rocket down at full 28 m/s!
+    const flightTime = THREE.MathUtils.clamp(
+      horizDist / desiredSpeed,
+      isBackRowSpike ? 0.22 : 0.17,
+      isBackRowSpike ? 1.08 : 0.96
+    );
     const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
     if (isBackRowSpike) {
-      vel.y = Math.max(vel.y, 2.35);
+      vel.y = Math.max(vel.y, 2.15);
     }
 
     const horizFwd = new THREE.Vector3(vel.x, 0, vel.z).normalize();
@@ -2599,12 +2709,13 @@ export class VolleyballGame {
     this.ball.lastTouchTeam = 'player';
     this.ball.lastTouchRole = 'spike';
     this._registerTouch('player', 'spike');
+    const isMonsterCannon = !isZeroSpinCenterFloater && (isPerfectSpike || vel.length() >= 22.0);
     this.ball.launch(
       vel,
       omega,
       trailColor,
       isZeroSpinCenterFloater ? 'float' : 'spike',
-      isZeroSpinCenterFloater ? false : isPerfectSpike
+      isMonsterCannon
     );
 
     // Stage 1.6 Spin-Cut Technique Drill Tracker (3 Perfect side-spin or topspin cuts!)
@@ -2757,18 +2868,18 @@ export class VolleyballGame {
       omega = localRight.clone().multiplyScalar(isDownRoll ? -24 : 12);
       label = isDownRoll ? '⬇ 往下搓短發球' : '⬆ 往上搓高吊發球';
     } else {
-      // Swapped pro Jump-Serve rocket speed scaled by Attack Stat (18.0 -> 24.0 m/s nonlinear curve)!
+      // Live Attack Stat Jump-Serve Rocket Speed (Lv.2 = 17.0 m/s -> Lv.15 = 28.0+ m/s directly bound!)
       const atkStat = this.getActiveHeroStats().attack;
-      const leftTossSpeedMult = this.lastTossWasLeftClick ? 1.15 : 0.92;
-      const baseServeSpeed = isJumpServe ? 14.8 : 13.0;
+      const leftTossSpeedMult = this.lastTossWasLeftClick ? 1.12 : 0.92;
+      const baseServeSpeed = atkStat.baseSpeedMs * (isJumpServe ? 1.03 : 0.90);
       const horizDist = Math.hypot(targetX - this.ball.pos.x, targetZ - this.ball.pos.z);
       const storyServeMult = this.mode === 'story' ? THREE.MathUtils.clamp(this.storyState.spikePowerMult, 0.9, 1.15) : 1.0;
       const desiredServeSpeed = THREE.MathUtils.clamp(
-        baseServeSpeed * timing.multiplier * chargeBonus * leftTossSpeedMult * moveSpeedBoost * storyServeMult * atkStat.speedMult,
-        11.0,
-        27.5
+        baseServeSpeed * timing.multiplier * chargeBonus * leftTossSpeedMult * moveSpeedBoost * storyServeMult,
+        11.5,
+        32.5
       );
-      flightTime = THREE.MathUtils.clamp(horizDist / desiredServeSpeed, 0.48, 1.38);
+      flightTime = THREE.MathUtils.clamp(horizDist / desiredServeSpeed, 0.34, 1.38);
       const horizDir = new THREE.Vector3(targetX - this.ball.pos.x, 0, targetZ - this.ball.pos.z).normalize();
       const localRight = new THREE.Vector3().crossVectors(horizDir, new THREE.Vector3(0, 1, 0)).normalize();
       const spinBoost = (timing.grade === 'perfect' ? 1.32 : 1.04) * chargeBonus * atkStat.spinMult;
@@ -3910,7 +4021,11 @@ export class VolleyballGame {
     if (scoreEval.isDeuce && !scoreEval.winner) {
       this.audio.playCheer(true, true);
       this.court.triggerCrowdCheer(1.5, true);
-      this._showToast('🔥 DEUCE 延長賽！必須領先 2 分才能拿下勝利！', '#facc15');
+      if (this.mode === 'story' && this.storyStage?.id === '2-10') {
+        this._showToast('🔥 14:14 DEUCE!! 看台上的爸媽與小悠正全力吶喊——跳出致勝一擊！！', '#facc15');
+      } else {
+        this._showToast('🔥 DEUCE 延長賽！必須領先 2 分才能拿下勝利！', '#facc15');
+      }
     } else if (scoreEval.isMatchPoint && !scoreEval.winner) {
       this.court.triggerCrowdCheer(1.35, true);
       this._showToast(
@@ -3939,7 +4054,7 @@ export class VolleyballGame {
 
     if (scoreEval.winner) {
       // Story 1.11 Guarantee: if match would conclude before the fated knee climax fired, trigger it right now!
-      if (this.mode === 'story' && this.storyStage?.isChapterFinale && !this.storyState.climaxTriggered) {
+      if (this.mode === 'story' && this.storyStage?.kneeMechanics?.canBreak && !this.storyState.climaxTriggered) {
         this._triggerChapterFinaleClimax();
         return;
       }
@@ -4623,7 +4738,7 @@ export class VolleyballGame {
     }
 
     const moveSpeedRatio = THREE.MathUtils.clamp(
-      Math.hypot(this.player.vel.x, this.player.vel.z) / PLAYER.SPRINT_SPEED,
+      Math.hypot(this.player.vel.x, this.player.vel.z) / Math.max(4.0, this.player.sprintSpeed || PLAYER.SPRINT_SPEED),
       0,
       1
     );
@@ -4787,13 +4902,19 @@ export class VolleyballGame {
       ? 'stamina-warn'
       : 'stamina-ok';
 
+    // Dynamically grow physical HUD Stamina Bar width as maxStamina scales from 80 -> 220!
+    const maxStam = Math.round(p.maxStamina || 80);
+    if (this.hud.staminaBlock) {
+      const barPx = Math.round(THREE.MathUtils.clamp(124 + ((maxStam - 80) / 140) * 104, 118, 228));
+      this.hud.staminaBlock.style.minWidth = `${barPx}px`;
+    }
     if (this.hud.staminaFill) {
       this.hud.staminaFill.style.width = `${pctInt}%`;
-      this.hud.staminaFill.className = staminaStateClass;
+      this.hud.staminaFill.classList.remove('stamina-ok', 'stamina-warn', 'stamina-critical');
+      this.hud.staminaFill.classList.add(staminaStateClass);
     }
     if (this.hud.staminaPct) {
       const curStam = Math.round(p.stamina);
-      const maxStam = Math.round(p.maxStamina || PLAYER.MAX_STAMINA);
       this.hud.staminaPct.textContent = fatigue.isExhausted
         ? `${curStam}/${maxStam} 喘氣`
         : `${curStam}/${maxStam}`;

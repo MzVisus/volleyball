@@ -516,9 +516,40 @@ export function drawStandingCharacter(canvas, profile, options = {}) {
   const eyeHex = profile.eyeColor || '#b45309';
   const hairStyle = profile.hairStyle || (isFemale ? 'long' : 'spiky');
   const pal = HERO_JERSEY_PRESETS[profile.jerseyPreset] || HERO_JERSEY_PRESETS.orange_black;
-  const jerseyMain = hospitalBed ? '#bfdbfe' : roleId === 'manager' ? '#f8fafc' : pal.main;
-  const jerseyAccent = hospitalBed ? '#60a5fa' : roleId === 'manager' ? '#ec4899' : pal.accent;
-  const shortsCol = hospitalBed ? '#93c5fd' : roleId === 'manager' ? '#1e293b' : pal.shorts || '#0f172a';
+  const isCivilian = roleId === 'girlfriend' || roleId === 'father' || roleId === 'mother';
+  const jerseyMain = hospitalBed
+    ? '#bfdbfe'
+    : roleId === 'manager'
+    ? '#f8fafc'
+    : roleId === 'girlfriend'
+    ? '#fff1f2'
+    : roleId === 'father'
+    ? '#334155'
+    : roleId === 'mother'
+    ? '#fed7aa'
+    : pal.main;
+  const jerseyAccent = hospitalBed
+    ? '#60a5fa'
+    : roleId === 'manager'
+    ? '#ec4899'
+    : roleId === 'girlfriend'
+    ? '#f472b6'
+    : roleId === 'father'
+    ? '#94a3b8'
+    : roleId === 'mother'
+    ? '#fb923c'
+    : pal.accent;
+  const shortsCol = hospitalBed
+    ? '#93c5fd'
+    : roleId === 'manager'
+    ? '#1e293b'
+    : roleId === 'girlfriend'
+    ? '#312e81'
+    : roleId === 'father'
+    ? '#1e293b'
+    : roleId === 'mother'
+    ? '#475569'
+    : pal.shorts || '#0f172a';
 
   const ink = '#0b101c';
   const cx = w * 0.5;
@@ -723,17 +754,42 @@ export function drawStandingCharacter(canvas, profile, options = {}) {
   ctx.fill();
   ctx.stroke();
 
-  // Jersey dynamic diagonal accent stripe & V-collar trim
+  // Jersey dynamic diagonal accent stripe (athletic jerseys only!) vs Civilian shirt/cardigan lapels
   ctx.save();
   ctx.clip();
-  ctx.fillStyle = jerseyAccent;
-  ctx.beginPath();
-  ctx.moveTo(cx - shoulderW - 10, shoulderY + 82);
-  ctx.lineTo(cx + shoulderW + 10, shoulderY + 50);
-  ctx.lineTo(cx + shoulderW + 10, shoulderY + 72);
-  ctx.lineTo(cx - shoulderW - 10, shoulderY + 104);
-  ctx.closePath();
-  ctx.fill();
+  if (!isCivilian) {
+    ctx.fillStyle = jerseyAccent;
+    ctx.beginPath();
+    ctx.moveTo(cx - shoulderW - 10, shoulderY + 82);
+    ctx.lineTo(cx + shoulderW + 10, shoulderY + 50);
+    ctx.lineTo(cx + shoulderW + 10, shoulderY + 72);
+    ctx.lineTo(cx - shoulderW - 10, shoulderY + 104);
+    ctx.closePath();
+    ctx.fill();
+  } else if (roleId === 'father') {
+    // Crisp white inner dress shirt & navy tie under father's jacket
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(cx - 22, shoulderY - 4);
+    ctx.lineTo(cx + 22, shoulderY - 4);
+    ctx.lineTo(cx + 8, waistY);
+    ctx.lineTo(cx - 8, waistY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#1d4ed8';
+    ctx.beginPath();
+    ctx.moveTo(cx - 5, shoulderY + 16);
+    ctx.lineTo(cx + 5, shoulderY + 16);
+    ctx.lineTo(cx + 8, waistY - 12);
+    ctx.lineTo(cx, waistY);
+    ctx.lineTo(cx - 8, waistY - 12);
+    ctx.closePath();
+    ctx.fill();
+  } else if (roleId === 'mother') {
+    // Soft cream inner blouse under warm cardigan
+    ctx.fillStyle = '#fffbeb';
+    ctx.fillRect(cx - 16, shoulderY, 32, waistY - shoulderY);
+  }
   // Subtle anime cel-shading shadow on back flank
   ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
   ctx.fillRect(cx - shoulderW - 10, shoulderY - 10, shoulderW * 0.52, waistY - shoulderY + 20);
@@ -744,7 +800,7 @@ export function drawStandingCharacter(canvas, profile, options = {}) {
   ctx.lineWidth = 3;
   ctx.stroke();
 
-  // Collar V-neck trim
+  // Collar V-neck trim / Girlfriend School Ribbon
   ctx.strokeStyle = jerseyAccent;
   ctx.lineWidth = 5;
   ctx.beginPath();
@@ -753,8 +809,30 @@ export function drawStandingCharacter(canvas, profile, options = {}) {
   ctx.lineTo(cx + 22, shoulderY - 1);
   ctx.stroke();
 
-  // Captain Armband for Senior / Ace
-  if (roleId === 'senior') {
+  if (roleId === 'girlfriend') {
+    // Sweet school-uniform pink ribbon bow at collar
+    ctx.fillStyle = '#ec4899';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, shoulderY + 20);
+    ctx.lineTo(cx - 18, shoulderY + 12);
+    ctx.lineTo(cx - 14, shoulderY + 28);
+    ctx.closePath();
+    ctx.moveTo(cx, shoulderY + 20);
+    ctx.lineTo(cx + 18, shoulderY + 12);
+    ctx.lineTo(cx + 14, shoulderY + 28);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, shoulderY + 20, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Captain Armband for Senior / Devil Captain
+  if (roleId === 'senior' || roleId === 'devil_captain') {
     ctx.fillStyle = '#facc15';
     ctx.strokeStyle = ink;
     ctx.lineWidth = 2;
@@ -781,8 +859,8 @@ export function drawStandingCharacter(canvas, profile, options = {}) {
     ctx.restore();
   }
 
-  // Readable Un-Mirrored Jersey Number on Chest (not shown in hospital pajamas or manager!)
-  if (!hospitalBed && roleId !== 'manager' && profile.number !== undefined && profile.number !== 0) {
+  // Readable Un-Mirrored Jersey Number on Chest (not shown in hospital pajamas, manager, or civilians!)
+  if (!hospitalBed && !isCivilian && roleId !== 'manager' && profile.number !== undefined && profile.number !== 0) {
     ctx.save();
     if (flipX === -1) {
       ctx.translate(cx, shoulderY + 62);

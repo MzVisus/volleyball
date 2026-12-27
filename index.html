@@ -549,7 +549,7 @@
             <span class="hab-icon">📚</span>
             <span class="hab-text">
               <b>劇情章節</b>
-              <small>選擇要遊玩的章節（第一章：排球猴的一生）</small>
+              <small>第一章：排球猴的一生 ／ 第二章：熱血乙組！青春的起跳線</small>
             </span>
             <span class="hab-arrow">▶</span>
           </button>
@@ -581,7 +581,7 @@
           </div>
           <h3 class="ch-card-title">第一章：排球猴的一生</h3>
           <p class="ch-card-desc">
-            從高中野場（1.1）一路打進大學系隊、系際盃四強與大四最終決賽（1.11）！完整體驗青春熱血與四維能力成長。
+            從高中野場（1.1）一路打進大學系隊、系際盃四強與大四最終決賽（1.11）！完整體驗從「阿猴」到「猴哥」的熱血青春。
           </p>
           <div class="ch-card-bottom">
             <span class="ch-star-range">難度範圍：1.0★ → 3.5★（共 11 小節）</span>
@@ -589,17 +589,32 @@
           </div>
         </button>
 
-        <div class="chapter-select-card is-locked" aria-disabled="true">
+        <button type="button" id="btn-enter-ch2" class="chapter-select-card is-open is-ch2">
           <div class="ch-card-top">
-            <span class="ch-num-badge is-locked">CHAPTER 02</span>
-            <span class="ch-progress-badge is-locked">🔒 敬請期待</span>
+            <span class="ch-num-badge is-ch2">CHAPTER 02 • NEW</span>
+            <span class="ch-progress-badge" id="ch2-progress-pill">通關進度：0 / 10</span>
           </div>
-          <h3 class="ch-card-title">第二章：全國大賽・烈焰新章</h3>
+          <h3 class="ch-card-title">第二章：熱血乙組！青春的起跳線</h3>
           <p class="ch-card-desc">
-            踏上全國大賽舞台，迎戰 4.0★ ～ 6.0★ 全國頂尖強敵！敬請期待後續章節更新。
+            沒有體保生的高中乙組校隊（2.1 ～ 2.10）！交織憧憬、青春戀愛、段考家庭風暴，一路殺進全國乙組最終冠軍戰！
           </p>
           <div class="ch-card-bottom">
-            <span class="ch-star-range">難度範圍：4.0★ → 6.0★</span>
+            <span class="ch-star-range">難度範圍：2.5★ → 4.5★（共 10 小節）</span>
+            <span class="ch-enter-cta">▶ 進入第二章</span>
+          </div>
+        </button>
+
+        <div class="chapter-select-card is-locked" aria-disabled="true">
+          <div class="ch-card-top">
+            <span class="ch-num-badge is-locked">CHAPTER 03</span>
+            <span class="ch-progress-badge is-locked">🔒 敬請期待</span>
+          </div>
+          <h3 class="ch-card-title">第三章：甲組頂點與職業殿堂</h3>
+          <p class="ch-card-desc">
+            預留 4.5★ ～ 6.0★ 甲組聯賽與職業世界級挑戰篇章！敬請期待後續章節更新。
+          </p>
+          <div class="ch-card-bottom">
+            <span class="ch-star-range">難度範圍：4.5★ → 6.0★</span>
             <span class="ch-enter-cta is-locked">COMING SOON</span>
           </div>
         </div>
@@ -726,6 +741,11 @@
           </div>
 
           <div id="left-upgrade-stats-list" class="upgrade-stats-list is-compact"></div>
+
+          <!-- Live Engine Physics Verification Readout -->
+          <div id="left-live-engine-readout" class="live-engine-readout" aria-live="polite">
+            ⚙️ 引擎即時數值｜跑速: 4.5 m/s ｜ 摸高: 2.45 m ｜ 球速: 17.0 m/s ｜ 體力上限: 80
+          </div>
 
           <div class="left-stats-footer">
             <button type="button" id="btn-left-free-max" class="btn-free-max-all hidden">🔥 一鍵全滿 Lv.15</button>
@@ -981,9 +1001,9 @@
       <header class="story-select-header">
         <button type="button" id="btn-story-back" class="btn-anime-sec story-back-btn">← 返回章節選擇</button>
         <div class="story-header-center">
-          <div class="story-kicker">STORY MODE • CHAPTER 01 • 6.0★ SCALE</div>
-          <h2 class="story-chapter-title">【第一章：排球猴的一生】</h2>
-          <p class="story-chapter-sub">新手入門到進階成長篇・1.1 ～ 1.11 共 11 小節（難度曲線 1.0★ → 3.5★／滿分 6.0★）</p>
+          <div class="story-kicker" id="story-select-kicker">STORY MODE • CHAPTER 01 • 6.0★ SCALE</div>
+          <h2 class="story-chapter-title" id="story-select-title">【第一章：排球猴的一生】</h2>
+          <p class="story-chapter-sub" id="story-select-sub">新手入門到進階成長篇・1.1 ～ 1.11 共 11 小節（難度曲線 1.0★ → 3.5★／滿分 6.0★）</p>
         </div>
         <div class="story-header-meta">
           <div class="story-progress-pill" id="story-progress-pill">通關進度：0 / 11</div>
@@ -994,20 +1014,20 @@
         </div>
       </header>
 
-      <!-- Chapter 1 Stages Container (Grouped into 4 Acts: 1.1 ~ 1.11) -->
+      <!-- Active Chapter Stages Container (Grouped into 4 Acts) -->
       <section class="story-acts-container" id="story-stages-grid"></section>
 
-      <!-- Locked Chapter 2 Preview Card -->
-      <section class="story-chapter-locked">
+      <!-- Next Chapter Card (Chapter 2 Switch OR Locked Chapter 3 Preview) -->
+      <section class="story-chapter-locked" id="story-next-chapter-card">
         <div class="locked-ch-left">
-          <span class="locked-ch-icon">🔒</span>
+          <span class="locked-ch-icon" id="story-next-ch-icon">🔒</span>
           <div>
-            <div class="locked-ch-kicker">CHAPTER 02 • 4.0★ ～ 6.0★ COMING SOON</div>
-            <div class="locked-ch-title">第二章（敬請期待）</div>
-            <div class="locked-ch-desc">預留 4.0★ ～ 6.0★ 高強度篇章開發中 — 通關第一章解鎖「永遠的猴哥」稱號，敬請期待後續更新！</div>
+            <div class="locked-ch-kicker" id="story-next-ch-kicker">CHAPTER 03 • 4.5★ ～ 6.0★ COMING SOON</div>
+            <div class="locked-ch-title" id="story-next-ch-title">第三章：甲組頂點與職業殿堂（敬請期待）</div>
+            <div class="locked-ch-desc" id="story-next-ch-desc">預留 4.5★ ～ 6.0★ 甲組與職業高強度篇章開發中 — 敬請期待後續更新！</div>
           </div>
         </div>
-        <span class="locked-ch-pill">敬請期待</span>
+        <button type="button" class="locked-ch-pill" id="story-next-ch-pill" disabled>敬請期待</button>
       </section>
 
       <!-- Corner Dev/QA Helper Button -->
@@ -1190,6 +1210,11 @@
       </div>
 
       <div id="upgrade-stats-list" class="upgrade-stats-list"></div>
+
+      <!-- Live Engine Physics Verification Readout -->
+      <div id="modal-live-engine-readout" class="live-engine-readout" aria-live="polite">
+        ⚙️ 引擎即時數值｜跑速: 4.5 m/s ｜ 摸高: 2.45 m ｜ 球速: 17.0 m/s ｜ 體力上限: 80
+      </div>
 
       <div class="upgrade-modal-footer">
         <button type="button" id="btn-upgrade-reset" class="btn-upgrade-reset">↺ 重置配點（Reset Points）</button>
