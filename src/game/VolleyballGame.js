@@ -2545,8 +2545,8 @@ export class VolleyballGame {
     }
   }
 
-  // Keep Float ball launch speed cleanly inside [60 km/h, 80 km/h] (11.5–15.32 m/s) while preserving vertical net-clearance arc!
-  _clampFloatVelocity(vel, minSpd = 11.5, maxSpd = 15.32) {
+  // Keep Float ball launch speed cleanly inside real [60 km/h, 80 km/h] (16.67–22.22 m/s at 1 m/s = 3.6 km/h) while preserving net clearance!
+  _clampFloatVelocity(vel, minSpd = 16.67, maxSpd = 22.22) {
     const spd = vel.length();
     if (spd > maxSpd) {
       // Preserve vel.y so net clearance stays intact, trim horizontal speed cleanly to hit exact maxSpd (80 km/h)!
@@ -2688,9 +2688,9 @@ export class VolleyballGame {
         );
 
     if (isZeroSpinCenterFloater) {
-      // Keep zero-spin center-hit floater fast, flat & net-clearing so it stalls sharply across the net!
+      // Keep zero-spin center-hit floater fast, flat & net-clearing inside real 60–80 km/h (16.67–22.22 m/s)!
       this._ensureServeNetClearance(this.ball.pos, vel, omega, COURT.NET_HEIGHT + 0.22, -8.35, false);
-      this._clampFloatVelocity(vel, 11.8, 15.6);
+      this._clampFloatVelocity(vel, 16.67, 22.22);
     }
 
     const trailColor = isZeroSpinCenterFloater
@@ -2840,17 +2840,17 @@ export class VolleyballGame {
     let label = spin.label;
 
     if (effectiveShotKind === 'float') {
-      // Tight, realistic 60–80 km/h Float Serve range (small variance, strictly capped at 80 km/h!)
+      // Real SI 60–80 km/h Float Serve range (16.67–22.22 m/s at true 1 m/s = 3.6 km/h!)
       const floatTimingMult = timing.grade === 'perfect' ? 1.06 : timing.grade === 'good' ? 1.0 : 0.93;
       const floatMoveBoost = 1.0 + moveRatio * 0.11;
-      const baseFloatSpd = isJumpServe ? 12.6 : 11.7;
+      const baseFloatSpd = isJumpServe ? 18.8 : 17.4;
       const horizDist = Math.hypot(targetX - this.ball.pos.x, targetZ - this.ball.pos.z);
       const desiredFloatSpd = THREE.MathUtils.clamp(
         baseFloatSpd * floatTimingMult * floatMoveBoost,
-        11.3,
-        14.7
+        16.67,
+        21.8
       );
-      flightTime = THREE.MathUtils.clamp(horizDist / desiredFloatSpd, 0.85, 1.48);
+      flightTime = THREE.MathUtils.clamp(horizDist / desiredFloatSpd, 0.58, 1.15);
       trailHex = 0xc084fc;
       ballShotType = 'float';
       label = `🌀 飄球發球${moveTag}`;
@@ -2917,7 +2917,7 @@ export class VolleyballGame {
         effectiveShotKind === 'tip_down'
       );
     } else if (effectiveShotKind === 'float') {
-      // Exact net-clearance solver for Float Serves + strict 60–80 km/h (11.5–15.32 m/s) speed band!
+      // Exact net-clearance solver for Float Serves + real SI 60–80 km/h (16.67–22.22 m/s) band!
       const desiredNetY =
         timing.grade === 'perfect'
           ? COURT.NET_HEIGHT + 0.34
@@ -2925,7 +2925,7 @@ export class VolleyballGame {
           ? COURT.NET_HEIGHT + 0.28
           : COURT.NET_HEIGHT + 0.14;
       this._ensureServeNetClearance(this.ball.pos, vel, omega, desiredNetY, -8.35, false);
-      this._clampFloatVelocity(vel, 11.5, 15.32);
+      this._clampFloatVelocity(vel, 16.67, 22.22);
     }
 
     const isPerfectPowerServe = effectiveShotKind === 'power' && timing.grade === 'perfect' && isJumpServe;
@@ -3008,11 +3008,11 @@ export class VolleyballGame {
       const horizDist = Math.hypot(targetPt.x - this.ball.pos.x, targetPt.z - this.ball.pos.z);
       const floatTimingMult = timing.grade === 'perfect' ? 1.06 : timing.grade === 'good' ? 1.0 : 0.93;
       const floatMoveBoost = 1.0 + moveRatio * 0.11;
-      const desiredFloatSpd = THREE.MathUtils.clamp(12.4 * floatTimingMult * floatMoveBoost, 11.4, 14.7);
-      const flightTime = THREE.MathUtils.clamp(horizDist / desiredFloatSpd, 0.52, 1.05);
+      const desiredFloatSpd = THREE.MathUtils.clamp(18.2 * floatTimingMult * floatMoveBoost, 16.67, 21.8);
+      const flightTime = THREE.MathUtils.clamp(horizDist / desiredFloatSpd, 0.34, 0.85);
       const vel = BallPhysics.computeArcVelocity(this.ball.pos, targetPt, flightTime);
       this._ensureServeNetClearance(this.ball.pos, vel, new THREE.Vector3(), COURT.NET_HEIGHT + 0.24, -8.35, false);
-      this._clampFloatVelocity(vel, 11.5, 15.32);
+      this._clampFloatVelocity(vel, 16.67, 22.22);
 
       this.playerTouchCooldown = 0.45;
       this.lastHumanHitRole = 'spike';
@@ -3697,7 +3697,8 @@ export class VolleyballGame {
   }
 
   _feedbackHit(type, grade, spin, speedMs, launchVel = null) {
-    const kmh = Math.round(speedMs * 3.6 * 1.45);
+    // True SI physics unit conversion (1 m/s = 3.6 km/h — ZERO artificial 1.45x multiplier!)
+    const kmh = Math.round(speedMs * 3.6);
     const q = grade === 'perfect' ? 'perfect' : grade === 'good' ? 'good' : 'weak';
     const spinMag = Math.hypot(spin.sideSpin || 0, spin.topSpin || 0);
     this.audio.playHit(type, q, spinMag);
