@@ -6476,3 +6476,9 @@ body.is-orbit-dragging {
   border-color: #bae6fd;
   color: #ffffff;
 }
+
+/* Blurring the live 3D canvas behind HUD panels is expensive, so only the high graphics tier keeps it */
+html:not([data-gfx='high']) * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}

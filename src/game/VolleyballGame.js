@@ -22,6 +22,7 @@ import { StoryDialogueUI } from './StoryDialogueUI.js';
 import { StoryProgressStore, getStageById, getNextStageId, STORY_TITLES } from './StoryData.js';
 import { HeroStatsManager, getStoryAIStatTier, computeReceiveStaminaCost } from './HeroStatsManager.js';
 import { RetinalGlareOverlay } from './RetinalGlareOverlay.js';
+import { GraphicsQuality } from './GraphicsQuality.js';
 
 export class VolleyballGame {
   constructor(container) {
@@ -29,12 +30,10 @@ export class VolleyballGame {
 
     // Renderer (logarithmicDepthBuffer: true eliminates distant mountain Z-fighting completely!)
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: false, // The scene renders into EffectComposer targets, so canvas MSAA only costs fill-rate
       powerPreference: 'high-performance',
       logarithmicDepthBuffer: true,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -62,6 +61,19 @@ export class VolleyballGame {
     this.colorGradePass = new ShaderPass(AnimeColorGradeShader);
     this.composer.addPass(this.colorGradePass);
     this.composer.addPass(new OutputPass());
+
+    // Owns pixel ratio, bloom resolution & shadow cost (sizes the renderer and composer too)
+    this.graphics = new GraphicsQuality({
+      renderer: this.renderer,
+      composer: this.composer,
+      bloomPass: this.bloomPass,
+      scene: this.scene,
+      onChange: (gfx) => {
+        this.retinalGlare?.setMaxPixelRatio(gfx.pixelRatio);
+        this.onGraphicsChange?.(gfx);
+      },
+    });
+    this.onGraphicsChange = null;
 
     // Subsystems (Global Singleton AudioManager!)
     this.audio = audioManager;
@@ -271,6 +283,7 @@ export class VolleyballGame {
       lightingDim: document.getElementById('lighting-dim-vignette'),
     };
     this.retinalGlare = new RetinalGlareOverlay(document.getElementById('retinal-glare-canvas'));
+    this.retinalGlare.setMaxPixelRatio(this.graphics.pixelRatio);
     this._updateEnvHud();
     this._renderHeroPortrait();
 
@@ -2126,6 +2139,7 @@ export class VolleyballGame {
     if (!this.env || !this.court.venue) return;
     this.retinalGlare?.clear();
     this.env.bindVenue(this.court.venue, this.court.venueMeta);
+    this.graphics.applyToScene();
     if (resetNormalLighting) {
       this.env.rollMatchConditions(true);
     }
@@ -2180,6 +2194,10 @@ export class VolleyballGame {
         ballActive: this.ball.active && !this.ball.heldBy,
       });
     }
+  }
+
+  setGraphicsMode(mode) {
+    this.graphics.setMode(mode);
   }
 
   setSfxEnabled(val) {
@@ -4201,7 +4219,8 @@ export class VolleyballGame {
 
   _loop(now) {
     requestAnimationFrame(this._loop);
-    const rawDt = Math.min(0.05, (now - this._lastTime) / 1000);
+    const frameMs = now - this._lastTime;
+    const rawDt = Math.min(0.05, frameMs / 1000);
     this._lastTime = now;
 
     if (!this.paused) {
@@ -4213,6 +4232,7 @@ export class VolleyballGame {
       this._update(dt, rawDt);
     }
 
+    this.graphics.beginFrame(frameMs, !this.paused);
     this.composer.render();
   }
 
@@ -5053,9 +5073,7 @@ export class VolleyballGame {
     const h = window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
-    this.composer.setSize(w, h);
-    this.bloomPass.setSize(w, h);
+    this.graphics.apply();
     this.retinalGlare?.resize();
   }
 }

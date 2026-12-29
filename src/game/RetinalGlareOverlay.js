@@ -25,7 +25,9 @@ export class RetinalGlareOverlay {
     this.ctx = canvas ? canvas.getContext('2d') : null;
     this.width = window.innerWidth;
     this.height = window.innerHeight;
+    this.maxPixelRatio = 2;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this._hasDrawn = false; // Skip clearing (and re-compositing) the canvas while it is already blank
 
     // Retinal Flash State (0.08s snap-in -> 0.30s brisk fade, capped cleanly at 0.18~0.25!)
     this.flashValue = 0;         // Current full-screen white flash opacity [0 .. 0.25]
@@ -55,11 +57,16 @@ export class RetinalGlareOverlay {
     this.resize();
   }
 
+  setMaxPixelRatio(ratio) {
+    this.maxPixelRatio = ratio;
+    this.resize();
+  }
+
   resize() {
     if (!this.canvas) return;
     this.width = window.innerWidth;
     this.height = window.innerHeight;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.maxPixelRatio);
     this.canvas.width = Math.max(1, Math.floor(this.width * this.dpr));
     this.canvas.height = Math.max(1, Math.floor(this.height * this.dpr));
   }
@@ -151,8 +158,12 @@ export class RetinalGlareOverlay {
   updateAndRender(dt, { active, camera, venue, venueMeta, ballPos = null, ballActive = false }) {
     if (!this.ctx || !this.canvas) return;
     const ctx = this.ctx;
+    if (this._hasDrawn) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      this._hasDrawn = false;
+    }
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.clearRect(0, 0, this.width, this.height);
 
     const hasLampGlare =
       active &&
@@ -166,6 +177,7 @@ export class RetinalGlareOverlay {
       }
       return;
     }
+    this._hasDrawn = true;
 
     const W = this.width;
     const H = this.height;
