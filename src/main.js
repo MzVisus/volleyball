@@ -201,6 +201,7 @@ const optVolAmbVal = document.getElementById('opt-vol-amb-val');
 const optVolBgm = document.getElementById('opt-vol-bgm');
 const optVolBgmVal = document.getElementById('opt-vol-bgm-val');
 const optPauseVenue = document.getElementById('opt-pause-venue');
+const optGraphics = document.getElementById('opt-graphics');
 const btnResume = document.getElementById('btn-resume');
 const btnRestart = document.getElementById('btn-restart');
 const btnPauseTitle = document.getElementById('btn-pause-title');
@@ -1753,6 +1754,19 @@ optFov?.addEventListener('input', () => {
   const fov = parseInt(optFov.value, 10);
   optFovVal.textContent = `${fov}°`;
   game.setFov(fov);
+});
+
+const GRAPHICS_TIER_LABEL = { high: '高', medium: '中', low: '低' };
+function syncGraphicsUI(gfx) {
+  if (!optGraphics) return;
+  optGraphics.value = gfx.mode;
+  optGraphics.options[0].textContent =
+    gfx.mode === 'auto' ? `自動（目前：${GRAPHICS_TIER_LABEL[gfx.tier]}）` : '自動（卡頓時降低）';
+}
+game.onGraphicsChange = syncGraphicsUI;
+syncGraphicsUI(game.graphics);
+optGraphics?.addEventListener('change', () => {
+  game.setGraphicsMode(optGraphics.value);
 });
 
 optSfx?.addEventListener('change', () => {
